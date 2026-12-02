@@ -24,6 +24,22 @@ class DemoAccountsTest {
     private final PasswordEncoder encoder = new BCryptPasswordEncoder(4);
 
     @Test
+    void secondTeacherRequiresWeekTwoProfileAndAnIndependentPassword() {
+        MockEnvironment env = publicEnvironment();
+        assertThatThrownBy(() -> new DemoAccounts(encoder, DEV_PASSWORD, env).find("teacher2"))
+                .isInstanceOf(org.springframework.security.core.userdetails.UsernameNotFoundException.class);
+        env.setActiveProfiles("week2-qa");
+        env.setProperty("campusai.public-demo", "false");
+        assertThatThrownBy(() -> new DemoAccounts(encoder, DEV_PASSWORD, env))
+                .isInstanceOf(IllegalStateException.class).hasMessageContaining("teacher2");
+        env.setProperty("campusai.demo-passwords.teacher2", "Separate-Teacher-Pass-5");
+        DemoAccounts enabled = new DemoAccounts(encoder, DEV_PASSWORD, env);
+        assertThat(enabled.find("teacher2").role()).isEqualTo("teacher");
+        assertThat(encoder.matches("Separate-Teacher-Pass-5",
+                enabled.loadUserByUsername("teacher2").getPassword())).isTrue();
+    }
+
+    @Test
     void independentPasswordsOnlyMatchTheirOwnAccount() {
         DemoAccounts accounts = new DemoAccounts(encoder, DEV_PASSWORD, publicEnvironment());
 

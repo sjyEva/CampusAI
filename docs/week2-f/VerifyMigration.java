@@ -25,7 +25,7 @@ class VerifyMigration {
         }
         Path root=Path.of(args[0]);
         Path qa=root.resolve("docs/week2-f");
-        Path old=root.resolve("docs/week1-f/02_初始化与样例");
+        Path old=root.resolve("docs/week1-f/02_\u521d\u59cb\u5316\u4e0e\u6837\u4f8b");
         Path res=root.resolve("backend/src/main/resources");
         boolean upgrade=args[1].equals("upgrade");
         try (Connection c=DriverManager.getConnection(System.getenv("QA_JDBC_URL"),

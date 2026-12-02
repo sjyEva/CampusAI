@@ -52,7 +52,8 @@ public class DemoAccounts implements UserDetailsService {
 
     private DemoAccounts(PasswordEncoder encoder, String password, Environment environment, List<Account> users) {
         this(encoder, password, configuredPasswords(environment, users),
-                environment.getProperty("campusai.public-demo", Boolean.class, false), users);
+                environment.acceptsProfiles(Profiles.of("week2-qa"))
+                        || environment.getProperty("campusai.public-demo", Boolean.class, false), users);
     }
 
     private DemoAccounts(PasswordEncoder encoder, String password,
