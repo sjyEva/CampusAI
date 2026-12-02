@@ -1,7 +1,8 @@
 import config from '../config.js'
 import { getCourses, getCourse } from './courses.js'
-import { demoCourses } from './demo-data.js'
+import { demoCourses, demoJoinCourses } from './demo-data.js'
 import { demoFiles } from './demo-files.js'
+import { getWorkspace } from './workspace.js'
 import { getToken, removeToken } from '../utils/auth.js'
 import { extensionOf, makeFile } from '../utils/files.js'
 import request from '../utils/request.js'
@@ -10,21 +11,26 @@ const coursePath = id => '/campusai/courses/' + encodeURIComponent(id) + '/rag'
 const materialPath = (id, material) => coursePath(id) + '/materials/' + encodeURIComponent(material)
 const citationPrompt = '课件里怎样核对引用？'
 
-function demoCourse(id) {
-  const course = demoCourses.find(item => String(item.id) === String(id))
+export function demoCourseList(workspace) {
+  const joined = (workspace?.joinedCourseIds || []).map(id => demoJoinCourses.find(item => item.course.id === id)?.course)
+  return [...joined.filter(Boolean), ...demoCourses]
+}
+
+function demoCourse(session, id) {
+  const course = demoCourseList(getWorkspace(session)).find(item => String(item.id) === String(id))
   if (!course) throw new Error('课程不存在或无访问权限')
   return course
 }
 
 export async function studyCourses(session) {
-  if (session.mode === 'demo') return demoCourses
+  if (session.mode === 'demo') return demoCourseList(getWorkspace(session))
   const { data } = await getCourses()
   if (!Array.isArray(data)) throw new Error('课程列表格式有误')
   return data
 }
 
 export async function studyCourse(session, id) {
-  if (session.mode === 'demo') return demoCourse(id)
+  if (session.mode === 'demo') return demoCourse(session, id)
   const { data } = await getCourse(id)
   if (!data?.name) throw new Error('课程详情格式有误')
   return data
@@ -56,7 +62,7 @@ function publishedEntry(course, item) {
 }
 
 export async function studyMaterials(session, course) {
-  if (session.mode === 'demo') return materialsForDemo(demoCourse(course.id))
+  if (session.mode === 'demo') return materialsForDemo(demoCourse(session, course.id))
   const { data } = await request({ url: coursePath(course.id) + '/materials' })
   if (!Array.isArray(data)) throw new Error('资料列表格式有误')
   return data.filter(item => item.published && item.parseStatus === 'READY').map(item => publishedEntry(course, item))
@@ -64,7 +70,7 @@ export async function studyMaterials(session, course) {
 
 export async function studyMaterial(session, course, id, version) {
   if (session.mode === 'demo') {
-    const material = materialsForDemo(demoCourse(course.id)).find(item => item.id === id && item.version === version)
+    const material = materialsForDemo(demoCourse(session, course.id)).find(item => item.id === id && item.version === version)
     if (!material) throw new Error('演示资料不可用')
     return material
   }
@@ -99,12 +105,12 @@ function demoSources(course) {
 
 export function exampleQuestions(session, course) {
   if (session.mode !== 'demo') return []
-  return [demoCourse(course.id).prompt, citationPrompt]
+  return [demoCourse(session, course.id).prompt, citationPrompt]
 }
 
 export async function studyAnswer(session, course, question) {
   if (session.mode === 'demo') {
-    const sample = demoCourse(course.id)
+    const sample = demoCourse(session, course.id)
     const [note, slides] = demoSources(sample)
     const normalize = value => value.replace(/[\s?？。！!]/g, '')
     if (normalize(question) === normalize(sample.prompt)) {
@@ -123,7 +129,7 @@ export async function studyAnswer(session, course, question) {
 
 export async function studySource(session, course, chunkId, expected) {
   let source
-  if (session.mode === 'demo') source = demoSources(demoCourse(course.id)).find(item => item.chunkId === chunkId)
+  if (session.mode === 'demo') source = demoSources(demoCourse(session, course.id)).find(item => item.chunkId === chunkId)
   else ({ data: source } = await request({ url: coursePath(course.id) + '/sources/' + encodeURIComponent(chunkId) }))
   if (!source || source.chunkId !== chunkId || String(source.courseId) !== String(course.id) ||
       (expected && (expected.materialId !== source.materialId || expected.version !== source.version))) {

@@ -33,13 +33,16 @@
 }
 .study-home .search { width: 136px; max-width: 52%; }
 .study-home .course-row {
+  display: block;
+  border-bottom: 1px solid var(--campus-line);
+  color: var(--campus-ink);
+}
+.study-home .course-entry {
   display: flex;
   align-items: center;
   box-sizing: border-box;
   min-height: 68px;
   padding: 8px 8px 8px 0;
-  border-bottom: 1px solid var(--campus-line);
-  color: var(--campus-ink);
 }
 .study-home .course-row:last-child { border-bottom: 0; }
 .study-home .course-copy { flex: 1 1 0%; width: 0; min-width: 0; margin: 0 10px; }
@@ -206,6 +209,8 @@
   text-align: left;
 }
 .study-drawer .menu-row::after { border: 0; }
+.study-drawer .profile-account { margin-top: 18px; border-top: 1px solid var(--campus-line); }
+.study-drawer .account-exit { color: var(--campus-danger); }
 .study-drawer .feedback-row { overflow-wrap: break-word; overflow-wrap: anywhere; }
 .study-drawer .search { margin-bottom: 8px; }
 .study-drawer .import { margin-bottom: 8px; }

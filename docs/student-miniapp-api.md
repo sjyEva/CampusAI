@@ -13,6 +13,8 @@ npm.cmd run dev:mp-weixin
 ```
 
 - 默认首页提供 7 门自编课程，并带待办、笔记、收藏和反馈样例。软件工程包含需求分析笔记、PDF 与 PPT/PPTX 课件，问答中的示例「课件里怎样核对引用？」会打开第 2 张幻灯片。
+- 个人中心的「添加课程」可用 `AI2026` 加入人工智能导论，或用 `PM2026` 加入软件项目管理。成功后课程出现在首页列表顶部，重复加入只显示提示。
+- 「编辑个人信息」下可退出账号或修改演示密码。确认退出后回到登录入口，可选「重新进入演示」或「登录学生账号」。初始演示密码为 `Demo12345`，退出演示账号后恢复。连接后端时退出调用现有 `/logout`，真实改密与加课显示接口待接入。
 - 连接真实后端时，可使用 [运行指南中的学生账号](run-guide.md#3-启动后端)。课程资料须由有权限的教师或管理员发布后才可见。
 - 微信「导入资料」从聊天会话选择文件，TXT 和 Markdown 同样由此导入。「写笔记」用于手动填写。PDF、Office 原件使用微信的文档查看器，导出文件由用户在微信界面完成。文件选择、原件查看和导出在真机上的可用性由微信客户端决定。
 - 演示 PDF/PPT/PPTX 可在资料页翻阅，真实课程资料使用同页文本预览，支持悬浮问答。引用跳转到资料页时，会展示对应的页、幻灯片、表格或段落及原文片段；查看文件版式可另开原件。
@@ -78,11 +80,27 @@ npm.cmd run dev:mp-weixin
 | `saveTodo(session, { id?, text?, done? })` | 无 ID 新建，有 ID 更新内容或勾选，正文 1–64 字 |
 | `moveTodo(session, id, direction)`、`removeTodo(session, id)` | 按 `-1/1` 上下移动，移除指定待办 |
 | `saveProfile(session, { nickname, avatar })` | 保存 1–20 字昵称和本机头像 |
+| `joinDemoCourse(session, joinCode)` | 演示模式校验加入码，返回 `{ course, alreadyJoined, workspace }`。已加入的课程 ID 保存在演示工作区，重复提交只保留一条记录 |
 | `savePersonalEntry(session, form, picked?)` | 异步新增或编辑资料。`form` 含 `id?/updatedAt?/kind/name/courseId/courseName/category/text?`，导入或替换时传已选文件。返回保存记录，编辑保留 ID，并检查 `updatedAt` |
 | `setFavorite(session, entry, enabled)` | 按资料来源、ID 及发布版本去重。收藏中个人资料始终读取最新本机记录 |
 | `submitFeedback(session, course, kind, content)` | 保存 8–500 字的课程反馈，个人中心可查看历史详情 |
 
 导入的数据与反馈目前仅保存在设备端。教师管理端不会收到本机反馈，个人导入文件也不会进入课程的 RAG 索引。暂不需要后端表或网络上传接口，正式同步可在这组契约基础上对接业务服务。
+
+`changeDemoPassword(session, { oldPassword, newPassword, confirmPassword })` 只接受演示会话，校验旧密码、新密码 8–64 个字符、两次输入一致以及新旧不同。结果只在小程序进程内保存，表单内容在退出改密页时清空。
+
+## 第二周联调交接
+
+下表记录学生端需要确认或接入的接口。课程接口路径沿用 [B 的业务 API 草案](b-week1.md#后续业务-api-草案)，新增路径及错误码由负责同学确认。
+
+| 负责人 | 需要确认的接口 | 学生端需要的字段和场景 |
+| --- | --- | --- |
+| A 账号 | 建议 `PATCH /campusai/me/password`，请求 `{ oldPassword, newPassword }`。退出复用 `POST /logout` | 密码规则、旧密码不正确的业务码、成功后的会话处理。登录过期继续使用 `401` |
+| B 课程 | `POST /campusai/courses/join`，建议请求 `{ joinCode }` | 返回课程的 `id/courseCode/name/description` 及重复加入标记。确认无效或过期、重复提交和加入后立即能从课程列表读到的场景 |
+| B、E 资料 | `GET /campusai/courses/{courseId}/chapters`，`GET /campusai/courses/{courseId}/rag/materials` 与现有预览、下载接口 | 章节 `id/title/sortOrder`，资料 `id/courseId/chapterId/filename/published/parseStatus/version`。确认未分章节、下架、解析失败及越权时的返回 |
+| B 收藏 | `PUT`、`DELETE /campusai/courses/{courseId}/materials/{materialId}/favorite`，另确认收藏列表路径 | 列表至少返回 `courseId/materialId/filename/version`，并确认重复收藏、资料下架及换版本时的表现 |
+
+F 提供小程序可访问的后端地址、联调分支或部署版本、两名权限不同的学生测试账号、两门课的 ID 及加入码。D、E 准备至少一份已发布的文本型 PDF、DOCX、TXT 和一份解析失败或未发布的资料，附课程、章节、资料 ID 及当前版本。账号凭据走组内约定的私聊渠道。
 
 ## 样例来源
 

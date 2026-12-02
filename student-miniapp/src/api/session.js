@@ -2,6 +2,8 @@ import { getInfo, logout } from './login.js'
 import { getToken, removeToken } from '../utils/auth.js'
 
 const demoSession = { mode: 'demo', owner: 'demo', nickname: '同学' }
+export const initialDemoPassword = 'Demo12345'
+let demoPassword = initialDemoPassword
 let checkedToken
 let pending
 
@@ -33,8 +35,20 @@ export async function signOut() {
   } catch {
     // The local session can still be cleared when the service is unavailable.
   } finally {
+    demoPassword = initialDemoPassword
     checkedToken = undefined
     pending = undefined
     removeToken()
   }
+}
+
+export function changeDemoPassword(session, { oldPassword, newPassword, confirmPassword }) {
+  if (session.mode !== 'demo') throw new Error('真实改密接口待接入')
+  if (oldPassword !== demoPassword) throw new Error('当前演示密码有误')
+  if (newPassword.length < 8 || newPassword.length > 64 || !newPassword.trim()) {
+    throw new Error('请输入 8 至 64 个字符的新密码')
+  }
+  if (newPassword !== confirmPassword) throw new Error('两次输入的新密码不一致')
+  if (newPassword === oldPassword) throw new Error('请输入与当前密码不同的新密码')
+  demoPassword = newPassword
 }

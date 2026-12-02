@@ -1,4 +1,5 @@
 import { extensionOf, fileTypes, forgetFile, keepSelectedFile, makeFile, newId, selectedText } from '../utils/files.js'
+import { demoJoinCourses } from './demo-data.js'
 
 export const categories = ['课件', '讲义', '习题', '课堂笔记', '复习笔记', '其他']
 export const feedbackKinds = ['课程内容', '资料问题', '教学建议', '其他']
@@ -97,6 +98,21 @@ export function saveProfile(session, profile) {
   const nickname = profile.nickname.trim()
   if (!nickname || nickname.length > 20) throw new Error('请输入 1 至 20 字的昵称')
   return changeWorkspace(session, data => { data.profile = { nickname, avatar: profile.avatar || '' } })
+}
+
+export function joinDemoCourse(session, joinCode) {
+  if (session.mode !== 'demo') throw new Error('真实加课接口待接入，请在演示模式体验')
+  const code = joinCode.trim().toUpperCase()
+  if (!/^[A-Z0-9]{4,16}$/.test(code)) throw new Error('请输入 4 至 16 位字母或数字')
+  const course = demoJoinCourses.find(item => item.code === code)?.course
+  if (!course) throw new Error('加入码无效或已失效')
+  let alreadyJoined = false
+  const workspace = changeWorkspace(session, data => {
+    alreadyJoined = data.joinedCourseIds?.includes(course.id) ?? false
+    if (!alreadyJoined) data.joinedCourseIds = [course.id, ...(data.joinedCourseIds || [])]
+    data.collapsed.courses = false
+  })
+  return { course, alreadyJoined, workspace }
 }
 
 export function setFavorite(session, entry, enabled) {

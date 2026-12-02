@@ -4,28 +4,35 @@
       <view class="title">CampusAI</view>
       <view class="muted subtitle">校园 AI 课程知识助手</view>
 
-      <view class="field">
-        <text>账号</text>
-        <input v-model="username" placeholder="请输入账号" />
-      </view>
-      <view class="field">
-        <text>密码</text>
-        <input v-model="password" password placeholder="请输入密码" />
-      </view>
-      <view v-if="captchaEnabled" class="field">
-        <text>验证码</text>
-        <view class="captcha-row">
-          <input v-model="code" placeholder="请输入验证码" @confirm="signIn" />
-          <image v-if="captchaImage" :src="captchaImage" mode="aspectFit" @tap="loadCaptcha" />
+      <template v-if="showLoginForm">
+        <view class="field">
+          <text>账号</text>
+          <input v-model="username" placeholder="请输入账号" />
         </view>
-      </view>
+        <view class="field">
+          <text>密码</text>
+          <input v-model="password" password placeholder="请输入密码" />
+        </view>
+        <view v-if="captchaEnabled" class="field">
+          <text>验证码</text>
+          <view class="captcha-row">
+            <input v-model="code" placeholder="请输入验证码" @confirm="signIn" />
+            <image v-if="captchaImage" :src="captchaImage" mode="aspectFit" @tap="loadCaptcha" />
+          </view>
+        </view>
 
-      <view v-if="error" class="error">{{ error }}</view>
-      <button v-if="!captchaReady && !captchaLoading" @tap="loadCaptcha">重试连接</button>
-      <button class="primary" :loading="submitting" :disabled="submitting || !captchaReady" @tap="signIn">
-        登录
-      </button>
-      <button class="study-text-btn demo-link" :disabled="submitting" @tap="openDemo">返回演示</button>
+        <view v-if="error" class="error">{{ error }}</view>
+        <button v-if="!captchaReady && !captchaLoading" @tap="loadCaptcha">重试连接</button>
+        <button class="primary" :loading="submitting" :disabled="submitting || !captchaReady" @tap="signIn">
+          登录
+        </button>
+        <button class="study-text-btn demo-link" :disabled="submitting" @tap="openDemo">返回演示</button>
+      </template>
+      <view v-else class="study-stack">
+        <view class="study-note" role="status">已退出账号</view>
+        <button class="study-btn is-primary" @tap="openDemo">重新进入演示</button>
+        <button class="study-btn" @tap="openLoginForm">登录学生账号</button>
+      </view>
     </view>
   </view>
 </template>
@@ -38,6 +45,7 @@ import { signOut, studentSession } from '../../api/session.js'
 export default {
   data() {
     return {
+      showLoginForm: true,
       username: '',
       password: '',
       code: '',
@@ -50,16 +58,21 @@ export default {
       error: ''
     }
   },
-  onLoad() {
+  onLoad(options) {
     if (getToken()) {
       uni.reLaunch({ url: '/pages/courses/index' })
       return
     }
-    this.loadCaptcha()
+    this.showLoginForm = options?.signedOut !== '1'
+    if (this.showLoginForm) this.loadCaptcha()
   },
   methods: {
     openDemo() {
       uni.reLaunch({ url: '/pages/courses/index' })
+    },
+    openLoginForm() {
+      this.showLoginForm = true
+      this.loadCaptcha()
     },
     async loadCaptcha(keepError = false) {
       if (this.captchaLoading) return

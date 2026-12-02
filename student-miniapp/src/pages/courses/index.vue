@@ -52,19 +52,21 @@
         <view v-else-if="!matchedCourses.length && !loadError" class="study-note">{{ query.trim() ? '没有匹配的课程' : '暂无已选课程' }}</view>
         <navigator v-for="course in matchedCourses" :key="course.id" class="course-row"
           :url="'/pages/courses/detail?id=' + course.id" :aria-label="'进入 ' + course.name">
-          <view class="study-mark" />
-          <view class="course-copy">
-            <view class="study-subtitle">{{ course.name }}</view>
-            <view class="study-small description">{{ course.description }}</view>
-            <view class="study-caption code">{{ course.courseCode }}{{ course.teacher ? ' · ' + course.teacher : '' }}</view>
+          <view class="course-entry">
+            <view class="study-mark" />
+            <view class="course-copy">
+              <view class="study-subtitle">{{ course.name }}</view>
+              <view class="study-small description">{{ course.description }}</view>
+              <view class="study-caption code">{{ course.courseCode }}{{ course.teacher ? ' · ' + course.teacher : '' }}</view>
+            </view>
+            <view class="study-arrow" />
           </view>
-          <view class="study-arrow" />
         </navigator>
       </template>
     </view>
   </view>
   <StudentDrawer v-if="drawerOpen && workspace && session" :key="session.owner" :workspace="workspace" :session="session"
-    @close="drawerOpen = false" @change="workspace = $event" />
+    @close="drawerOpen = false" @change="workspace = $event" @joined="query = ''" />
   <view v-if="editing" class="todo-editor">
     <view class="edit-shade" @tap="editing = null" />
     <view class="edit-sheet study-stack">
@@ -86,7 +88,7 @@ import { computed, ref, shallowRef } from 'vue'
 import { onShow } from '@dcloudio/uni-app'
 import StudyHeader from '../../components/StudyHeader.vue'
 import StudentDrawer from '../../components/StudentDrawer.vue'
-import { studyCourses } from '../../api/study.js'
+import { demoCourseList, studyCourses } from '../../api/study.js'
 import { signOut, studentSession } from '../../api/session.js'
 import { getWorkspace, moveTodo, removeTodo, saveTodo, setSection } from '../../api/workspace.js'
 import { getToken } from '../../utils/auth.js'
@@ -105,7 +107,8 @@ const editText = ref('')
 let loadedOwner = ''
 const matchedCourses = computed(() => {
   const keyword = query.value.trim().toLowerCase()
-  return courses.value.filter(course => (course.name + ' ' + course.courseCode).toLowerCase().includes(keyword))
+  const list = session.value?.mode === 'demo' ? demoCourseList(workspace.value) : courses.value
+  return list.filter(course => (course.name + ' ' + course.courseCode).toLowerCase().includes(keyword))
 })
 const doneCount = computed(() => workspace.value?.todos.filter(item => item.done).length || 0)
 const progress = computed(() => Math.round(100 * doneCount.value / (workspace.value?.todos.length || 1)))
@@ -128,7 +131,7 @@ async function load(force = false) {
     session.value = active
     workspace.value = getWorkspace(active)
     if (force || loadedOwner !== active.owner) {
-      courses.value = await studyCourses(active)
+      if (active.mode === 'live') courses.value = await studyCourses(active)
       loadedOwner = active.owner
     }
   } catch (error) {

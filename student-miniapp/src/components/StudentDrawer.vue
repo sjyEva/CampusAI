@@ -18,11 +18,11 @@
               <view class="study-caption">{{ session.mode === 'live' ? '学生账号' : '演示账号' }}</view>
             </view>
           </view>
-          <button v-for="item in menu" :key="item.id" class="menu-row" @tap="openView(item.id)">
-            <text>{{ labels[item.id] }}</text><view class="study-arrow" />
+          <button v-for="id in menu" :key="id" class="menu-row" @tap="openView(id)">
+            <text>{{ labels[id] }}</text><view class="study-arrow" />
           </button>
-          <button class="menu-row" :disabled="leaving" @tap="changeConnection">
-            <text>{{ session.mode === 'live' ? '退出登录' : '连接后端' }}</text><view class="study-arrow" />
+          <button v-if="session.mode === 'demo'" class="menu-row" @tap="connect">
+            <text>连接后端</text><view class="study-arrow" />
           </button>
         </template>
         <template v-else-if="current === 'profile'">
@@ -35,6 +35,36 @@
             </view>
             <button class="study-btn is-primary" @tap="saveIdentity">保存修改</button>
           </view>
+          <view class="profile-account">
+            <button class="menu-row" @tap="openView('password')">
+              <text>修改密码</text><view class="study-arrow" />
+            </button>
+            <button class="menu-row account-exit" :disabled="leaving" @tap="exitAccount">退出账号</button>
+          </view>
+        </template>
+        <template v-else-if="current === 'password'">
+          <view v-if="session.mode === 'demo'" class="study-stack">
+            <view class="study-note">模拟接口。初始演示密码为 {{ initialDemoPassword }}，退出演示或重启后恢复。</view>
+            <input v-model="passwords.oldPassword" class="study-field" password maxlength="64" aria-label="当前密码"
+              placeholder="当前密码" @blur="passwords.oldPassword = $event.detail.value" />
+            <input v-model="passwords.newPassword" class="study-field" password maxlength="64" aria-label="新密码"
+              placeholder="新密码（8 至 64 字符）" @blur="passwords.newPassword = $event.detail.value" />
+            <input v-model="passwords.confirmPassword" class="study-field" password maxlength="64" aria-label="确认新密码"
+              placeholder="再次输入新密码" @blur="passwords.confirmPassword = $event.detail.value" @confirm="savePassword($event.detail.value)" />
+            <view v-if="passwordError" class="study-error" role="alert">{{ passwordError }}</view>
+            <button class="study-btn is-primary" @tap="savePassword()">保存密码</button>
+          </view>
+          <view v-else class="study-note">真实改密接口待接入。演示模式可体验改密流程。</view>
+        </template>
+        <template v-else-if="current === 'join'">
+          <view v-if="session.mode === 'demo'" class="study-stack">
+            <view class="study-note">模拟接口。可试用 AI2026（人工智能导论）或 PM2026（软件项目管理）。</view>
+            <input v-model="joinCode" class="study-field" maxlength="16" aria-label="课程加入码"
+              placeholder="请输入课程加入码" confirm-type="done" @blur="joinCode = $event.detail.value" @confirm="addCourse($event.detail.value)" />
+            <view v-if="joinError" class="study-error" role="alert">{{ joinError }}</view>
+            <button class="study-btn is-primary" @tap="addCourse()">加入课程</button>
+          </view>
+          <view v-else class="study-note">真实加课接口待接入。演示模式可使用样例加入码。</view>
         </template>
         <template v-else-if="current === 'favorites' || current === 'library'">
           <input v-model="queries[current]" class="study-field search" confirm-type="search"
@@ -67,8 +97,8 @@
 <script setup>
 import { computed, reactive, ref } from 'vue'
 import MaterialList from './MaterialList.vue'
-import { signOut } from '../api/session.js'
-import { favoriteEntries, localDate, saveProfile, searchEntries, setFavorite } from '../api/workspace.js'
+import { changeDemoPassword, initialDemoPassword, signOut } from '../api/session.js'
+import { favoriteEntries, joinDemoCourse, localDate, saveProfile, searchEntries, setFavorite } from '../api/workspace.js'
 import { chooseAvatar } from '../utils/files.js'
 import { navigate, navigationMetrics, newEntry, tell } from '../utils/study-ui.js'
 
@@ -76,16 +106,20 @@ const props = defineProps({
   session: { type: Object, required: true },
   workspace: { type: Object, required: true }
 })
-const emit = defineEmits(['close', 'change'])
+const emit = defineEmits(['close', 'change', 'joined'])
 const labels = {
   home: '个人中心', profile: '编辑个人信息', favorites: '我的收藏', library: '个人资料库',
-  feedback: '过往反馈', 'feedback-detail': '反馈详情'
+  feedback: '过往反馈', 'feedback-detail': '反馈详情', password: '修改密码', join: '添加课程'
 }
-const menu = [{ id: 'profile' }, { id: 'favorites' }, { id: 'library' }, { id: 'feedback' }]
+const menu = ['profile', 'join', 'favorites', 'library', 'feedback']
 const current = ref('home')
 const nickname = ref('')
 const avatar = ref('')
 const leaving = ref(false)
+const passwords = reactive({ oldPassword: '', newPassword: '', confirmPassword: '' })
+const passwordError = ref('')
+const joinCode = ref('')
+const joinError = ref('')
 const selectedFeedback = ref(null)
 const queries = reactive({ favorites: '', library: '' })
 const initial = computed(() => Array.from(props.workspace.profile.nickname || '同学')[0])
@@ -100,11 +134,37 @@ function openView(view) {
     nickname.value = props.workspace.profile.nickname
     avatar.value = props.workspace.profile.avatar
   }
+  if (view === 'join') {
+    joinCode.value = ''
+    joinError.value = ''
+  }
   current.value = view
 }
 
 function back() {
-  current.value = current.value === 'feedback-detail' ? 'feedback' : 'home'
+  if (current.value === 'password') {
+    Object.assign(passwords, { oldPassword: '', newPassword: '', confirmPassword: '' })
+    passwordError.value = ''
+    current.value = 'profile'
+  } else current.value = current.value === 'feedback-detail' ? 'feedback' : 'home'
+}
+
+function savePassword(confirmPassword = passwords.confirmPassword) {
+  try {
+    changeDemoPassword(props.session, { ...passwords, confirmPassword })
+    back()
+    tell('演示密码已修改')
+  } catch (error) { passwordError.value = error.message }
+}
+
+function addCourse(code = joinCode.value) {
+  try {
+    const { course, alreadyJoined, workspace } = joinDemoCourse(props.session, code)
+    emit('change', workspace)
+    emit('joined')
+    emit('close')
+    tell(alreadyJoined ? '你已加入「' + course.name + '」' : '已加入「' + course.name + '」')
+  } catch (error) { joinError.value = error.message }
 }
 
 function viewFeedback(item) {
@@ -127,14 +187,21 @@ function favorite(entry, enabled) {
   try { emit('change', setFavorite(props.session, entry, enabled)) } catch (error) { tell(error) }
 }
 
-async function changeConnection() {
-  if (props.session.mode === 'demo') {
-    emit('close')
-    return navigate('/pages/login/index?connect=1')
-  }
+function connect() {
+  emit('close')
+  navigate('/pages/login/index?connect=1')
+}
+
+async function exitAccount() {
   if (leaving.value) return
   leaving.value = true
-  await signOut()
-  uni.reLaunch({ url: '/pages/courses/index' })
+  try {
+    const { confirm } = await uni.showModal({ title: '退出账号', content: '退出后将返回登录入口。', confirmText: '退出' })
+    if (!confirm) return
+    await signOut()
+    emit('close')
+    uni.reLaunch({ url: '/pages/login/index?signedOut=1', fail: () => tell('已退出，请重新打开登录页') })
+  } catch (error) { tell(error) }
+  finally { leaving.value = false }
 }
 </script>

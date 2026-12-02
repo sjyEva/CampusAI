@@ -128,3 +128,26 @@ export const demoCourses = [
     "answer": "媒体查询可以根据视口宽度等条件调整布局，例如将窄屏页面改成单列。[1]"
   }
 ]
+
+export const demoJoinCourses = [
+  {
+    code: 'AI2026',
+    course: {
+      id: 8, courseCode: 'AI101', name: '人工智能导论', teacher: '周老师',
+      description: '认识搜索、机器学习与知识表示。',
+      notes: [['搜索算法讲义.txt', '第 1 章 · 搜索算法', '启发式搜索用估计代价引导搜索，帮助算法优先探索更有希望的路径。']],
+      prompt: '启发式信息有什么用？',
+      answer: '启发式信息可估计候选路径的代价，帮助搜索算法选择优先探索的方向。[1]'
+    }
+  },
+  {
+    code: 'PM2026',
+    course: {
+      id: 9, courseCode: 'PM201', name: '软件项目管理', teacher: '林老师',
+      description: '练习拆解任务、安排里程碑和跟踪风险。',
+      notes: [['里程碑笔记.txt', '第 1 章 · 项目计划', '里程碑是用于检查阶段成果的重要节点。每个里程碑应对应可核对的交付物。']],
+      prompt: '里程碑用来做什么？',
+      answer: '里程碑用来检查项目阶段成果，可以为每个节点明确可核对的交付物。[1]'
+    }
+  }
+]
