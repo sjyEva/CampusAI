@@ -32,13 +32,46 @@
         </view>
         <view class="study-section">
           <view class="panel-title"><text class="study-heading">课程资料</text><text class="study-tag">{{ session.mode === 'live' ? '后端已发布' : '演示数据' }}</text></view>
+          <view class="material-controls study-stack">
+            <picker v-if="chapters.length" :range="chapterOptions" range-key="title" :value="chapterIndex"
+              :disabled="materialsPending" @change="selectChapter">
+              <view class="study-field study-picker"><text>按章节查看</text><text>{{ chapterOptions[chapterIndex].title }} ›</text></view>
+            </picker>
+            <view v-else-if="chaptersPending" class="study-note">正在读取章节…</view>
+            <view v-else-if="chaptersError">
+              <view class="study-error">{{ chaptersError }}</view>
+              <button class="study-text-btn" @tap="loadChapters">重试读取章节</button>
+            </view>
+            <view v-else class="study-note">暂无章节，以下显示全部资料。</view>
+          </view>
           <view v-if="materialsPending" class="study-note">正在读取资料…</view>
           <view v-else-if="materialsError">
             <view class="study-error">{{ materialsError }}</view>
             <button class="study-btn" @tap="loadMaterials">重新加载资料</button>
           </view>
           <MaterialList v-else-if="materials.length" :items="materials" :favorites="workspace.favorites" @favorite="favorite" />
-          <view v-else class="study-note">暂无发布资料</view>
+          <view v-else class="study-note">{{ chapterIndex ? '本章节暂无已发布资料' : '暂无已发布资料' }}</view>
+        </view>
+        <view v-if="session.mode === 'live'" class="study-section study-stack">
+          <view class="study-heading">搜索课程原文</view>
+          <view class="material-search">
+            <input v-model="keyword" class="study-field search" confirm-type="search" maxlength="500"
+              placeholder="输入知识点或关键词" aria-label="搜索课程原文" :disabled="searchPending" @confirm="searchMaterials" />
+            <button class="study-btn" :disabled="searchPending || !keyword.trim()" @tap="searchMaterials">搜索</button>
+          </view>
+          <view v-if="searchPending" class="study-note">正在检索…</view>
+          <template v-else-if="submittedQuery && submittedQuery === keyword.trim()">
+            <view v-if="searchError" class="study-error">{{ searchError }}</view>
+            <template v-else-if="searchResults.length">
+              <view v-for="source in searchResults" :key="source.chunkId" class="search-hit study-stack">
+                <view class="study-subtitle">{{ source.filename }}</view>
+                <view class="study-caption">{{ sourceLocation(source) }}</view>
+                <view class="study-text">{{ source.text }}</view>
+                <button class="study-text-btn" @tap="openSearchSource(source)">查看原文 ›</button>
+              </view>
+            </template>
+            <view v-else class="study-note">未找到相关原文，可以换个关键词。</view>
+          </template>
         </view>
         <view class="study-section">
           <view class="panel-title"><text class="study-heading">课程简介</text></view>
@@ -74,9 +107,9 @@ import StudentDrawer from '../../components/StudentDrawer.vue'
 import CourseAssistant from '../../components/CourseAssistant.vue'
 import MaterialList from '../../components/MaterialList.vue'
 import { studentSession } from '../../api/session.js'
-import { studyCourse, studyMaterials } from '../../api/study.js'
+import { searchCourseMaterials, sourceLocation, studyChapters, studyCourse, studyMaterials } from '../../api/study.js'
 import { feedbackKinds, getWorkspace, localDate, setFavorite, submitFeedback } from '../../api/workspace.js'
-import { newEntry, tell } from '../../utils/study-ui.js'
+import { newEntry, readEntry, tell } from '../../utils/study-ui.js'
 
 const tabs = [{ id: 'materials', name: '课程资料' }, { id: 'feedback', name: '教师反馈' }]
 const courseId = ref('')
@@ -86,14 +119,24 @@ const workspace = ref(null)
 const tab = ref('materials')
 const loading = ref(false)
 const loadError = ref('')
+const chapters = ref([])
+const chapterIndex = ref(0)
+const chaptersPending = ref(false)
+const chaptersError = ref('')
 const materials = ref([])
 const materialsPending = ref(false)
 const materialsError = ref('')
+const keyword = ref('')
+const submittedQuery = ref('')
+const searchResults = ref([])
+const searchPending = ref(false)
+const searchError = ref('')
 const drawerOpen = ref(false)
 const startOpen = ref(false)
 const kindIndex = ref(0)
 const feedback = ref('')
 const feedbackError = ref('')
+const chapterOptions = computed(() => [{ id: null, title: '全部章节' }, ...chapters.value])
 const personal = computed(() => workspace.value?.library.filter(item => item.courseId === courseId.value) || [])
 const feedbackRows = computed(() => workspace.value?.feedback.filter(item => item.courseId === courseId.value).slice(0, 4) || [])
 
@@ -117,6 +160,7 @@ async function load() {
     session.value = await studentSession()
     workspace.value = getWorkspace(session.value)
     course.value = await studyCourse(session.value, courseId.value)
+    loadChapters()
     loadMaterials()
   } catch (error) {
     loadError.value = error.message
@@ -125,13 +169,52 @@ async function load() {
   }
 }
 
+async function loadChapters() {
+  if (chaptersPending.value) return
+  chaptersPending.value = true
+  chaptersError.value = ''
+  try { chapters.value = await studyChapters(session.value, course.value) }
+  catch (error) { chaptersError.value = error.message }
+  finally { chaptersPending.value = false }
+}
+
+function selectChapter(event) {
+  const index = Number(event.detail.value)
+  if (materialsPending.value || !chapterOptions.value[index] || index === chapterIndex.value) return
+  chapterIndex.value = index
+  loadMaterials()
+}
+
 async function loadMaterials() {
   if (materialsPending.value) return
   materialsPending.value = true
   materialsError.value = ''
-  try { materials.value = await studyMaterials(session.value, course.value) }
+  const chapterId = chapterOptions.value[chapterIndex.value].id
+  try { materials.value = await studyMaterials(session.value, course.value, chapterId) }
   catch (error) { materialsError.value = error.message }
   finally { materialsPending.value = false }
+}
+
+async function searchMaterials() {
+  const query = keyword.value.trim()
+  if (!query || searchPending.value) return
+  submittedQuery.value = query
+  searchPending.value = true
+  searchResults.value = []
+  searchError.value = ''
+  try {
+    const result = await searchCourseMaterials(course.value, query)
+    searchResults.value = result.sources
+    if (result.status === 'sources_changed') searchError.value = '资料状态已变化，请重新搜索。'
+  } catch (error) {
+    searchError.value = error.message
+  } finally {
+    searchPending.value = false
+  }
+}
+
+function openSearchSource(source) {
+  readEntry({ origin: 'live', id: source.materialId, courseId: course.value.id, version: source.version }, source.chunkId)
 }
 
 function favorite(entry, enabled) {

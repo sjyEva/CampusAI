@@ -8,6 +8,8 @@ dist/
 unpackage/
 target/
 *.log
+__pycache__/
+*.pyc
 *.mv.db
 *.trace.db
 
@@ -16,3 +18,4 @@ target/
 .DS_Store
 project.private.config.json
 /student-miniapp/src/project.config.json
+/student-miniapp/project.config.json

@@ -1,5 +1,5 @@
 import config from '../config.js'
-import { getCourses, getCourse } from './courses.js'
+import { getCourses, getCourse, getChapters } from './courses.js'
 import { demoCourses, demoJoinCourses } from './demo-data.js'
 import { demoFiles } from './demo-files.js'
 import { getWorkspace } from './workspace.js'
@@ -36,9 +36,19 @@ export async function studyCourse(session, id) {
   return data
 }
 
+export async function studyChapters(session, course) {
+  if (session.mode === 'demo') {
+    const titles = new Set(demoCourse(session, course.id).notes.map(([, location]) => location))
+    return [...titles].map(title => ({ id: title, title }))
+  }
+  const { data } = await getChapters(course.id)
+  if (!Array.isArray(data)) throw new Error('章节列表格式有误')
+  return data
+}
+
 function materialsForDemo(course) {
   const notes = course.notes.map(([filename, location, text], index) => ({
-    id: 'note-' + index, filename, name: filename, location, text, category: '讲义'
+    id: 'note-' + index, filename, name: filename, chapterId: location, location, text, category: '讲义'
   }))
   const documents = [
     ['pdf', '课程讲义', '讲义'],
@@ -57,13 +67,18 @@ function materialsForDemo(course) {
 function publishedEntry(course, item) {
   return {
     origin: 'live', id: item.id, version: item.version, courseId: String(course.id), courseName: course.name,
+    chapterId: item.chapterId ?? null,
     filename: item.filename, name: item.filename, category: '发布资料', location: '已发布 · 版本 ' + item.version
   }
 }
 
-export async function studyMaterials(session, course) {
-  if (session.mode === 'demo') return materialsForDemo(demoCourse(session, course.id))
-  const { data } = await request({ url: coursePath(course.id) + '/materials' })
+export async function studyMaterials(session, course, chapterId = null) {
+  if (session.mode === 'demo') {
+    const items = materialsForDemo(demoCourse(session, course.id))
+    return chapterId === null ? items : items.filter(item => item.chapterId === chapterId)
+  }
+  const query = chapterId === null ? '' : '?chapterId=' + encodeURIComponent(chapterId)
+  const { data } = await request({ url: coursePath(course.id) + '/materials' + query })
   if (!Array.isArray(data)) throw new Error('资料列表格式有误')
   return data.filter(item => item.published && item.parseStatus === 'READY').map(item => publishedEntry(course, item))
 }
@@ -75,8 +90,12 @@ export async function studyMaterial(session, course, id, version) {
     return material
   }
   const { data } = await request({ url: materialPath(course.id, id) })
-  if (!data?.published || data.parseStatus !== 'READY') throw new Error('资料尚未发布或已下架')
-  if (data.version !== version) throw new Error('资料已更新，请重新打开最新版本')
+  if (!data?.published || data.parseStatus !== 'READY') {
+    throw Object.assign(new Error('资料尚未发布或已下架'), { code: 404 })
+  }
+  if (data.version !== version) {
+    throw Object.assign(new Error('资料已更新，请重新打开最新版本'), { code: 409 })
+  }
   return publishedEntry(course, data)
 }
 
@@ -86,8 +105,9 @@ export function sourceLocation(source) {
   if (source.pageNumber) return '第 ' + source.pageNumber + ' 页'
   if (source.paragraphStart) {
     const end = source.paragraphEnd
+    const unit = extensionOf(source.filename || '') === 'txt' ? '行' : '段'
     return (source.heading ? source.heading + ' · ' : '') + '第 ' + source.paragraphStart
-      + (end && end !== source.paragraphStart ? '–' + end : '') + ' 段'
+      + (end && end !== source.paragraphStart ? '–' + end : '') + ' ' + unit
   }
   return source.location || '原文片段'
 }
@@ -106,6 +126,12 @@ function demoSources(course) {
 export function exampleQuestions(session, course) {
   if (session.mode !== 'demo') return []
   return [demoCourse(session, course.id).prompt, citationPrompt]
+}
+
+export async function searchCourseMaterials(course, keyword) {
+  const { data } = await request({ url: coursePath(course.id) + '/search?q=' + encodeURIComponent(keyword) })
+  if (!Array.isArray(data?.hits)) throw new Error('检索结果格式有误')
+  return { status: data.status, sources: data.hits.map(hit => hit.source) }
 }
 
 export async function studyAnswer(session, course, question) {
@@ -133,7 +159,7 @@ export async function studySource(session, course, chunkId, expected) {
   else ({ data: source } = await request({ url: coursePath(course.id) + '/sources/' + encodeURIComponent(chunkId) }))
   if (!source || source.chunkId !== chunkId || String(source.courseId) !== String(course.id) ||
       (expected && (expected.materialId !== source.materialId || expected.version !== source.version))) {
-    throw new Error('引用已失效，请重新提问')
+    throw Object.assign(new Error('引用已失效，请返回后重新查询'), { code: 404 })
   }
   return source
 }
@@ -167,7 +193,9 @@ function requestOriginal(entry, session) {
       url, header: { Authorization: 'Bearer ' + session.token }, responseType: 'arraybuffer',
       timeout: 25000,
       success(response) {
-        if (getToken() !== session.token) return reject(new Error('登录状态已变化，请重新打开资料'))
+        if (getToken() !== session.token) {
+          return reject(Object.assign(new Error('登录状态已变化，请重新打开资料'), { code: 401 }))
+        }
         const mime = Object.entries(response.header || {}).find(([name]) => name.toLowerCase() === 'content-type')?.[1] || ''
         if (response.statusCode === 200 && mime.includes('application/octet-stream')) return resolve(response.data)
         let error
@@ -176,8 +204,9 @@ function requestOriginal(entry, session) {
           const encoded = Array.from(bytes, char => '%' + char.toString(16).padStart(2, '0')).join('')
           error = JSON.parse(decodeURIComponent(encoded))
         } catch {}
-        if (response.statusCode === 401 || error?.code === 401) removeToken()
-        reject(new Error(error?.msg || '无法下载当前版本的资料'))
+        const code = response.statusCode === 200 ? error?.code : response.statusCode
+        if (code === 401) removeToken()
+        reject(Object.assign(new Error(error?.msg || '无法下载当前版本的资料'), { code }))
       },
       fail() { reject(new Error('无法下载资料，请检查连接')) }
     })

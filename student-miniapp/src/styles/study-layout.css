@@ -26,7 +26,7 @@
 .study-home .todo-input { flex: 1 1 0%; width: 0; min-width: 0; }
 .study-home .todo-add-button { flex: none; margin-left: 8px; }
 .study-home .catalog-tools { display: flex; justify-content: flex-end; margin-bottom: 6px; }
-.study-home .search, .study-drawer .search {
+.study-home .search, .study-drawer .search, .study-detail .search {
   border-color: #958a7b;
   background-color: #fff;
   font-size: 13px;
@@ -96,6 +96,12 @@
 .study-detail .panel-title { display: flex; align-items: center; justify-content: space-between; min-height: 25px; margin-bottom: 6px; }
 .study-detail .panel-title .study-tag { margin-left: 6px; }
 .study-detail .personal-list { margin-top: 6px; }
+.study-detail .material-controls { margin-bottom: 8px; }
+.study-detail .material-search { display: flex; align-items: center; gap: 8px; }
+.study-detail .material-search .search { flex: 1; min-width: 0; }
+.study-detail .material-search .study-btn { flex: none; }
+.study-detail .search-hit { border-top: 1px solid var(--campus-line); padding-top: 8px; }
+.study-detail .search-hit .study-text-btn { align-self: flex-start; }
 .study-detail .feedback-row { border-top: 1px solid var(--campus-line); padding-top: 7px; }
 .study-detail .submit { align-self: flex-start; }
 

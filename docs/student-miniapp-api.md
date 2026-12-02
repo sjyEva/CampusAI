@@ -16,6 +16,7 @@ npm.cmd run dev:mp-weixin
 - 个人中心的「添加课程」可用 `AI2026` 加入人工智能导论，或用 `PM2026` 加入软件项目管理。成功后课程出现在首页列表顶部，重复加入只显示提示。
 - 「编辑个人信息」下可退出账号或修改演示密码。确认退出后回到登录入口，可选「重新进入演示」或「登录学生账号」。初始演示密码为 `Demo12345`，退出演示账号后恢复。连接后端时退出调用现有 `/logout`，真实改密与加课显示接口待接入。
 - 连接真实后端时，可使用 [运行指南中的学生账号](run-guide.md#3-启动后端)。课程资料须由有权限的教师或管理员发布后才可见。
+- 课程详情的「课程资料」可以按章节筛选。「全部章节」也显示没有分配章节的资料。演示模式按本机讲义的章节筛选。连接后端后，可用「搜索课程原文」检索已发布资料并打开命中的原文。
 - 微信「导入资料」从聊天会话选择文件，TXT 和 Markdown 同样由此导入。「写笔记」用于手动填写。PDF、Office 原件使用微信的文档查看器，导出文件由用户在微信界面完成。文件选择、原件查看和导出在真机上的可用性由微信客户端决定。
 - 演示 PDF/PPT/PPTX 可在资料页翻阅，真实课程资料使用同页文本预览，支持悬浮问答。引用跳转到资料页时，会展示对应的页、幻灯片、表格或段落及原文片段；查看文件版式可另开原件。
 - 真实设备需配置可达的服务地址和合规域名。构建时以 `VITE_CAMPUSAI_API_BASE_URL` 指定地址，开发者工具本机默认使用 `http://127.0.0.1:8080`。
@@ -33,16 +34,18 @@ npm.cmd run dev:mp-weixin
 | `GET /captchaImage`、`POST /login`、`GET /getInfo`、`POST /logout` | 登录、校验学生角色和退出 |
 | `GET /campusai/courses` | 已选课程列表，字段为 `id/courseCode/name/description` |
 | `GET /campusai/courses/{courseId}` | 校验课程可见范围并读取课程简介 |
-| `GET /campusai/courses/{courseId}/rag/materials` | 当前课程已发布且 READY 的资料 |
+| `GET /campusai/courses/{courseId}/chapters` | 复用已有章节接口，读取 `id/title/sortOrder` |
+| `GET /campusai/courses/{courseId}/rag/materials` | 当前课程已发布且 READY 的资料。可传 `?chapterId=102` 筛选，未归入章节的资料返回 `chapterId: null` |
 | `GET /campusai/courses/{courseId}/rag/materials/{id}` | 检查资料状态及版本 |
-| `GET /campusai/courses/{courseId}/rag/materials/{id}/preview` | **新增**。按文档顺序分页返回解析片段 |
+| `GET /campusai/courses/{courseId}/rag/materials/{id}/preview` | 复用 E 的第二周实现，按文档顺序分页返回解析片段 |
 | `GET /campusai/courses/{courseId}/rag/materials/{id}/file?version=1` | 读取具有访问权限且版本匹配的原文件 |
+| `GET /campusai/courses/{courseId}/rag/search?q=…` | 检索整个当前课程，读取 `data.status` 和 `data.hits[].source`，从命中项打开资料阅读页 |
 | `POST /campusai/courses/{courseId}/rag/ask` | 提交 `{ "question": "…" }`，区分生成回答、仅检索、无证据及资料变更 |
 | `GET /campusai/courses/{courseId}/rag/sources/{chunkId}` | 点开引用时重新校验片段权限，核对资料 ID 和版本 |
 
 ### 资料内容预览
 
-请求参数 `version` 为正整数、必填。`offset` 从 0 开始，默认 0。`limit` 默认 12，范围 1–30。响应 `data.sources` 是按文档顺序排列的 [Source](rag/api.md#数据结构) 数组，`data.nextOffset` 为下一页偏移，读完为 `null`。
+请求参数 `version` 为正整数、必填。`offset` 首次为 0，之后直接使用上一页的 `nextOffset`。`limit` 默认 12，范围 1–30。响应 `data.sources` 是按文档顺序排列的 [Source](rag/api.md#数据结构) 数组，读完时 `data.nextOffset` 为 `null`。
 
 例如 `GET /campusai/courses/2/rag/materials/{id}/preview?version=1&offset=0&limit=12`。
 
@@ -67,7 +70,7 @@ npm.cmd run dev:mp-weixin
 }
 ```
 
-参数非法返回 400，课程无权、资料不存在或未发布返回 404，已发布资料版本不符返回 409。资料重新发布或下架后，客户端重新打开资料才能看到当前状态。
+参数非法返回 400，课程无权、资料不存在或未发布返回 404，已发布资料版本不符返回 409。阅读页打开及重新显示时核对权限和版本。翻页或下载遇到 401、403、404 或 409 时，清除已读正文和引用并提示重新打开。位置按格式显示，PDF 使用页码，DOCX 使用段落，TXT 使用行号。
 
 ## 本地模拟接口
 
@@ -91,16 +94,30 @@ npm.cmd run dev:mp-weixin
 
 ## 第二周联调交接
 
-下表记录学生端需要确认或接入的接口。课程接口路径沿用 [B 的业务 API 草案](b-week1.md#后续业务-api-草案)，新增路径及错误码由负责同学确认。
+### RAG 合并说明
+
+合入 E 的 `feat/yang-week2-rag` 提交 `d8873f9`。三处冲突采用该分支的版本。
+
+- `RagController.java` 的 `/preview` 交给 `RagPreviewService`。它在读取后复查权限、发布状态和版本，响应携带 `Cache-Control: no-store`。上一版重复的预览查询已移除。学生端继续使用相同的路径、参数及 `sources/nextOffset`。
+- `docs/rag/api.md` 采用第二周的章节、预览、检索和流式问答约定。学生端问答继续使用兼容的 `POST /ask`。
+- `.gitignore` 沿用更新规则，保留原小程序本机配置的忽略项，补充另一处本机 AppID 配置和 Python 缓存的忽略项。
+
+共享部署应先按 [RAG 第二周交接](rag/week2/README.md#迁移与兼容) 确认章节关联表已迁移，再用其中的样例课程和固定问题联调。TXT 样例固定使用 LF 换行，确保 Windows 拉取后仍通过脚本的文件校验。
+
+本机验证通过微信小程序和 H5 构建、155 项后端测试及 127 项 RAG HTTP 检查。学生端请求复核覆盖章节筛选、检索命中和无结果、原文预览及下架后拒绝访问。共享环境与微信真机仍待验收。
+
+### 待接入接口
+
+当前登录页支持已有学生账号，注册入口及真实注册接口仍待接入。加课目前使用演示加入码，真实课程资料的收藏仍保存在本机。接口路径及错误码以 A、B 交接为准。
 
 | 负责人 | 需要确认的接口 | 学生端需要的字段和场景 |
 | --- | --- | --- |
+| A 注册与个人资料 | 学生注册、读取和修改本人资料 | 注册字段、验证码要求、账号重复时的返回、成功后是直接登录还是返回登录页 |
 | A 账号 | 建议 `PATCH /campusai/me/password`，请求 `{ oldPassword, newPassword }`。退出复用 `POST /logout` | 密码规则、旧密码不正确的业务码、成功后的会话处理。登录过期继续使用 `401` |
 | B 课程 | `POST /campusai/courses/join`，建议请求 `{ joinCode }` | 返回课程的 `id/courseCode/name/description` 及重复加入标记。确认无效或过期、重复提交和加入后立即能从课程列表读到的场景 |
-| B、E 资料 | `GET /campusai/courses/{courseId}/chapters`，`GET /campusai/courses/{courseId}/rag/materials` 与现有预览、下载接口 | 章节 `id/title/sortOrder`，资料 `id/courseId/chapterId/filename/published/parseStatus/version`。确认未分章节、下架、解析失败及越权时的返回 |
 | B 收藏 | `PUT`、`DELETE /campusai/courses/{courseId}/materials/{materialId}/favorite`，另确认收藏列表路径 | 列表至少返回 `courseId/materialId/filename/version`，并确认重复收藏、资料下架及换版本时的表现 |
 
-F 提供小程序可访问的后端地址、联调分支或部署版本、两名权限不同的学生测试账号、两门课的 ID 及加入码。D、E 准备至少一份已发布的文本型 PDF、DOCX、TXT 和一份解析失败或未发布的资料，附课程、章节、资料 ID 及当前版本。账号凭据走组内约定的私聊渠道。
+F 提供小程序可访问的地址、部署版本、两名权限不同的学生测试账号、两门课的 ID 及加入码。D 可用 E 提供的 PDF、DOCX、TXT 和损坏样例在共享环境验证发布流程，并提供课程、章节、资料 ID 及当前版本。账号凭据走组内约定的私聊渠道。
 
 ## 样例来源
 

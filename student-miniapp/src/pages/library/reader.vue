@@ -1,6 +1,6 @@
 <template>
   <view class="study-page study-reader" :class="{ 'with-assistant': course, 'chat-visible': chatVisible }">
-    <view v-if="loading" class="study-note">正在打开资料…</view>
+    <view v-if="loading || rechecking" class="study-note">正在打开资料…</view>
     <view v-else-if="error" class="study-error">{{ error }}</view>
     <template v-else-if="entry">
       <view class="study-section study-stack">
@@ -15,7 +15,7 @@
         <view v-if="fileError" class="study-error">{{ fileError }}</view>
       </view>
       <view v-if="citation" class="study-section citation">
-        <view class="study-caption">{{ sourceLocation(citation) }} · 引用片段</view>
+        <view class="study-caption">{{ sourceLocation(citation) }} · 原文片段</view>
         <view class="study-text">{{ citation.text }}</view>
       </view>
       <view v-if="slides.length" class="study-section study-stack">
@@ -43,8 +43,9 @@
       <view v-else class="study-section study-note">可使用顶部的「打开原文件」查看文档版式。</view>
     </template>
   </view>
-  <CourseAssistant v-if="session && course && entry" :session="session" :course="course" :context="'正在阅读：' + entry.name"
-    @expanded="chatVisible = $event" />
+  <view v-if="session && course && entry" v-show="!rechecking">
+    <CourseAssistant :session="session" :course="course" :context="'正在阅读：' + entry.name" @expanded="chatVisible = $event" />
+  </view>
 </template>
 
 <script setup>
@@ -54,6 +55,7 @@ import CourseAssistant from '../../components/CourseAssistant.vue'
 import { studentSession } from '../../api/session.js'
 import { demoPreview, originalFile, sourceLocation, studyCourse, studyMaterial, studyPreview, studySource } from '../../api/study.js'
 import { entryKey, getWorkspace, setFavorite } from '../../api/workspace.js'
+import { getToken } from '../../utils/auth.js'
 import { exportOriginal, forgetFile, isTextFile, openOriginal } from '../../utils/files.js'
 import { editEntry, tell } from '../../utils/study-ui.js'
 
@@ -64,6 +66,7 @@ const workspace = ref(null)
 const citation = ref(null)
 const page = ref(0)
 const loading = ref(true)
+const rechecking = ref(false)
 const error = ref('')
 const fileError = ref('')
 const fileBusy = ref(false)
@@ -97,6 +100,7 @@ onLoad(async options => {
     if (options.chunk) {
       citation.value = await studySource(session.value, course.value, options.chunk, { materialId: id, version })
     }
+    if (material.origin === 'live' && sessionChanged()) throw new Error('登录状态已变化，请重新打开资料')
     entry.value = material
     if (citation.value) page.value = Math.max(0, Math.min(slides.value.length - 1, (citation.value.slideNumber || citation.value.pageNumber || 1) - 1))
     if (material.origin === 'live') loadMore()
@@ -107,6 +111,10 @@ onLoad(async options => {
 onShow(async () => {
   if (!session.value) return
   workspace.value = getWorkspace(session.value)
+  if (entry.value?.origin === 'live') {
+    await recheckMaterial()
+    return
+  }
   if (entry.value?.origin !== 'personal') return
   const current = workspace.value.library.find(item => item.id === entry.value.id)
   if (!current) return
@@ -120,15 +128,53 @@ onUnload(() => {
   for (const path of ownedFiles) void forgetFile(path)
 })
 
+function sessionChanged() {
+  return getToken() !== session.value.token
+}
+
+function invalidateMaterial(message) {
+  entry.value = null
+  citation.value = null
+  previewRows.value = []
+  nextOffset.value = null
+  error.value = message
+}
+
+async function recheckMaterial() {
+  if (rechecking.value) return
+  const item = entry.value
+  rechecking.value = true
+  try {
+    if (sessionChanged()) throw new Error('登录状态已变化，请重新打开资料')
+    await studyMaterial(session.value, course.value, item.id, item.version)
+    if (citation.value) await studySource(session.value, course.value, citation.value.chunkId, { materialId: item.id, version: item.version })
+    if (sessionChanged()) throw new Error('登录状态已变化，请重新打开资料')
+  } catch (failure) {
+    if (alive && entry.value === item) invalidateMaterial(failure.message)
+  } finally {
+    rechecking.value = false
+  }
+}
+
 async function loadMore() {
   if (previewPending.value || nextOffset.value === null) return
+  const item = entry.value
   previewPending.value = true
   previewError.value = ''
   try {
-    const result = await studyPreview(entry.value, nextOffset.value)
+    const result = await studyPreview(item, nextOffset.value)
+    if (!alive || entry.value !== item) return
+    if (sessionChanged()) {
+      invalidateMaterial('登录状态已变化，请重新打开资料')
+      return
+    }
     previewRows.value.push(...result.sources.filter(source => source.chunkId !== citation.value?.chunkId))
     nextOffset.value = result.nextOffset
-  } catch (failure) { previewError.value = failure.message }
+  } catch (failure) {
+    if (!alive || entry.value !== item) return
+    if ([401, 403, 404, 409].includes(failure.code)) invalidateMaterial(failure.message)
+    else previewError.value = failure.message
+  }
   finally { previewPending.value = false }
 }
 
@@ -144,14 +190,16 @@ async function withOriginal(download) {
   fileError.value = ''
   try {
     const file = await originalFile(item, session.value)
-    if (!alive) {
+    if (!alive || entry.value !== item) {
       if (file.owned) await forgetFile(file.path)
       return
     }
     if (file.owned) ownedFiles.add(file.path)
     await (download ? exportOriginal(file.path, item.filename) : openOriginal(file.path, item.filename))
   } catch (failure) {
-    if (failure.message !== '已取消选择') fileError.value = failure.message
+    if (!alive || entry.value !== item) return
+    if (item.origin === 'live' && [401, 403, 404, 409].includes(failure.code)) invalidateMaterial(failure.message)
+    else if (failure.message !== '已取消选择') fileError.value = failure.message
   } finally {
     fileBusy.value = false
   }
