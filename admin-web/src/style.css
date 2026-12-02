@@ -384,6 +384,9 @@ tbody tr:hover { background: rgba(22, 21, 19, 0.04); }
   cursor: pointer;
 }
 .link + .link { margin-left: 8px; }
+.link:disabled { opacity: 0.45; cursor: default; }
+.file-input { display: none; }
+.file-picker { width: 100%; font-size: 13px; color: #5c5140; }
 .link:hover,
 .action:hover em { background: transparent; border-color: #5c5140; color: #5c5140; }
 .st, .st-ok { color: var(--muted); }

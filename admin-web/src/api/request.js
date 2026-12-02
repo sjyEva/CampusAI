@@ -6,18 +6,22 @@ export class ApiError extends Error {
   }
 }
 
-export default async function request({ url, method = 'get', data, token, signal }) {
-  const headers = { Accept: 'application/json' }
+export default async function request({ url, method = 'get', data, body, token, signal, timeoutMs = 10000, responseType = 'json' }) {
+  const headers = { Accept: responseType === 'blob' ? '*/*' : 'application/json' }
   if (token) headers.Authorization = `Bearer ${token}`
-  if (data !== undefined) headers['Content-Type'] = 'application/json'
+  let payload = body
+  if (payload === undefined && data !== undefined) {
+    headers['Content-Type'] = 'application/json'
+    payload = JSON.stringify(data)
+  }
 
   let response
   try {
-    const timeout = AbortSignal.timeout(10000)
+    const timeout = AbortSignal.timeout(timeoutMs)
     response = await fetch(`/api${url}`, {
       method: method.toUpperCase(),
       headers,
-      body: data === undefined ? undefined : JSON.stringify(data),
+      body: payload,
       signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
     })
   } catch (error) {
@@ -25,10 +29,18 @@ export default async function request({ url, method = 'get', data, token, signal
     throw new ApiError('无法连接 CampusAI 后端，请确认服务已启动。', 0)
   }
 
-  const body = await response.json().catch(() => null)
-  if (!response.ok || body?.code !== 200) {
-    const code = response.ok ? body?.code : response.status
-    throw new ApiError(body?.msg || `后端请求失败（HTTP ${response.status}）`, code)
+  if (responseType === 'blob') {
+    if (!response.ok) {
+      const errBody = await response.json().catch(() => null)
+      throw new ApiError(errBody?.msg || `后端请求失败（HTTP ${response.status}）`, response.status)
+    }
+    return response.blob()
   }
-  return body
+
+  const json = await response.json().catch(() => null)
+  if (!response.ok || json?.code !== 200) {
+    const code = response.ok ? json?.code : response.status
+    throw new ApiError(json?.msg || `后端请求失败（HTTP ${response.status}）`, code)
+  }
+  return json
 }

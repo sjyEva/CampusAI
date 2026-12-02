@@ -1,7 +1,8 @@
 <script setup>
-import { ref } from 'vue'
+import { ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { getCourse, listChapters } from '../api/courses.js'
+import { listCourseMaterials } from '../api/materials.js'
 import PageHead from '../components/PageHead.vue'
 import { useCourseLoader } from '../composables/courseLoader.js'
 import { getToken, profile } from '../session.js'
@@ -18,6 +19,30 @@ const chapterCourse = ref(null)
 const chapters = ref([])
 let chapterRequest
 const form = ref({ name: '', code: '', status: '未发布' })
+const materialCounts = ref({})
+const chapterCounts = ref({})
+
+watch(visibleCourses, async () => {
+  const token = getToken()
+  const materials = {}
+  const chapters = {}
+  await Promise.all(visibleCourses.value.map(async (course) => {
+    try {
+      const result = await listCourseMaterials(token, course.id)
+      materials[course.id] = Array.isArray(result.data) ? result.data.length : 0
+    } catch {
+      materials[course.id] = '—'
+    }
+    try {
+      const result = await listChapters(token, course.id)
+      chapters[course.id] = Array.isArray(result.data) ? result.data.length : 0
+    } catch {
+      chapters[course.id] = '—'
+    }
+  }))
+  materialCounts.value = materials
+  chapterCounts.value = chapters
+}, { immediate: true, deep: true })
 
 function ownerLabel() {
   return profile.value?.role === 'teacher' ? profile.value.nickName : '按权限可见'
@@ -86,8 +111,8 @@ function createCourse() {
         <td>{{ course.name }}</td>
         <td>{{ course.courseCode }}</td>
         <td>{{ ownerLabel() }}</td>
-        <td>—</td>
-        <td>—</td>
+        <td>{{ chapterCounts[course.id] ?? '—' }}</td>
+        <td>{{ materialCounts[course.id] ?? '—' }}</td>
         <td class="st">待对接</td>
         <td>
           <button class="link" type="button" @click="openChapters(course)">章节</button>
@@ -97,7 +122,7 @@ function createCourse() {
     </tbody>
   </table>
   </div>
-  <p class="foot">课程与章节来自后端。课程写入、章节维护及资料数量留到第 2 周。</p>
+  <p class="foot">课程、章节和资料数量来自后端。</p>
 
   <el-dialog v-model="creating" title="新建课程" width="480px" class="glass-dialog" align-center>
     <p class="dialog-note">创建后默认未发布，学生不可见。本周只演示表单，不提交到后端。</p>
