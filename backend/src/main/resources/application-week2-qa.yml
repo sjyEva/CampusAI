@@ -1,0 +1,9 @@
+# Only for the dedicated week-two demonstration database.
+campusai:
+  public-demo: true
+  demo-passwords:
+    teacher2: ${CAMPUSAI_TEACHER2_PASSWORD:}
+spring:
+  sql:
+    init:
+      data-locations: classpath:data.sql,classpath:week2-qa-course-owners.sql
