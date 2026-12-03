@@ -35,9 +35,10 @@ const form = ref(blankCourse())
 const materialCounts = ref({})
 const chapterCounts = ref({})
 const owners = ref({})
+const invitations = ref({})
+let countRequest = 0
 const joinOpen = ref(false)
 const joinCourse = ref(null)
-const joinCode = ref('')
 
 watch(visibleCourses, () => {
   recount()
@@ -52,6 +53,7 @@ function isAdmin() {
 }
 
 async function recount() {
+  const request = ++countRequest
   const token = getToken()
   const materials = {}
   const chapterMap = {}
@@ -69,15 +71,17 @@ async function recount() {
     } catch {
       chapterMap[course.id] = '—'
     }
-    if (isAdmin()) {
-      try {
-        const result = await getCourseManagement(token, course.id)
-        ownerMap[course.id] = result.data?.teacherUsername || '—'
-      } catch {
-        ownerMap[course.id] = '—'
-      }
+    try {
+      const result = await getCourseManagement(token, course.id)
+      if (request !== countRequest || token !== getToken()) return
+      ownerMap[course.id] = result.data.teacherUsername
+      invitations.value[course.id] = { code: result.data.joinCode }
+    } catch {
+      if (request !== countRequest || token !== getToken()) return
+      invitations.value[course.id] = { error: true }
     }
   }))
+  if (request !== countRequest || token !== getToken()) return
   materialCounts.value = materials
   chapterCounts.value = chapterMap
   owners.value = ownerMap
@@ -257,8 +261,16 @@ async function addChapter() {
 
 function openJoin(course) {
   joinCourse.value = course
-  joinCode.value = ''
   joinOpen.value = true
+}
+
+async function copyCode(code) {
+  try {
+    await navigator.clipboard.writeText(code)
+    toast('已复制加入码')
+  } catch {
+    toast('请选中页面中的加入码手动复制')
+  }
 }
 
 async function makeJoinCode() {
@@ -268,7 +280,8 @@ async function makeJoinCode() {
   saving.value = true
   try {
     const result = await rotateJoinCode(token, course.id)
-    joinCode.value = result.data?.joinCode || ''
+    invitations.value[course.id] = { code: result.data.joinCode }
+    joinOpen.value = false
     toast('已生成新的加入码，旧码随即失效')
   } catch (err) {
     if (await redirectIfUnauthorized(err, router, token)) return
@@ -292,11 +305,11 @@ async function makeJoinCode() {
   <div v-else class="sheet">
   <table class="data">
     <thead>
-      <tr><th>课程</th><th>编号</th><th>负责人</th><th>章节</th><th>资料</th><th>操作</th></tr>
+      <tr><th>课程</th><th>编号</th><th>负责人</th><th>章节</th><th>资料</th><th>加入码</th><th>操作</th></tr>
     </thead>
     <tbody>
       <tr v-if="visibleCourses.length === 0">
-        <td colspan="6">当前账号在此范围内没有可见课程。</td>
+        <td colspan="7">当前账号在此范围内没有可见课程。</td>
       </tr>
       <tr v-for="course in visibleCourses" :key="course.id">
         <td>{{ course.name }}</td>
@@ -305,9 +318,17 @@ async function makeJoinCode() {
         <td>{{ chapterCounts[course.id] ?? '—' }}</td>
         <td>{{ materialCounts[course.id] ?? '—' }}</td>
         <td>
+          <template v-if="invitations[course.id]?.code">
+            <code>{{ invitations[course.id].code }}</code>
+            <button class="link" type="button" @click="copyCode(invitations[course.id].code)">复制加入码</button>
+          </template>
+          <button v-else-if="invitations[course.id]?.error" class="link" type="button" @click="recount">重新读取</button>
+          <span v-else>{{ invitations[course.id] ? '尚未生成' : '读取中…' }}</span>
+        </td>
+        <td>
           <button class="link" type="button" @click="openChapters(course)">章节</button>
           <button class="link" type="button" :disabled="saving" @click="openEdit(course)">编辑</button>
-          <button class="link" type="button" @click="openJoin(course)">加入码</button>
+          <button class="link" type="button" :disabled="saving || !invitations[course.id] || invitations[course.id].error" @click="openJoin(course)">{{ invitations[course.id]?.code ? '重置加入码' : '生成加入码' }}</button>
         </td>
       </tr>
     </tbody>
@@ -365,7 +386,6 @@ async function makeJoinCode() {
 
   <el-dialog v-model="joinOpen" :title="`加入码 · ${joinCourse?.name || '课程'}`" width="480px" class="glass-dialog" align-center>
     <p class="dialog-note">学生用加入码选课。生成新码后，原来的码立即失效。</p>
-    <p v-if="joinCode" class="dialog-note">当前加入码：{{ joinCode }}</p>
     <template #footer>
       <el-button class="btn-ghost" @click="joinOpen = false">关闭</el-button>
       <el-button type="primary" :disabled="saving" @click="makeJoinCode">生成新码</el-button>
