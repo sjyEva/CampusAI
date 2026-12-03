@@ -1,10 +1,10 @@
 <template>
   <view class="study-drawer">
-    <view class="shade" @tap="$emit('close')" />
+    <view class="shade" @tap="close" />
     <scroll-view scroll-y class="drawer" :style="{ paddingTop: status + 'px' }">
       <view class="drawer-content">
         <view class="drawer-title">
-          <button v-if="current !== 'home'" class="study-text-btn drawer-back" aria-label="返回个人中心" @tap="back">‹ 返回</button>
+          <button v-if="current !== 'home'" class="study-text-btn drawer-back" aria-label="返回个人中心" :disabled="joining" @tap="back">‹ 返回</button>
           <text class="study-heading">{{ labels[current] }}</text>
         </view>
         <template v-if="current === 'home'">
@@ -57,22 +57,30 @@
           <view v-else class="study-note">真实改密接口待接入。演示模式可体验改密流程。</view>
         </template>
         <template v-else-if="current === 'join'">
-          <view v-if="session.mode === 'demo'" class="study-stack">
-            <view class="study-note">模拟接口。可试用 AI2026（人工智能导论）或 PM2026（软件项目管理）。</view>
-            <input v-model="joinCode" class="study-field" maxlength="16" aria-label="课程加入码"
+          <view class="study-stack">
+            <view v-if="session.mode === 'demo'" class="study-note">模拟接口。可试用 AI2026（人工智能导论）或 PM2026（软件项目管理）。</view>
+            <input v-model="joinCode" class="study-field" :maxlength="session.mode === 'demo' ? 16 : 32" aria-label="课程加入码"
+              :disabled="joining"
               placeholder="请输入课程加入码" confirm-type="done" @blur="joinCode = $event.detail.value" @confirm="addCourse($event.detail.value)" />
             <view v-if="joinError" class="study-error" role="alert">{{ joinError }}</view>
-            <button class="study-btn is-primary" @tap="addCourse()">加入课程</button>
+            <button class="study-btn is-primary" :disabled="joining" @tap="addCourse()">{{ joining ? '正在加入…' : '加入课程' }}</button>
           </view>
-          <view v-else class="study-note">真实加课接口待接入。演示模式可使用样例加入码。</view>
         </template>
         <template v-else-if="current === 'favorites' || current === 'library'">
           <input v-model="queries[current]" class="study-field search" confirm-type="search"
             :aria-label="current === 'library' ? '搜索个人资料' : '搜索收藏'"
             :placeholder="current === 'library' ? '搜索个人资料' : '搜索收藏'" />
           <button v-if="current === 'library'" class="study-btn import" @tap="newEntry('file')">导入资料</button>
-          <view v-if="!matching.length" class="study-note">{{ queries[current].trim() ? '没有匹配结果' : '暂无资料或笔记' }}</view>
-          <MaterialList v-else compact :items="matching" :favorites="workspace.favorites" @favorite="favorite" />
+          <view v-if="current === 'favorites' && remoteFavorites.loading" class="study-note">正在读取课程收藏…</view>
+          <view v-else-if="current === 'favorites' && remoteFavorites.error">
+            <view class="study-error" role="alert">{{ remoteFavorites.error }}</view>
+            <button class="study-text-btn" @tap="refreshCourseFavorites(session)">重试读取收藏</button>
+          </view>
+          <view v-else-if="!matching.length" class="study-note">
+            {{ queries[current].trim() ? '没有匹配结果' : current === 'favorites' ? '暂无收藏' : '暂无资料或笔记' }}
+          </view>
+          <MaterialList v-if="matching.length" compact :items="matching" :favorites="favorites"
+            :favorite-busy="remoteFavorites.loading || remoteFavorites.saving" @favorite="favorite" />
         </template>
         <template v-else-if="current === 'feedback'">
           <view v-if="!workspace.feedback.length" class="study-note">暂无反馈记录</view>
@@ -97,14 +105,17 @@
 <script setup>
 import { computed, reactive, ref } from 'vue'
 import MaterialList from './MaterialList.vue'
+import { joinCourse } from '../api/courses.js'
+import { courseFavoriteState, refreshCourseFavorites, saveStudyFavorite, studyFavorites } from '../api/favorites.js'
 import { changeDemoPassword, initialDemoPassword, signOut } from '../api/session.js'
-import { favoriteEntries, joinDemoCourse, localDate, saveProfile, searchEntries, setFavorite } from '../api/workspace.js'
+import { joinDemoCourse, localDate, saveProfile, searchEntries } from '../api/workspace.js'
 import { chooseAvatar } from '../utils/files.js'
 import { navigate, navigationMetrics, newEntry, tell } from '../utils/study-ui.js'
 
 const props = defineProps({
   session: { type: Object, required: true },
-  workspace: { type: Object, required: true }
+  workspace: { type: Object, required: true },
+  courses: { type: Array, default: () => [] }
 })
 const emit = defineEmits(['close', 'change', 'joined'])
 const labels = {
@@ -120,13 +131,22 @@ const passwords = reactive({ oldPassword: '', newPassword: '', confirmPassword: 
 const passwordError = ref('')
 const joinCode = ref('')
 const joinError = ref('')
+const joining = ref(false)
 const selectedFeedback = ref(null)
 const queries = reactive({ favorites: '', library: '' })
 const initial = computed(() => Array.from(props.workspace.profile.nickname || '同学')[0])
-const matching = computed(() => searchEntries(
-  current.value === 'favorites' ? favoriteEntries(props.workspace) : props.workspace.library,
-  queries[current.value] || ''
-))
+const remoteFavorites = computed(() => courseFavoriteState(props.session))
+const courseNames = computed(() => new Map(props.courses.map(course => [String(course.id), course.name])))
+const favorites = computed(() => studyFavorites(props.session, props.workspace).map(entry => {
+  if (entry.origin !== 'live') return entry
+  return { ...entry, courseName: courseNames.value.get(entry.courseId) || entry.courseName || '课程 ' + entry.courseId }
+}))
+const matching = computed(() => {
+  const entries = current.value === 'favorites'
+    ? favorites.value.filter(entry => !remoteFavorites.value.loading || entry.origin !== 'live')
+    : props.workspace.library
+  return searchEntries(entries, queries[current.value] || '')
+})
 const { status } = navigationMetrics()
 
 function openView(view) {
@@ -139,9 +159,15 @@ function openView(view) {
     joinError.value = ''
   }
   current.value = view
+  if (view === 'favorites') void refreshCourseFavorites(props.session)
+}
+
+function close() {
+  if (!joining.value) emit('close')
 }
 
 function back() {
+  if (joining.value) return
   if (current.value === 'password') {
     Object.assign(passwords, { oldPassword: '', newPassword: '', confirmPassword: '' })
     passwordError.value = ''
@@ -157,14 +183,19 @@ function savePassword(confirmPassword = passwords.confirmPassword) {
   } catch (error) { passwordError.value = error.message }
 }
 
-function addCourse(code = joinCode.value) {
+async function addCourse(code = joinCode.value) {
+  if (joining.value) return
+  joining.value = true
+  joinError.value = ''
   try {
-    const { course, alreadyJoined, workspace } = joinDemoCourse(props.session, code)
-    emit('change', workspace)
+    const result = props.session.mode === 'demo' ? joinDemoCourse(props.session, code) : await joinCourse(code)
+    const { course, alreadyJoined, workspace } = result
+    if (workspace) emit('change', workspace)
     emit('joined')
     emit('close')
     tell(alreadyJoined ? '你已加入「' + course.name + '」' : '已加入「' + course.name + '」')
   } catch (error) { joinError.value = error.message }
+  finally { joining.value = false }
 }
 
 function viewFeedback(item) {
@@ -183,8 +214,11 @@ function saveIdentity() {
   } catch (error) { tell(error) }
 }
 
-function favorite(entry, enabled) {
-  try { emit('change', setFavorite(props.session, entry, enabled)) } catch (error) { tell(error) }
+async function favorite(entry, enabled) {
+  try {
+    const workspace = await saveStudyFavorite(props.session, entry, enabled)
+    if (workspace) emit('change', workspace)
+  } catch (error) { tell(error) }
 }
 
 function connect() {

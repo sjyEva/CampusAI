@@ -4,14 +4,14 @@
 
 ## 版本与连接
 
-本 PR 只引入 F 的配置、迁移和证据。用于 C/D 联调的可检出组合在同仓库 `integration/f-week2-dec02` 分支，构建提交为 `87e3eb7ace825bfabab5fdeaf742c87c7b09c1da`，已包含 C 的 `b5b2d01`、E 的 `d8873f9` 与 F 的双教师配置。组内交接单提供实际地址和两名学生的独立密码。小程序构建时，将 `VITE_CAMPUSAI_API_BASE_URL` 设为后端根地址。文件和引用使用响应内当前的 UUID 与版本。
+用于 C/D 联调的共享后端位于 `integration/f-week2-dec02` 分支，部署提交为 `e4e2e898df165c0e93063d00e1d07f6fa9dc89da`。组合版包含 B 的加课和收藏、C 的学生端、E 的章节资料及 F 的双教师配置。最新后端根地址、学生账号和软件工程的加入码见组内交接单。小程序构建时将 `VITE_CAMPUSAI_API_BASE_URL` 设为当前后端根地址。文件和引用使用响应内当前的 UUID 与版本。
 
 | 课程 ID / 编号 | 课程 | 测试章节 | 负责教师 | 选课学生 |
 |---|---|---|---|---|
 | 1 / CS101 | 计算机导论 | 102 课程导论 | teacher | student |
 | 2 / SE101 | 软件工程 | 201 软件需求与分析 | teacher2 | student2 |
 
-管理员账号为 `admin`。预留现场注册名 `w2_new_student`，不预置账号，注册接口交付后再实际创建。加入码由 B 的加课接口产生。两位教师各负责一门课的设置仅在专用 `week2-qa` 配置中生效。禁止在业务库启用测试配置，它会调整 SE101 的演示教师归属。
+管理员账号为 `admin`。预留现场注册名 `w2_new_student`，注册接口交付后再创建。`student` 用共享码验证首次加入课程 2，`student2` 用同一个码验证重复加入。两位教师各负责一门课的设置仅在专用 `week2-qa` 配置中生效，该配置会调整 SE101 的演示教师归属。
 
 ## ER 图与迁移
 
@@ -26,16 +26,17 @@ erDiagram
     campus_course_chapter ||--o{ rag_material_chapter : "章节资料"
 ```
 
-原四表的课程、选课、原文件、来源及版本继续使用原有主键。现主分支补充章节表和 Office 定位表；组合版另有 E 的资料章节关联表。旧资料的章节归属保持为空，待教师指定后写入关联；原有来源仍能按旧编号和版本打开。
+原四表的课程、选课、原文件、来源及版本继续使用原有主键。现主分支补充章节表和 Office 定位表。包含 B、E 的组合版有九张表，另有资料章节关联、课程加入码和资料收藏。旧资料的章节归属保持为空，待教师指定后写入关联。原有来源仍能按旧编号和版本打开。
 
 1. 在旧库副本上执行 [四表到六表的增量 SQL](01_week1_to_main.sql)。已是六表时可跳过。
 2. 在包含 E 第二周实现的发布版本中，执行 `backend/src/main/resources/db/migration/V20261127__rag_material_chapter.sql` 增加关联表。DDL 可重复执行。使用项目默认自动初始化时，`schema.sql` 也会补齐缺失的表。
-3. 对演示库使用同版本的 `data.sql` 增补章节；专用测试配置会额外运行 `week2-qa-course-owners.sql`。普通启动保留原来四个演示账号与默认归属。
-4. 对照两名学生的选课关系及迁移前后同一条资料的课程、UUID、原文件、版本、片段和原文位置。发生异常先停用测试副本，保留现场；原库备份和旧后端应配套使用。
+3. 在包含 B 第二周实现的发布版本中，同版本的 `schema.sql` 会补齐加入码表和收藏表。关闭自动初始化时，学生端组合分支也可用 [加入码和收藏的增量 SQL](../../backend/src/main/resources/db/migration/V20261202__course_invitations_and_favorites.sql)。两种方式都保留已有加入码和收藏。
+4. 对演示库使用同版本的 `data.sql` 增补章节。专用测试配置会额外运行 `week2-qa-course-owners.sql`。普通启动保留原来四个演示账号与默认归属。
+5. 对照两名学生的选课关系及迁移前后同一条资料的课程、UUID、原文件、版本、片段和原文位置。发生异常先停用测试副本并保留现场。原库备份和旧后端应配套使用。
 
 ## 复现数据库检查
 
-在**本 PR 的仓库根目录**执行。下面以当前版本的六表为例。若要检查组合版本的七表，可执行下方的 `git worktree add` 后，将 `$repo` 设为组合版本的目录。Java 17、H2 2.3.232、MySQL Connector/J 9.2.0；Windows 的 classpath 分隔符为分号。两个 JAR 在 Maven 构建后可从本地仓库取得。每次调用 MySQL 用**新建的独立空库**。程序会向测试库写入演示数据并拒绝使用已有表的库。
+在仓库根目录执行，将 `$repo` 设为待验证版本的目录。程序根据版本中的增量 SQL 检查六表基线、E 版七表或包含 B、E 的九表。使用 Java 17、H2 2.3.232 和 MySQL Connector/J 9.2.0。Windows 的 classpath 分隔符为分号。两个 JAR 在 Maven 构建后可从本地仓库取得。每次调用 MySQL 用**新建的独立空库**。程序会向测试库写入演示数据并拒绝使用已有表的库。
 
 ```powershell
 $repo = (Get-Location).Path
@@ -52,11 +53,11 @@ MySQL 用仅有测试库权限的账号，设置这三个环境变量，分别�
 
 ## 直接验证已部署的环境
 
-从本 PR 根目录运行，脚本取自本 PR，原始讲义取自固定部署提交。先设置组内交接的五个 `CAMPUSAI_*_PASSWORD` 环境变量和后端根地址 `CAMPUSAI_CHECK_BASE`。该检查只使用现有样例，正常结果为 `PASS 63 assertions`。
+从仓库根目录运行，原始讲义取自固定部署提交。先设置组内交接的五个 `CAMPUSAI_*_PASSWORD` 环境变量和后端根地址 `CAMPUSAI_CHECK_BASE`。两名学生各选一门课时，预期结果为 `PASS 63 assertions`。首次加课会改变选课范围，之后用保留初始选课状态的测试库副本复测权限隔离。
 
 ```powershell
 git fetch origin integration/f-week2-dec02
-git worktree add --detach ../CampusAI-week2-samples 87e3eb7ace825bfabab5fdeaf742c87c7b09c1da
+git worktree add --detach ../CampusAI-week2-samples e4e2e898df165c0e93063d00e1d07f6fa9dc89da
 python docs/week2-f/verify_shared.py --base $env:CAMPUSAI_CHECK_BASE --repo ../CampusAI-week2-samples --reports docs/week2-f/course-1.json docs/week2-f/course-2.json --output "$env:TEMP/week2-check.json"
 ```
 
@@ -74,4 +75,4 @@ python docs/week2-f/verify_shared.py --base $env:CAMPUSAI_CHECK_BASE --repo ../C
 
 ## 独立操作者回签
 
-C 用交接单的根地址及两名学生账号连真实后端，按课程、章节、资料 UUID 核对三个格式的预览；D 用任课教师发布专用讲义后提供同一 UUID，C 打开引用，D 下架后由 C 再次访问。A 的注册、B 的加课和服务端收藏就绪后，用预留新账号核对重复加课只产生一条关系、收藏换客户端仍存在。回签需填写实际操作者、提交号、终端、同一 UUID/版本、预期与实际、失败项及修复责任人。
+C 用交接单的根地址及两名学生账号连真实后端，按课程、章节、资料 UUID 核对三个格式的预览。D 用任课教师发布专用讲义后提供同一 UUID，C 打开引用，D 下架后由 C 再次访问。F 已验证共享环境的加课和收藏接口，C 复验小程序页面并记录结果。A 的注册接口就绪后，再用预留新账号核对重复加课及跨设备收藏。回签需填写实际操作者、提交号、终端、同一 UUID 和版本、预期与实际、失败项及修复责任人。

@@ -9,7 +9,8 @@
       <view class="study-arrow" />
     </button>
     <button v-if="entry.origin === 'personal'" class="study-text-btn material-edit" :aria-label="'编辑 ' + entry.name" @tap="editEntry(entry)">编辑</button>
-    <button class="study-text-btn material-star" :aria-label="(isFavorite(entry) ? '取消收藏 ' : '收藏 ') + entry.name"
+    <button class="study-text-btn material-star" :disabled="entry.origin === 'live' && favoriteBusy"
+      :aria-label="(isFavorite(entry) ? '取消收藏 ' : '收藏 ') + entry.name"
       @tap="$emit('favorite', entry, !isFavorite(entry))">{{ isFavorite(entry) ? '★' : '☆' }}</button>
   </view>
 </template>
@@ -23,6 +24,7 @@ import { editEntry, readEntry } from '../utils/study-ui.js'
 const props = defineProps({
   items: { type: Array, required: true },
   favorites: { type: Array, default: () => [] },
+  favoriteBusy: Boolean,
   compact: Boolean
 })
 defineEmits(['favorite'])

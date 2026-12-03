@@ -5,8 +5,10 @@ export const categories = ['课件', '讲义', '习题', '课堂笔记', '复习
 export const feedbackKinds = ['课程内容', '资料问题', '教学建议', '其他']
 
 export function entryKey(entry) {
-  return entry.origin === 'personal' ? 'personal:' + entry.id
-    : [entry.origin, entry.courseId, entry.id, entry.version].join(':')
+  if (entry.origin === 'personal') return 'personal:' + entry.id
+  const identity = [entry.origin, entry.courseId, entry.id]
+  if (entry.origin !== 'live') identity.push(entry.version)
+  return identity.join(':')
 }
 
 export function localDate(timestamp) {
@@ -101,7 +103,7 @@ export function saveProfile(session, profile) {
 }
 
 export function joinDemoCourse(session, joinCode) {
-  if (session.mode !== 'demo') throw new Error('真实加课接口待接入，请在演示模式体验')
+  if (session.mode !== 'demo') throw new Error('请在演示模式使用样例加入码')
   const code = joinCode.trim().toUpperCase()
   if (!/^[A-Z0-9]{4,16}$/.test(code)) throw new Error('请输入 4 至 16 位字母或数字')
   const course = demoJoinCourses.find(item => item.code === code)?.course
@@ -129,6 +131,7 @@ export function setFavorite(session, entry, enabled) {
 export function favoriteEntries(workspace) {
   const personal = new Map(workspace.library.map(entry => [entry.id, entry]))
   return workspace.favorites.flatMap(item => {
+    if (item.origin === 'live') return []
     if (item.origin !== 'personal') return [item]
     return personal.has(item.id) ? [personal.get(item.id)] : []
   })

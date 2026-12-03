@@ -26,7 +26,7 @@
             <button class="study-btn" @tap="newEntry('note', course.id)">写笔记</button>
           </view>
           <view v-if="personal.length" class="personal-list">
-            <MaterialList :items="personal" :favorites="workspace.favorites" @favorite="favorite" />
+            <MaterialList :items="personal" :favorites="favorites" @favorite="favorite" />
           </view>
           <view v-else class="study-note">暂无个人资料或笔记</view>
         </view>
@@ -49,7 +49,8 @@
             <view class="study-error">{{ materialsError }}</view>
             <button class="study-btn" @tap="loadMaterials">重新加载资料</button>
           </view>
-          <MaterialList v-else-if="materials.length" :items="materials" :favorites="workspace.favorites" @favorite="favorite" />
+          <MaterialList v-else-if="materials.length" :items="materials" :favorites="favorites"
+            :favorite-busy="favoriteState.loading || favoriteState.saving" @favorite="favorite" />
           <view v-else class="study-note">{{ chapterIndex ? '本章节暂无已发布资料' : '暂无已发布资料' }}</view>
         </view>
         <view v-if="session.mode === 'live'" class="study-section study-stack">
@@ -95,7 +96,7 @@
     </template>
   </view>
   <CourseAssistant v-if="course && session && !loadError" :session="session" :course="course" :start-open="startOpen" />
-  <StudentDrawer v-if="drawerOpen && workspace && session" :workspace="workspace" :session="session"
+  <StudentDrawer v-if="drawerOpen && workspace && session" :workspace="workspace" :session="session" :courses="course ? [course] : []"
     @close="drawerOpen = false" @change="workspace = $event" />
 </template>
 
@@ -106,9 +107,10 @@ import StudyHeader from '../../components/StudyHeader.vue'
 import StudentDrawer from '../../components/StudentDrawer.vue'
 import CourseAssistant from '../../components/CourseAssistant.vue'
 import MaterialList from '../../components/MaterialList.vue'
+import { courseFavoriteState, refreshCourseFavorites, saveStudyFavorite, studyFavorites } from '../../api/favorites.js'
 import { studentSession } from '../../api/session.js'
 import { searchCourseMaterials, sourceLocation, studyChapters, studyCourse, studyMaterials } from '../../api/study.js'
-import { feedbackKinds, getWorkspace, localDate, setFavorite, submitFeedback } from '../../api/workspace.js'
+import { feedbackKinds, getWorkspace, localDate, submitFeedback } from '../../api/workspace.js'
 import { newEntry, readEntry, tell } from '../../utils/study-ui.js'
 
 const tabs = [{ id: 'materials', name: '课程资料' }, { id: 'feedback', name: '教师反馈' }]
@@ -139,6 +141,8 @@ const feedbackError = ref('')
 const chapterOptions = computed(() => [{ id: null, title: '全部章节' }, ...chapters.value])
 const personal = computed(() => workspace.value?.library.filter(item => item.courseId === courseId.value) || [])
 const feedbackRows = computed(() => workspace.value?.feedback.filter(item => item.courseId === courseId.value).slice(0, 4) || [])
+const favoriteState = computed(() => courseFavoriteState(session.value))
+const favorites = computed(() => studyFavorites(session.value, workspace.value))
 
 onLoad(options => {
   if (!/^[1-9]\d*$/.test(options?.id || '')) {
@@ -150,7 +154,11 @@ onLoad(options => {
   load()
 })
 
-onShow(() => { if (session.value) workspace.value = getWorkspace(session.value) })
+onShow(() => {
+  if (!session.value) return
+  workspace.value = getWorkspace(session.value)
+  void refreshCourseFavorites(session.value)
+})
 
 async function load() {
   if (loading.value) return
@@ -160,6 +168,7 @@ async function load() {
     session.value = await studentSession()
     workspace.value = getWorkspace(session.value)
     course.value = await studyCourse(session.value, courseId.value)
+    void refreshCourseFavorites(session.value)
     loadChapters()
     loadMaterials()
   } catch (error) {
@@ -217,8 +226,11 @@ function openSearchSource(source) {
   readEntry({ origin: 'live', id: source.materialId, courseId: course.value.id, version: source.version }, source.chunkId)
 }
 
-function favorite(entry, enabled) {
-  try { workspace.value = setFavorite(session.value, entry, enabled) } catch (error) { tell(error) }
+async function favorite(entry, enabled) {
+  try {
+    const snapshot = await saveStudyFavorite(session.value, entry, enabled)
+    if (snapshot) workspace.value = snapshot
+  } catch (error) { tell(error) }
 }
 
 function sendFeedback() {

@@ -4,7 +4,7 @@
     <view v-if="loadError" class="study-section">
       <view class="study-error">{{ loadError }}</view>
       <view class="study-actions">
-        <button class="study-btn" @tap="load(true)">重新加载</button>
+        <button class="study-btn" @tap="load">重新加载</button>
         <button v-if="getToken()" class="study-btn" @tap="backToDemo">返回演示</button>
       </view>
     </view>
@@ -65,8 +65,8 @@
       </template>
     </view>
   </view>
-  <StudentDrawer v-if="drawerOpen && workspace && session" :key="session.owner" :workspace="workspace" :session="session"
-    @close="drawerOpen = false" @change="workspace = $event" @joined="query = ''" />
+  <StudentDrawer v-if="drawerOpen && workspace && session" :key="session.owner" :workspace="workspace" :session="session" :courses="courses"
+    @close="drawerOpen = false" @change="workspace = $event" @joined="refreshAfterJoin" />
   <view v-if="editing" class="todo-editor">
     <view class="edit-shade" @tap="editing = null" />
     <view class="edit-sheet study-stack">
@@ -88,6 +88,7 @@ import { computed, ref, shallowRef } from 'vue'
 import { onShow } from '@dcloudio/uni-app'
 import StudyHeader from '../../components/StudyHeader.vue'
 import StudentDrawer from '../../components/StudentDrawer.vue'
+import { refreshCourseFavorites } from '../../api/favorites.js'
 import { demoCourseList, studyCourses } from '../../api/study.js'
 import { signOut, studentSession } from '../../api/session.js'
 import { getWorkspace, moveTodo, removeTodo, saveTodo, setSection } from '../../api/workspace.js'
@@ -104,7 +105,7 @@ const loading = ref(false)
 const drawerOpen = ref(false)
 const editing = ref(null)
 const editText = ref('')
-let loadedOwner = ''
+let reloadRequested = false
 const matchedCourses = computed(() => {
   const keyword = query.value.trim().toLowerCase()
   const list = session.value?.mode === 'demo' ? demoCourseList(workspace.value) : courses.value
@@ -115,8 +116,11 @@ const progress = computed(() => Math.round(100 * doneCount.value / (workspace.va
 
 onShow(() => load())
 
-async function load(force = false) {
-  if (loading.value) return
+async function load() {
+  if (loading.value) {
+    reloadRequested = true
+    return
+  }
   loading.value = true
   loadError.value = ''
   try {
@@ -130,20 +134,30 @@ async function load(force = false) {
     }
     session.value = active
     workspace.value = getWorkspace(active)
-    if (force || loadedOwner !== active.owner) {
-      if (active.mode === 'live') courses.value = await studyCourses(active)
-      loadedOwner = active.owner
-    }
+    if (drawerOpen.value) void refreshCourseFavorites(active)
+    if (active.mode === 'live') courses.value = await studyCourses(active)
   } catch (error) {
     loadError.value = error.message
   } finally {
     loading.value = false
+    if (reloadRequested) {
+      reloadRequested = false
+      void load()
+    }
+  }
+}
+
+function refreshAfterJoin() {
+  query.value = ''
+  if (session.value?.mode === 'live') {
+    update(setSection, 'courses', false)
+    void load()
   }
 }
 
 async function backToDemo() {
   await signOut()
-  load(true)
+  load()
 }
 
 function update(operation, ...args) {

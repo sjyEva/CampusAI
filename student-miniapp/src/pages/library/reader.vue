@@ -10,7 +10,8 @@
           <button class="study-btn is-primary" :disabled="fileBusy" @tap="withOriginal(true)">下载原件</button>
           <button v-if="!isTextFile(entry.filename)" class="study-btn" :disabled="fileBusy" @tap="withOriginal(false)">打开原文件</button>
           <button v-if="entry.origin === 'personal'" class="study-btn" @tap="editEntry(entry)">编辑</button>
-          <button class="study-btn" @tap="toggleFavorite">{{ favorited ? '已收藏' : '收藏' }}</button>
+          <button class="study-btn" :disabled="entry.origin === 'live' && (favoriteState.loading || favoriteState.saving)"
+            @tap="toggleFavorite">{{ favorited ? '已收藏' : '收藏' }}</button>
         </view>
         <view v-if="fileError" class="study-error">{{ fileError }}</view>
       </view>
@@ -52,9 +53,10 @@
 import { computed, ref, shallowRef } from 'vue'
 import { onLoad, onShow, onUnload } from '@dcloudio/uni-app'
 import CourseAssistant from '../../components/CourseAssistant.vue'
+import { courseFavoriteState, refreshCourseFavorites, saveStudyFavorite, studyFavorites } from '../../api/favorites.js'
 import { studentSession } from '../../api/session.js'
 import { demoPreview, originalFile, sourceLocation, studyCourse, studyMaterial, studyPreview, studySource } from '../../api/study.js'
-import { entryKey, getWorkspace, setFavorite } from '../../api/workspace.js'
+import { entryKey, getWorkspace } from '../../api/workspace.js'
 import { getToken } from '../../utils/auth.js'
 import { exportOriginal, forgetFile, isTextFile, openOriginal } from '../../utils/files.js'
 import { editEntry, tell } from '../../utils/study-ui.js'
@@ -78,7 +80,9 @@ const nextOffset = ref(0)
 let alive = true
 const ownedFiles = new Set()
 const slides = computed(() => entry.value?.origin === 'demo' ? demoPreview(entry.value) : [])
-const favorited = computed(() => Boolean(entry.value && workspace.value?.favorites.some(item => entryKey(item) === entryKey(entry.value))))
+const favoriteState = computed(() => courseFavoriteState(session.value))
+const favorited = computed(() => entry.value != null && studyFavorites(session.value, workspace.value)
+  .some(item => entryKey(item) === entryKey(entry.value)))
 
 onLoad(async options => {
   try {
@@ -103,7 +107,10 @@ onLoad(async options => {
     if (material.origin === 'live' && sessionChanged()) throw new Error('登录状态已变化，请重新打开资料')
     entry.value = material
     if (citation.value) page.value = Math.max(0, Math.min(slides.value.length - 1, (citation.value.slideNumber || citation.value.pageNumber || 1) - 1))
-    if (material.origin === 'live') loadMore()
+    if (material.origin === 'live') {
+      void refreshCourseFavorites(session.value)
+      loadMore()
+    }
   } catch (failure) { error.value = failure.message }
   finally { loading.value = false }
 })
@@ -113,6 +120,7 @@ onShow(async () => {
   workspace.value = getWorkspace(session.value)
   if (entry.value?.origin === 'live') {
     await recheckMaterial()
+    if (entry.value) void refreshCourseFavorites(session.value)
     return
   }
   if (entry.value?.origin !== 'personal') return
@@ -178,9 +186,11 @@ async function loadMore() {
   finally { previewPending.value = false }
 }
 
-function toggleFavorite() {
-  try { workspace.value = setFavorite(session.value, entry.value, !favorited.value) }
-  catch (failure) { tell(failure) }
+async function toggleFavorite() {
+  try {
+    const snapshot = await saveStudyFavorite(session.value, entry.value, !favorited.value)
+    if (snapshot) workspace.value = snapshot
+  } catch (failure) { tell(failure) }
 }
 
 async function withOriginal(download) {
