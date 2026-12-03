@@ -60,7 +60,7 @@ import { readEntry, tell } from '../utils/study-ui.js'
 
 const props = defineProps({
   session: { type: Object, required: true }, course: { type: Object, required: true },
-  context: String, startOpen: Boolean
+  context: String, startOpen: Boolean, sourceEpoch: { type: Number, default: 0 }
 })
 const emit = defineEmits(['expanded'])
 const expanded = ref(props.startOpen)
@@ -71,6 +71,10 @@ const selected = ref(null)
 let inspecting = false
 watch(() => [chat.value.turns.length, chat.value.pending], () => { if (expanded.value) scrollDown() })
 watch(expanded, value => emit('expanded', value), { immediate: true })
+watch(() => props.sourceEpoch, () => {
+  selected.value = null
+  inspecting = false
+})
 
 function statusLabel(status) {
   return ({
@@ -115,17 +119,21 @@ async function inspect(turn, source, openFile) {
   }
   if (inspecting) return
   inspecting = true
+  const epoch = props.sourceEpoch
   try {
     const fresh = await studySource(props.session, props.course, source.chunkId, source)
+    if (epoch !== props.sourceEpoch) return
     if (openFile) {
       readEntry({
         origin: props.session.mode, id: fresh.materialId, courseId: fresh.courseId, version: fresh.version
       }, fresh.chunkId)
     } else selected.value = { key, text: fresh.text }
   } catch (error) {
+    if (epoch !== props.sourceEpoch) return
+    if (selected.value?.key === key) selected.value = null
     tell(error)
   } finally {
-    inspecting = false
+    if (epoch === props.sourceEpoch) inspecting = false
   }
 }
 </script>

@@ -34,7 +34,7 @@
           <view class="panel-title"><text class="study-heading">课程资料</text><text class="study-tag">{{ session.mode === 'live' ? '后端已发布' : '演示数据' }}</text></view>
           <view class="material-controls study-stack">
             <picker v-if="chapters.length" :range="chapterOptions" range-key="title" :value="chapterIndex"
-              :disabled="materialsPending" @change="selectChapter">
+              :disabled="chaptersPending || materialsPending" @change="selectChapter">
               <view class="study-field study-picker"><text>按章节查看</text><text>{{ chapterOptions[chapterIndex].title }} ›</text></view>
             </picker>
             <view v-else-if="chaptersPending" class="study-note">正在读取章节…</view>
@@ -44,7 +44,7 @@
             </view>
             <view v-else class="study-note">暂无章节，以下显示全部资料。</view>
           </view>
-          <view v-if="materialsPending" class="study-note">正在读取资料…</view>
+          <view v-if="chaptersPending || materialsPending" class="study-note">正在读取资料…</view>
           <view v-else-if="materialsError">
             <view class="study-error">{{ materialsError }}</view>
             <button class="study-btn" @tap="loadMaterials">重新加载资料</button>
@@ -95,14 +95,15 @@
       </view>
     </template>
   </view>
-  <CourseAssistant v-if="course && session && !loadError" :session="session" :course="course" :start-open="startOpen" />
+  <CourseAssistant v-if="course && session && !loadError" :session="session" :course="course"
+    :start-open="startOpen" :source-epoch="contentEpoch" />
   <StudentDrawer v-if="drawerOpen && workspace && session" :workspace="workspace" :session="session" :courses="course ? [course] : []"
     @close="drawerOpen = false" @change="workspace = $event" />
 </template>
 
 <script setup>
 import { computed, ref, shallowRef } from 'vue'
-import { onLoad, onShow } from '@dcloudio/uni-app'
+import { onHide, onLoad, onShow } from '@dcloudio/uni-app'
 import StudyHeader from '../../components/StudyHeader.vue'
 import StudentDrawer from '../../components/StudentDrawer.vue'
 import CourseAssistant from '../../components/CourseAssistant.vue'
@@ -133,6 +134,8 @@ const submittedQuery = ref('')
 const searchResults = ref([])
 const searchPending = ref(false)
 const searchError = ref('')
+const contentEpoch = ref(0)
+let refreshOnShow = false
 const drawerOpen = ref(false)
 const startOpen = ref(false)
 const kindIndex = ref(0)
@@ -154,10 +157,28 @@ onLoad(options => {
   load()
 })
 
-onShow(() => {
+onHide(() => {
+  refreshOnShow = true
+  if (session.value?.mode === 'live') contentEpoch.value++
+})
+
+onShow(async () => {
   if (!session.value) return
   workspace.value = getWorkspace(session.value)
   void refreshCourseFavorites(session.value)
+  if (!refreshOnShow || session.value.mode !== 'live' || !course.value) return
+  refreshOnShow = false
+
+  const epoch = ++contentEpoch.value
+  materials.value = []
+  materialsPending.value = false
+  chaptersPending.value = false
+  submittedQuery.value = ''
+  searchResults.value = []
+  searchError.value = ''
+  searchPending.value = false
+  await loadChapters()
+  if (epoch === contentEpoch.value) await loadMaterials()
 })
 
 async function load() {
@@ -182,9 +203,18 @@ async function loadChapters() {
   if (chaptersPending.value) return
   chaptersPending.value = true
   chaptersError.value = ''
-  try { chapters.value = await studyChapters(session.value, course.value) }
-  catch (error) { chaptersError.value = error.message }
-  finally { chaptersPending.value = false }
+  const epoch = contentEpoch.value
+  const selectedId = chapterOptions.value[chapterIndex.value]?.id
+  try {
+    const updated = await studyChapters(session.value, course.value)
+    if (epoch !== contentEpoch.value) return
+    chapters.value = updated
+    chapterIndex.value = Math.max(0, chapterOptions.value.findIndex(chapter => chapter.id === selectedId))
+  } catch (error) {
+    if (epoch === contentEpoch.value) chaptersError.value = error.message
+  } finally {
+    if (epoch === contentEpoch.value) chaptersPending.value = false
+  }
 }
 
 function selectChapter(event) {
@@ -198,10 +228,16 @@ async function loadMaterials() {
   if (materialsPending.value) return
   materialsPending.value = true
   materialsError.value = ''
+  const epoch = contentEpoch.value
   const chapterId = chapterOptions.value[chapterIndex.value].id
-  try { materials.value = await studyMaterials(session.value, course.value, chapterId) }
-  catch (error) { materialsError.value = error.message }
-  finally { materialsPending.value = false }
+  try {
+    const updated = await studyMaterials(session.value, course.value, chapterId)
+    if (epoch === contentEpoch.value) materials.value = updated
+  } catch (error) {
+    if (epoch === contentEpoch.value) materialsError.value = error.message
+  } finally {
+    if (epoch === contentEpoch.value) materialsPending.value = false
+  }
 }
 
 async function searchMaterials() {
@@ -211,14 +247,16 @@ async function searchMaterials() {
   searchPending.value = true
   searchResults.value = []
   searchError.value = ''
+  const epoch = contentEpoch.value
   try {
     const result = await searchCourseMaterials(course.value, query)
+    if (epoch !== contentEpoch.value) return
     searchResults.value = result.sources
     if (result.status === 'sources_changed') searchError.value = '资料状态已变化，请重新搜索。'
   } catch (error) {
-    searchError.value = error.message
+    if (epoch === contentEpoch.value) searchError.value = error.message
   } finally {
-    searchPending.value = false
+    if (epoch === contentEpoch.value) searchPending.value = false
   }
 }
 

@@ -31,8 +31,9 @@ erDiagram
 1. 在旧库副本上执行 [四表到六表的增量 SQL](01_week1_to_main.sql)。已是六表时可跳过。
 2. 在包含 E 第二周实现的发布版本中，执行 `backend/src/main/resources/db/migration/V20261127__rag_material_chapter.sql` 增加关联表。DDL 可重复执行。使用项目默认自动初始化时，`schema.sql` 也会补齐缺失的表。
 3. 在包含 B 第二周实现的发布版本中，同版本的 `schema.sql` 会补齐加入码表和收藏表。关闭自动初始化时，学生端组合分支也可用 [加入码和收藏的增量 SQL](../../backend/src/main/resources/db/migration/V20261202__course_invitations_and_favorites.sql)。两种方式都保留已有加入码和收藏。
-4. 对演示库使用同版本的 `data.sql` 增补章节。专用测试配置会额外运行 `week2-qa-course-owners.sql`。普通启动保留原来四个演示账号与默认归属。
-5. 对照两名学生的选课关系及迁移前后同一条资料的课程、UUID、原文件、版本、片段和原文位置。发生异常先停用测试副本并保留现场。原库备份和旧后端应配套使用。
+4. 在包含注册与个人资料接口的版本中，关闭自动初始化时继续执行 [账号增量 SQL](../../backend/src/main/resources/db/migration/V20261203__campus_account.sql)。组合版共十张表，已有昵称和演示账号 ID 保持不变。
+5. 对演示库使用同版本的 `data.sql` 增补章节。专用测试配置会额外运行 `week2-qa-course-owners.sql`。普通启动保留原来四个演示账号与默认归属。
+6. 对照两名学生的选课关系及迁移前后同一条资料的课程、UUID、原文件、版本、片段和原文位置。发生异常先停用测试副本并保留现场。原库备份和旧后端应配套使用。
 
 ## 复现数据库检查
 
