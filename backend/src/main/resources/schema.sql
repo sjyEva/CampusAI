@@ -1,3 +1,15 @@
+CREATE TABLE IF NOT EXISTS campus_account (
+    user_id BIGINT PRIMARY KEY,
+    username VARCHAR(50) NOT NULL UNIQUE,
+    nickname VARCHAR(20),
+    password_hash VARCHAR(60)
+);
+
+-- Reserve the existing fixture identities, including the QA-only teacher.
+-- Fixture passwords still come from the environment. An existing nickname survives startup.
+INSERT IGNORE INTO campus_account (user_id, username)
+VALUES (1, 'admin'), (2, 'teacher'), (3, 'student'), (4, 'student2'), (5, 'teacher2');
+
 CREATE TABLE IF NOT EXISTS campus_course (
     id BIGINT PRIMARY KEY,
     course_code VARCHAR(20) NOT NULL UNIQUE,
@@ -39,6 +51,19 @@ CREATE TABLE IF NOT EXISTS rag_material (
     FOREIGN KEY (course_id) REFERENCES campus_course(id)
 );
 
+CREATE TABLE IF NOT EXISTS campus_course_invitation (
+    course_id BIGINT PRIMARY KEY,
+    join_code VARCHAR(32) NOT NULL UNIQUE,
+    FOREIGN KEY (course_id) REFERENCES campus_course(id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS campus_material_favorite (
+    student_username VARCHAR(50) NOT NULL,
+    material_id VARCHAR(36) NOT NULL,
+    PRIMARY KEY (student_username, material_id),
+    FOREIGN KEY (material_id) REFERENCES rag_material(id) ON DELETE CASCADE
+);
+
 CREATE TABLE IF NOT EXISTS rag_chunk (
     id VARCHAR(36) PRIMARY KEY,
     material_id VARCHAR(36) NOT NULL,
@@ -61,4 +86,14 @@ CREATE TABLE IF NOT EXISTS rag_chunk_location (
     sheet_name VARCHAR(255),
     cell_range VARCHAR(64),
     FOREIGN KEY (chunk_id) REFERENCES rag_chunk(id) ON DELETE CASCADE
+);
+
+-- Additive week-two metadata: old materials keep their UUID, version and sources.
+-- A chapter may only be assigned through the service after checking course ownership.
+-- Deleting a chapter with attached materials is rejected until they are reassigned.
+CREATE TABLE IF NOT EXISTS rag_material_chapter (
+    material_id VARCHAR(36) PRIMARY KEY,
+    chapter_id BIGINT NOT NULL,
+    FOREIGN KEY (material_id) REFERENCES rag_material(id) ON DELETE CASCADE,
+    FOREIGN KEY (chapter_id) REFERENCES campus_course_chapter(id)
 );
