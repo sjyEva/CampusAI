@@ -157,7 +157,10 @@ onLoad(options => {
   load()
 })
 
-onHide(() => { refreshOnShow = true })
+onHide(() => {
+  refreshOnShow = true
+  if (session.value?.mode === 'live') contentEpoch.value++
+})
 
 onShow(async () => {
   if (!session.value) return

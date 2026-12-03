@@ -45,13 +45,14 @@
     </template>
   </view>
   <view v-if="session && course && entry" v-show="!rechecking">
-    <CourseAssistant :session="session" :course="course" :context="'正在阅读：' + entry.name" @expanded="chatVisible = $event" />
+    <CourseAssistant :session="session" :course="course" :context="'正在阅读：' + entry.name"
+      :source-epoch="sourceEpoch" @expanded="chatVisible = $event" />
   </view>
 </template>
 
 <script setup>
 import { computed, ref, shallowRef } from 'vue'
-import { onLoad, onShow, onUnload } from '@dcloudio/uni-app'
+import { onHide, onLoad, onShow, onUnload } from '@dcloudio/uni-app'
 import CourseAssistant from '../../components/CourseAssistant.vue'
 import { courseFavoriteState, refreshCourseFavorites, saveStudyFavorite, studyFavorites } from '../../api/favorites.js'
 import { studentSession } from '../../api/session.js'
@@ -73,6 +74,7 @@ const error = ref('')
 const fileError = ref('')
 const fileBusy = ref(false)
 const chatVisible = ref(false)
+const sourceEpoch = ref(0)
 const previewPending = ref(false)
 const previewError = ref('')
 const previewRows = ref([])
@@ -113,6 +115,10 @@ onLoad(async options => {
     }
   } catch (failure) { error.value = failure.message }
   finally { loading.value = false }
+})
+
+onHide(() => {
+  if (session.value?.mode === 'live') sourceEpoch.value++
 })
 
 onShow(async () => {
