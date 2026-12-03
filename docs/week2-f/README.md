@@ -36,7 +36,7 @@ erDiagram
 
 ## 复现数据库检查
 
-在仓库根目录执行，将 `$repo` 设为待验证版本的目录。程序根据版本中的增量 SQL 检查六表基线、E 版七表或包含 B、E 的九表。使用 Java 17、H2 2.3.232 和 MySQL Connector/J 9.2.0。Windows 的 classpath 分隔符为分号。两个 JAR 在 Maven 构建后可从本地仓库取得。每次调用 MySQL 用**新建的独立空库**。程序会向测试库写入演示数据并拒绝使用已有表的库。
+在仓库根目录执行，将 `$repo` 设为待验证版本的目录。程序根据版本中的增量 SQL 检查六表基线、E 版七表、包含 B、E 的九表，或加上账号表后的十表。使用 Java 17、H2 2.3.232 和 MySQL Connector/J 9.2.0。Windows 的 classpath 分隔符为分号。两个 JAR 在 Maven 构建后可从本地仓库取得。每次调用 MySQL 用**新建的独立空库**。程序会向测试库写入演示数据并拒绝使用已有表的库。
 
 ```powershell
 $repo = (Get-Location).Path

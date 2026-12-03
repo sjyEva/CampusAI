@@ -1,6 +1,6 @@
 package edu.campusai.course;
 
-import edu.campusai.auth.DemoAccounts;
+import edu.campusai.auth.Accounts;
 import edu.campusai.auth.DemoAccounts.Account;
 import edu.campusai.rag.RagException;
 import java.security.SecureRandom;
@@ -16,10 +16,10 @@ import org.springframework.transaction.annotation.Transactional;
 @Transactional
 public class CourseManagement {
     private final JdbcClient jdbc;
-    private final DemoAccounts accounts;
+    private final Accounts accounts;
     private final SecureRandom random = new SecureRandom();
 
-    public CourseManagement(JdbcClient jdbc, DemoAccounts accounts) {
+    public CourseManagement(JdbcClient jdbc, Accounts accounts) {
         this.jdbc = jdbc;
         this.accounts = accounts;
     }

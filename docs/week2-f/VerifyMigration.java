@@ -56,12 +56,15 @@ class VerifyMigration {
         Path resources = root.resolve("backend/src/main/resources");
         Path materialChapterMigration = resources.resolve("db/migration/V20261127__rag_material_chapter.sql");
         Path courseBusinessMigration = resources.resolve("db/migration/V20261202__course_invitations_and_favorites.sql");
+        Path accountMigration = resources.resolve("db/migration/V20261203__campus_account.sql");
         boolean hasMaterialChapters = Files.isRegularFile(materialChapterMigration);
         boolean hasBusinessMigration = Files.isRegularFile(courseBusinessMigration);
+        boolean hasAccounts = Files.isRegularFile(accountMigration);
         boolean hasCourseBusiness = hasBusinessMigration || Files.isRegularFile(root.resolve(
                 "backend/src/main/java/edu/campusai/course/MaterialFavorites.java"));
-        int migrationTables = 6 + (hasMaterialChapters ? 1 : 0) + (hasBusinessMigration ? 2 : 0);
-        int expectedTables = 6 + (hasMaterialChapters ? 1 : 0) + (hasCourseBusiness ? 2 : 0);
+        int baseTables = 6 + (hasMaterialChapters ? 1 : 0) + (hasAccounts ? 1 : 0);
+        int migrationTables = baseTables + (hasBusinessMigration ? 2 : 0);
+        int expectedTables = baseTables + (hasCourseBusiness ? 2 : 0);
         boolean upgrade = args[1].equals("upgrade");
         try (Connection connection = DriverManager.getConnection(System.getenv("QA_JDBC_URL"),
                 System.getenv("QA_JDBC_USER"), System.getenv("QA_JDBC_PASSWORD"));
@@ -80,6 +83,7 @@ class VerifyMigration {
                     if (run == 1) expect(statement, tableCount, 6);
                     if (hasMaterialChapters) runSql(connection, materialChapterMigration);
                     if (hasBusinessMigration) runSql(connection, courseBusinessMigration);
+                    if (hasAccounts) runSql(connection, accountMigration);
                     expect(statement, tableCount, run == 1 ? migrationTables : expectedTables);
                 }
                 runSql(connection, resources.resolve("schema.sql"));
@@ -89,6 +93,13 @@ class VerifyMigration {
                 expect(statement, "SELECT COUNT(*) FROM campus_course_enrollment", upgrade ? 3 : 2);
                 expect(statement, "SELECT COUNT(*) FROM campus_course_chapter", 3);
                 if (hasMaterialChapters) expect(statement, "SELECT COUNT(*) FROM rag_material_chapter", 0);
+                if (hasAccounts) {
+                    expect(statement, "SELECT COUNT(*) FROM campus_account", 5);
+                    if (run == 1) {
+                        statement.executeUpdate("UPDATE campus_account SET nickname='Migration check' WHERE username='student'");
+                    }
+                    expect(statement, "SELECT COUNT(*) FROM campus_account WHERE user_id=3 AND nickname='Migration check'", 1);
+                }
                 if (hasCourseBusiness) {
                     if (run == 1 && upgrade) {
                         statement.executeUpdate("INSERT INTO campus_course_invitation (course_id, join_code) VALUES (1, 'MIGRATION-CHECK')");

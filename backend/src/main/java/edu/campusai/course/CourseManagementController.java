@@ -1,6 +1,6 @@
 package edu.campusai.course;
 
-import edu.campusai.auth.DemoAccounts;
+import edu.campusai.auth.Accounts;
 import edu.campusai.auth.DemoAccounts.Account;
 import edu.campusai.course.CourseManagement.ChapterForm;
 import edu.campusai.course.CourseManagement.CourseForm;
@@ -12,11 +12,11 @@ import org.springframework.web.bind.annotation.*;
 @RestController
 @RequestMapping("/campusai")
 public class CourseManagementController {
-    private final DemoAccounts accounts;
+    private final Accounts accounts;
     private final CourseManagement courses;
     private final MaterialFavorites favorites;
 
-    public CourseManagementController(DemoAccounts accounts, CourseManagement courses, MaterialFavorites favorites) {
+    public CourseManagementController(Accounts accounts, CourseManagement courses, MaterialFavorites favorites) {
         this.accounts = accounts;
         this.courses = courses;
         this.favorites = favorites;

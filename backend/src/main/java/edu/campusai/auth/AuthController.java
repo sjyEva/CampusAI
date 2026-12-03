@@ -1,8 +1,10 @@
 package edu.campusai.auth;
 
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
 
+import edu.campusai.auth.DemoAccounts.Account;
 import edu.campusai.web.ApiResult;
 import org.springframework.http.HttpHeaders;
 import org.springframework.security.authentication.AuthenticationManager;
@@ -11,6 +13,7 @@ import org.springframework.security.authentication.UsernamePasswordAuthenticatio
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RestController;
@@ -20,12 +23,32 @@ import org.springframework.web.bind.annotation.RestController;
 public class AuthController {
     private final AuthenticationManager authenticationManager;
     private final SessionTokens tokens;
-    private final DemoAccounts accounts;
+    private final Accounts accounts;
 
-    public AuthController(AuthenticationManager authenticationManager, SessionTokens tokens, DemoAccounts accounts) {
+    public AuthController(AuthenticationManager authenticationManager, SessionTokens tokens, Accounts accounts) {
         this.authenticationManager = authenticationManager;
         this.tokens = tokens;
         this.accounts = accounts;
+    }
+
+    @PostMapping("/register")
+    public ApiResult register(@RequestBody Registration request) {
+        String username = Accounts.normalizeUsername(request.username());
+        String nickname = strip(request.nickName());
+        String password = request.password();
+        if (username.isEmpty()) {
+            return ApiResult.error(400, "账号须为 3 至 32 位字母、数字或下划线");
+        }
+        if (password == null || password.isBlank() || password.length() < 8
+                || password.getBytes(StandardCharsets.UTF_8).length > 72) {
+            return ApiResult.error(400, "密码至少 8 个字符，UTF-8 编码后最多 72 字节");
+        }
+        if (!validNickname(nickname)) {
+            return ApiResult.error(400, "请输入 1 至 20 字的昵称");
+        }
+        return accounts.registerStudent(username, nickname, password)
+                ? ApiResult.success()
+                : ApiResult.error(409, "该账号已存在或已保留");
     }
 
     @PostMapping("/login")
@@ -50,13 +73,40 @@ public class AuthController {
 
     @GetMapping("/getInfo")
     public ApiResult getInfo(Authentication principal) {
-        DemoAccounts.Account account = accounts.find(principal.getName());
+        Account account = accounts.find(principal.getName());
         String permission = account.role().equals("admin") ? "*:*:*" : "campusai:courses:list";
         return ApiResult.success()
-                .with("user", Map.of("userId", account.userId(), "userName", account.userName(),
-                        "nickName", account.nickName(), "avatar", ""))
+                .with("user", userProfile(account))
                 .with("roles", List.of(account.role()))
                 .with("permissions", List.of(permission));
+    }
+
+    @GetMapping("/campusai/profile")
+    public ApiResult profile(Authentication principal) {
+        return ApiResult.success().with("data", userProfile(accounts.find(principal.getName())));
+    }
+
+    @PutMapping("/campusai/profile")
+    public ApiResult updateProfile(Authentication principal, @RequestBody ProfileUpdate request) {
+        String nickname = strip(request.nickName());
+        if (!validNickname(nickname)) {
+            return ApiResult.error(400, "请输入 1 至 20 字的昵称");
+        }
+        accounts.updateNickname(principal.getName(), nickname);
+        return profile(principal);
+    }
+
+    private static Map<String, Object> userProfile(Account account) {
+        return Map.of("userId", account.userId(), "userName", account.userName(),
+                "nickName", account.nickName(), "avatar", "");
+    }
+
+    private static String strip(String value) {
+        return value == null ? "" : value.strip();
+    }
+
+    private static boolean validNickname(String nickname) {
+        return !nickname.isBlank() && nickname.length() <= 20;
     }
 
     @GetMapping("/getRouters")
@@ -75,5 +125,11 @@ public class AuthController {
     }
 
     public record LoginRequest(String username, String password) {
+    }
+
+    public record Registration(String username, String password, String nickName) {
+    }
+
+    public record ProfileUpdate(String nickName) {
     }
 }

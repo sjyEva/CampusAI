@@ -254,8 +254,11 @@ pwsh -NoProfile -File ./scripts/verify-api.ps1 -BaseUrl http://127.0.0.1:8081
 | 方法与路径 | 认证 | 返回或行为 |
 | --- | --- | --- |
 | `GET /captchaImage` | 公开 | `captchaEnabled=false`，供学生端登录页初始化 |
+| `POST /register` | 公开 | JSON `username`、`password`、`nickName`，成功后用 `POST /login` 登录 |
 | `POST /login` | 公开 | JSON `username`、`password`，响应顶层 `token` |
 | `GET /getInfo` | Bearer | 顶层 `user`、`roles`、`permissions` |
+| `GET /campusai/profile` | Bearer | `data` 包含本人的 `userId/userName/nickName/avatar` |
+| `PUT /campusai/profile` | Bearer | JSON `{"nickName":"新昵称"}`，更新令牌对应的账号，返回更新后的 `data` |
 | `GET /getRouters` | 教师、管理员 | 顶层 `data` 包含课程菜单 |
 | `GET /campusai/courses` | Bearer | `data` 为可访问课程数组 |
 | `GET /campusai/courses/{id}` | Bearer | `data` 为可访问课程详情 |
@@ -263,6 +266,10 @@ pwsh -NoProfile -File ./scripts/verify-api.ps1 -BaseUrl http://127.0.0.1:8081
 | `POST /logout` | Bearer | 撤销当前会话 |
 
 受保护请求使用 `Authorization: Bearer <token>`。客户端同时检查 HTTP 状态及若依风格的 JSON `code`。成功业务码为 200，错误信息在 `msg` 中。课程字段统一为 `id`、`courseCode`、`name`、`description`，详情使用数据库 `id`。
+
+注册固定创建学生账号。账号使用 3 至 32 位英文字母、数字或下划线，去掉首尾空白并转成小写。已注册、演示预留或已有历史选课和收藏记录的账号返回业务码 409。昵称去掉首尾空白后为 1 至 20 字。密码至少 8 个字符且 UTF-8 编码后最多 72 字节，按原值校验并以 BCrypt 哈希落库。注册无需验证码。个人资料目前支持修改昵称，`/getInfo` 会读取同一份昵称。
+
+启用 Spring SQL 初始化时，启动会创建账号表并保留已有数据。设置了 `spring.sql.init.mode=never` 的部署库，先核对已有第二周的选课与收藏表，再执行 [账号增量 SQL](../backend/src/main/resources/db/migration/V20261203__campus_account.sql)，随后启动后端。默认 H2 内存库随进程退出清空，需要保留注册与昵称时使用 H2 文件库或 MySQL。
 
 ### 6.4 错误码与客户端处理
 
@@ -275,6 +282,7 @@ pwsh -NoProfile -File ./scripts/verify-api.ps1 -BaseUrl http://127.0.0.1:8081
 | 200 | 401 | 受保护请求缺少有效令牌，包括过期或已退出，返回“请先登录” | 若失败请求仍属于当前会话，清除该会话并重新登录 |
 | 200 | 403 | 当前角色无权执行操作 | 提示权限不足，保留登录态 |
 | 200 | 404 | 课程、资料或引用不存在，或对当前用户不可见 | 提示资源不可用，返回列表或刷新来源 |
+| 200 | 409 | 注册账号重复或已预留 | 提示更换账号，允许重新提交 |
 | 200 | 409 | 资料版本冲突或解析状态不允许发布 | 刷新资料，核对版本或解析状态后再操作 |
 | 404 | 404 | 请求的接口或静态资源路径不存在 | 核对接口地址 |
 | 405 | 405 | 已有接口不支持当前 HTTP 方法 | 核对方法，可查看响应头 `Allow` |
@@ -284,6 +292,8 @@ pwsh -NoProfile -File ./scripts/verify-api.ps1 -BaseUrl http://127.0.0.1:8081
 例如，错误密码返回 HTTP 200 和 `{"code":401,"msg":"账号或密码错误"}`。内部故障返回 HTTP 500 和 `{"code":500,"msg":"服务暂时不可用，请稍后重试"}`。资料解析结果由 `parseStatus` 表示；问答无依据、模型回退等结果由 `data.status` 表示。
 
 在仓库根目录运行 `mvn.cmd -f backend/pom.xml -Dtest=CourseAccessTest test` 可复验上述认证、路由和内部错误场景。启动开发后端后，运行 `pwsh -File ./scripts/verify-api.ps1` 可再通过真实 HTTP 核对错误密码、课程权限和退出后的令牌。
+
+在本地 Windows PowerShell 的仓库根目录运行 `mvn.cmd -f backend/pom.xml -Dtest=AccountApiTest test`，可复验注册、登录、本人昵称修改、账号冲突和新账号加课。小程序可从登录页进入「注册学生账号」，随后登录并在「个人中心 → 编辑个人信息」保存昵称。
 
 ## 7 本次验证记录
 

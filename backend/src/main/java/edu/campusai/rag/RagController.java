@@ -1,7 +1,7 @@
 package edu.campusai.rag;
 
 import com.fasterxml.jackson.databind.JsonNode;
-import edu.campusai.auth.DemoAccounts;
+import edu.campusai.auth.Accounts;
 import edu.campusai.auth.DemoAccounts.Account;
 import edu.campusai.rag.RagTypes.FileData;
 import edu.campusai.web.ApiResult;
@@ -19,13 +19,13 @@ import java.nio.charset.StandardCharsets;
 @RestController
 @RequestMapping("/campusai/courses/{courseId}/rag")
 public class RagController {
-    private final DemoAccounts accounts;
+    private final Accounts accounts;
     private final RagAccess access;
     private final RagMaterialService materials;
     private final RagService rag;
     private final RagPreviewService previews;
 
-    public RagController(DemoAccounts accounts, RagAccess access, RagMaterialService materials, RagService rag,
+    public RagController(Accounts accounts, RagAccess access, RagMaterialService materials, RagService rag,
                           RagPreviewService previews) {
         this.accounts = accounts;
         this.access = access;

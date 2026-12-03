@@ -1,6 +1,6 @@
 package edu.campusai.rag;
 
-import edu.campusai.auth.DemoAccounts;
+import edu.campusai.auth.Accounts;
 import edu.campusai.auth.DemoAccounts.Account;
 import jakarta.annotation.PreDestroy;
 import org.springframework.http.HttpHeaders;
@@ -29,7 +29,7 @@ import java.util.concurrent.atomic.AtomicReference;
 @RestController
 @RequestMapping("/campusai/courses/{courseId}/rag")
 public class RagStreamingController {
-    private final DemoAccounts accounts;
+    private final Accounts accounts;
     private final RagService rag;
     private final ThreadPoolExecutor workers = new ThreadPoolExecutor(4, 4, 0, TimeUnit.MILLISECONDS,
             new SynchronousQueue<>(), task -> { Thread thread = new Thread(task, "rag-stream"); thread.setDaemon(true); return thread; });
@@ -38,7 +38,7 @@ public class RagStreamingController {
         Thread thread = new Thread(task, "rag-stream-heartbeat"); thread.setDaemon(true); return thread;
     });
 
-    public RagStreamingController(DemoAccounts accounts, RagService rag) { this.accounts = accounts; this.rag = rag; }
+    public RagStreamingController(Accounts accounts, RagService rag) { this.accounts = accounts; this.rag = rag; }
 
     @PostMapping(value = "/ask/stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
     public ResponseEntity<SseEmitter> ask(Authentication principal, @PathVariable long courseId,

@@ -33,6 +33,8 @@ npm.cmd run dev:mp-weixin
 | 方法和路径 | 用途与关键字段 |
 | --- | --- |
 | `GET /captchaImage`、`POST /login`、`GET /getInfo`、`POST /logout` | 登录、校验学生角色和退出 |
+| `POST /register` | 注册学生账号，发送 `{ username, password, nickName }`，成功后返回登录页 |
+| `GET /campusai/profile`、`PUT /campusai/profile` | 打开编辑页时读取当前昵称，保存时发送 `{ nickName }`。头像继续使用各设备的本地选图 |
 | `GET /campusai/courses` | 已选课程列表，字段为 `id/courseCode/name/description` |
 | `GET /campusai/courses/{courseId}` | 校验课程可见范围并读取课程简介 |
 | `GET /campusai/courses/{courseId}/chapters` | 复用已有章节接口，读取 `id/title/sortOrder` |
@@ -114,11 +116,8 @@ npm.cmd run dev:mp-weixin
 
 ### 待接入接口
 
-当前登录页支持已有学生账号，注册入口及真实注册接口仍待接入。账号相关接口路径和错误码以 A 的交接为准。
-
 | 负责人 | 需要确认的接口 | 学生端需要的字段和场景 |
 | --- | --- | --- |
-| A 注册与个人资料 | 学生注册、读取和修改本人资料 | 注册字段、验证码要求、账号重复时的返回、成功后是直接登录还是返回登录页 |
 | A 账号 | 建议 `PATCH /campusai/me/password`，请求 `{ oldPassword, newPassword }`。退出复用 `POST /logout` | 密码规则、旧密码不正确的业务码、成功后的会话处理。登录过期继续使用 `401` |
 
 F 的共享部署版本为 `e4e2e89`，包含 B 的加课与服务端收藏、E 的章节资料和九表结构。后端根地址、独立学生账号及课程 2 的加入码以 F 的交接单为准。临时 HTTPS 地址变更后，用新地址重新构建小程序。H5 开发预览使用 `CAMPUSAI_BACKEND_URL` 并重启 Vite。账号凭据走组内约定的私聊渠道。 [共享环境说明](week2-f/README.md#版本与连接)

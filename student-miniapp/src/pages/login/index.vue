@@ -13,7 +13,15 @@
           <text>密码</text>
           <input v-model="password" password placeholder="请输入密码" />
         </view>
-        <view v-if="captchaEnabled" class="field">
+        <view v-if="registering" class="field">
+          <text>昵称</text>
+          <input v-model="nickname" maxlength="20" placeholder="请输入 1 至 20 字的昵称" />
+        </view>
+        <view v-if="registering" class="field">
+          <text>确认密码</text>
+          <input v-model="confirmPassword" password placeholder="再次输入密码" @confirm="signUp" />
+        </view>
+        <view v-if="!registering && captchaEnabled" class="field">
           <text>验证码</text>
           <view class="captcha-row">
             <input v-model="code" placeholder="请输入验证码" @confirm="signIn" />
@@ -21,10 +29,13 @@
           </view>
         </view>
 
-        <view v-if="error" class="error">{{ error }}</view>
-        <button v-if="!captchaReady && !captchaLoading" @tap="loadCaptcha">重试连接</button>
-        <button class="primary" :loading="submitting" :disabled="submitting || !captchaReady" @tap="signIn">
-          登录
+        <view v-if="error" class="error" role="alert">{{ error }}</view>
+        <view v-if="notice" class="muted" role="status">{{ notice }}</view>
+        <button v-if="!registering && !captchaReady && !captchaLoading" @tap="loadCaptcha">重试连接</button>
+        <button v-if="registering" class="primary" :loading="submitting" :disabled="submitting" @tap="signUp">注册</button>
+        <button v-else class="primary" :loading="submitting" :disabled="submitting || !captchaReady" @tap="signIn">登录</button>
+        <button class="study-text-btn demo-link" :disabled="submitting" @tap="toggleRegistration">
+          {{ registering ? '返回登录' : '注册学生账号' }}
         </button>
         <button class="study-text-btn demo-link" :disabled="submitting" @tap="openDemo">返回演示</button>
       </template>
@@ -38,7 +49,7 @@
 </template>
 
 <script>
-import { getCodeImg, login } from '../../api/login.js'
+import { getCodeImg, login, registerStudent } from '../../api/login.js'
 import { getToken, setToken } from '../../utils/auth.js'
 import { signOut, studentSession } from '../../api/session.js'
 
@@ -46,8 +57,11 @@ export default {
   data() {
     return {
       showLoginForm: true,
+      registering: false,
       username: '',
       password: '',
+      confirmPassword: '',
+      nickname: '',
       code: '',
       uuid: '',
       captchaImage: '',
@@ -55,7 +69,8 @@ export default {
       captchaReady: false,
       captchaLoading: false,
       submitting: false,
-      error: ''
+      error: '',
+      notice: ''
     }
   },
   onLoad(options) {
@@ -73,6 +88,35 @@ export default {
     openLoginForm() {
       this.showLoginForm = true
       this.loadCaptcha()
+    },
+    toggleRegistration() {
+      this.registering = !this.registering
+      this.password = ''
+      this.confirmPassword = ''
+      this.error = ''
+      this.notice = ''
+      if (!this.registering && !this.captchaReady) this.loadCaptcha()
+    },
+    async signUp() {
+      if (this.submitting) return
+      if (this.password !== this.confirmPassword) {
+        this.error = '两次输入的密码不一致'
+        return
+      }
+      this.error = ''
+      this.submitting = true
+      try {
+        await registerStudent({
+          username: this.username.trim(), password: this.password, nickName: this.nickname.trim()
+        })
+        this.toggleRegistration()
+        this.nickname = ''
+        this.notice = '注册成功，请登录'
+      } catch (error) {
+        this.error = error.message
+      } finally {
+        this.submitting = false
+      }
     },
     async loadCaptcha(keepError = false) {
       if (this.captchaLoading) return

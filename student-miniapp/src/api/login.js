@@ -14,6 +14,18 @@ export function getInfo() {
   return request({ url: '/getInfo' })
 }
 
+export function registerStudent(account) {
+  return request({ url: '/register', method: 'POST', headers: { isToken: false }, data: account })
+}
+
+export function getProfile() {
+  return request({ url: '/campusai/profile' })
+}
+
+export function updateProfile(nickName) {
+  return request({ url: '/campusai/profile', method: 'PUT', data: { nickName } })
+}
+
 export function logout() {
   return request({ url: '/logout', method: 'POST' })
 }

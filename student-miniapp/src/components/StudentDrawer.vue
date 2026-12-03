@@ -28,12 +28,14 @@
         <template v-else-if="current === 'profile'">
           <view class="study-stack">
             <view>昵称</view>
-            <input v-model="nickname" class="study-field" maxlength="20" placeholder="填写昵称" />
+            <input v-model="nickname" class="study-field" maxlength="20" placeholder="填写昵称"
+              :disabled="loadingProfile || savingProfile" />
             <view class="study-actions">
               <view class="photo" v-if="avatar"><image class="photo-image" :src="avatar" mode="aspectFill" /></view>
               <button class="study-btn" @tap="selectAvatar">更换头像</button>
             </view>
-            <button class="study-btn is-primary" @tap="saveIdentity">保存修改</button>
+            <button class="study-btn is-primary" :loading="loadingProfile || savingProfile" :disabled="loadingProfile || savingProfile"
+              @tap="saveIdentity">保存修改</button>
           </view>
           <view class="profile-account">
             <button class="menu-row" @tap="openView('password')">
@@ -107,8 +109,8 @@ import { computed, reactive, ref } from 'vue'
 import MaterialList from './MaterialList.vue'
 import { joinCourse } from '../api/courses.js'
 import { courseFavoriteState, refreshCourseFavorites, saveStudyFavorite, studyFavorites } from '../api/favorites.js'
-import { changeDemoPassword, initialDemoPassword, signOut } from '../api/session.js'
-import { joinDemoCourse, localDate, saveProfile, searchEntries } from '../api/workspace.js'
+import { changeDemoPassword, initialDemoPassword, signOut, syncStudentNickname } from '../api/session.js'
+import { getWorkspace, joinDemoCourse, localDate, saveProfile, searchEntries } from '../api/workspace.js'
 import { chooseAvatar } from '../utils/files.js'
 import { navigate, navigationMetrics, newEntry, tell } from '../utils/study-ui.js'
 
@@ -126,6 +128,8 @@ const menu = ['profile', 'join', 'favorites', 'library', 'feedback']
 const current = ref('home')
 const nickname = ref('')
 const avatar = ref('')
+const loadingProfile = ref(false)
+const savingProfile = ref(false)
 const leaving = ref(false)
 const passwords = reactive({ oldPassword: '', newPassword: '', confirmPassword: '' })
 const passwordError = ref('')
@@ -149,7 +153,7 @@ const matching = computed(() => {
 })
 const { status } = navigationMetrics()
 
-function openView(view) {
+async function openView(view) {
   if (view === 'profile') {
     nickname.value = props.workspace.profile.nickname
     avatar.value = props.workspace.profile.avatar
@@ -160,6 +164,15 @@ function openView(view) {
   }
   current.value = view
   if (view === 'favorites') void refreshCourseFavorites(props.session)
+  const session = props.session
+  if (view === 'profile' && session.mode === 'live' && !loadingProfile.value && !savingProfile.value) {
+    loadingProfile.value = true
+    try {
+      nickname.value = await syncStudentNickname(session)
+      emit('change', getWorkspace(session))
+    } catch (error) { tell(error) }
+    finally { loadingProfile.value = false }
+  }
 }
 
 function close() {
@@ -207,11 +220,18 @@ async function selectAvatar() {
   try { avatar.value = await chooseAvatar() } catch (error) { tell(error) }
 }
 
-function saveIdentity() {
+async function saveIdentity() {
+  if (loadingProfile.value || savingProfile.value) return
+  savingProfile.value = true
   try {
-    emit('change', saveProfile(props.session, { nickname: nickname.value, avatar: avatar.value }))
+    const selectedAvatar = avatar.value
+    const updatedName = props.session.mode === 'live'
+      ? await syncStudentNickname(props.session, nickname.value)
+      : nickname.value
+    emit('change', saveProfile(props.session, { nickname: updatedName, avatar: selectedAvatar }))
     current.value = 'home'
   } catch (error) { tell(error) }
+  finally { savingProfile.value = false }
 }
 
 async function favorite(entry, enabled) {

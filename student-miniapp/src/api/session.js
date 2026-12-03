@@ -1,4 +1,4 @@
-import { getInfo, logout } from './login.js'
+import { getInfo, getProfile, logout, updateProfile } from './login.js'
 import { getToken, removeToken } from '../utils/auth.js'
 
 const demoSession = { mode: 'demo', owner: 'demo', nickname: '同学' }
@@ -27,6 +27,14 @@ export function studentSession() {
     })
   }
   return pending
+}
+
+export async function syncStudentNickname(session, nickname) {
+  if (!session.token || session.token !== getToken()) throw new Error('登录状态已变化，请重新登录')
+  const { data } = nickname === undefined ? await getProfile() : await updateProfile(nickname)
+  if (session.token !== getToken()) throw new Error('登录状态已变化，请重新登录')
+  session.nickname = data.nickName
+  return data.nickName
 }
 
 export async function signOut() {

@@ -49,7 +49,9 @@ function initialWorkspace(session) {
 }
 
 export function getWorkspace(session) {
-  return uni.getStorageSync(storageKey(session)) || initialWorkspace(session)
+  const workspace = uni.getStorageSync(storageKey(session)) || initialWorkspace(session)
+  if (session.mode === 'live') workspace.profile.nickname = session.nickname
+  return workspace
 }
 
 function changeWorkspace(session, change) {

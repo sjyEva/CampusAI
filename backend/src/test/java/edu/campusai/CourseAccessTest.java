@@ -2,7 +2,7 @@ package edu.campusai;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import edu.campusai.auth.AuthController;
-import edu.campusai.auth.DemoAccounts;
+import edu.campusai.auth.Accounts;
 import edu.campusai.auth.SessionTokens;
 import edu.campusai.web.ApiExceptionHandler;
 import org.junit.jupiter.api.Test;
@@ -210,7 +210,7 @@ class CourseAccessTest {
     @Test
     @ExtendWith(OutputCaptureExtension.class)
     void internalFailuresAreLoggedAndReturnOnlyThePublicMessage(
-            @Autowired SessionTokens tokens, @Autowired DemoAccounts accounts, CapturedOutput output) throws Exception {
+            @Autowired SessionTokens tokens, @Autowired Accounts accounts, CapturedOutput output) throws Exception {
         for (RuntimeException failure : new RuntimeException[] {
                 new InternalAuthenticationServiceException("auth-provider-test-diagnostic"),
                 new DataAccessResourceFailureException("database-test-diagnostic")}) {

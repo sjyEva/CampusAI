@@ -5,6 +5,7 @@ import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
@@ -98,11 +99,11 @@ public class DemoAccounts implements UserDetailsService {
     }
 
     public Account find(String username) {
-        Account account = accounts.get(username);
-        if (account == null) {
-            throw new UsernameNotFoundException("账号不存在");
-        }
-        return account;
+        return lookup(username).orElseThrow(() -> new UsernameNotFoundException("账号不存在"));
+    }
+
+    Optional<Account> lookup(String username) {
+        return Optional.ofNullable(accounts.get(username));
     }
 
     @Override
