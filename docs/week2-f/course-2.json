@@ -1,0 +1,69 @@
+{
+  "courseId": 2,
+  "chapterId": 201,
+  "success": true,
+  "startedUtc": "2026-12-02T07:33:22.446498+00:00",
+  "finishedUtc": "2026-12-02T07:33:23.197475+00:00",
+  "modelRequests": 0,
+  "runtimeCommit": "87e3eb7ace825bfabab5fdeaf742c87c7b09c1da",
+  "passedLifecycleChecks": 127,
+  "failedLifecycleChecks": 0,
+  "keptMaterials": [
+    {
+      "material": {
+        "id": "579ecf46-3021-447c-8bde-8e2517a3ecf0",
+        "filename": "week2-24c2e76ff4-lesson.pdf",
+        "courseId": 2,
+        "chapterId": 201,
+        "version": 1,
+        "parseStatus": "READY",
+        "published": true,
+        "chunkCount": 1
+      },
+      "sha256": "f28a4131d2fa91bc16b8ed6506359336c1f7a5133e5c854a0899217d782c1aab",
+      "firstSource": {
+        "chunkId": "51607df3-7848-37be-9434-b1d114cc249d",
+        "version": 1,
+        "pageNumber": 1
+      }
+    },
+    {
+      "material": {
+        "id": "68c1bfa1-23da-49f3-bf4d-9ab1ecb89d1a",
+        "filename": "week2-24c2e76ff4-lesson.docx",
+        "courseId": 2,
+        "chapterId": 201,
+        "version": 1,
+        "parseStatus": "READY",
+        "published": true,
+        "chunkCount": 1
+      },
+      "sha256": "0005c2932bdc87169af4edcbcf6aa3f50c8caeb2b4f141fdae479aa3778d68ae",
+      "firstSource": {
+        "chunkId": "d7f531a2-5935-34b3-8efd-3b1f3e62910f",
+        "version": 1,
+        "paragraphStart": 1,
+        "paragraphEnd": 2
+      }
+    },
+    {
+      "material": {
+        "id": "dae65259-5d24-486d-b336-5d9978cd7b28",
+        "filename": "week2-24c2e76ff4-lesson.txt",
+        "courseId": 2,
+        "chapterId": 201,
+        "version": 1,
+        "parseStatus": "READY",
+        "published": true,
+        "chunkCount": 1
+      },
+      "sha256": "49363c34b7f08eb45c0470b283aa5fc0fcf8761475190a16c21416957610faf1",
+      "firstSource": {
+        "chunkId": "dc52f473-7dca-3bc3-bcae-01c8bf88be60",
+        "version": 1,
+        "paragraphStart": 1,
+        "paragraphEnd": 2
+      }
+    }
+  ]
+}

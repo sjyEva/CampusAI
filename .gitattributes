@@ -3,3 +3,4 @@ backend/mvnw.cmd text eol=crlf
 *.pdf binary
 *.docx binary
 *.jpg binary
+docs/rag/week2/samples/*.txt text eol=lf

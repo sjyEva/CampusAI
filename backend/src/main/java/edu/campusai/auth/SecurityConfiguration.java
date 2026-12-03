@@ -5,9 +5,11 @@ import java.io.IOException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import edu.campusai.web.ApiResult;
 import jakarta.servlet.FilterChain;
+import jakarta.servlet.DispatcherType;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
+import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpHeaders;
@@ -28,6 +30,7 @@ import org.springframework.security.web.authentication.UsernamePasswordAuthentic
 import org.springframework.web.filter.OncePerRequestFilter;
 
 @Configuration
+@EnableConfigurationProperties(RegistrationRateLimiter.Limits.class)
 public class SecurityConfiguration {
     @Bean
     PasswordEncoder passwordEncoder() {
@@ -35,7 +38,7 @@ public class SecurityConfiguration {
     }
 
     @Bean
-    AuthenticationManager authenticationManager(DemoAccounts accounts, PasswordEncoder encoder) {
+    AuthenticationManager authenticationManager(Accounts accounts, PasswordEncoder encoder) {
         DaoAuthenticationProvider provider = new DaoAuthenticationProvider(accounts);
         provider.setPasswordEncoder(encoder);
         return new ProviderManager(provider);
@@ -49,9 +52,10 @@ public class SecurityConfiguration {
                 .logout(AbstractHttpConfigurer::disable)
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(request -> request
-                        .requestMatchers(HttpMethod.POST, "/login").permitAll()
+                        .dispatcherTypeMatchers(DispatcherType.ASYNC).permitAll()
+                        .requestMatchers(HttpMethod.POST, "/login", "/register").permitAll()
                         .requestMatchers(HttpMethod.GET, "/captchaImage").permitAll()
-                        .requestMatchers(HttpMethod.GET, "/rag-demo.html", "/rag-demo.css", "/rag-demo.js").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/rag-demo.html", "/rag-demo.css", "/rag-demo.js", "/rag-stream.js").permitAll()
                         .requestMatchers("/getRouters").hasAnyRole("admin", "teacher")
                         .requestMatchers("/campusai/courses", "/campusai/courses/**")
                             .hasAnyRole("admin", "teacher", "student")
