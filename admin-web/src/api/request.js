@@ -30,9 +30,11 @@ export default async function request({ url, method = 'get', data, body, token, 
   }
 
   if (responseType === 'blob') {
-    if (!response.ok) {
+    const type = response.headers.get('content-type') || ''
+    if (!response.ok || type.includes('json')) {
       const errBody = await response.json().catch(() => null)
-      throw new ApiError(errBody?.msg || `后端请求失败（HTTP ${response.status}）`, response.status)
+      const code = response.ok ? errBody?.code : response.status
+      throw new ApiError(errBody?.msg || '下载失败，请刷新资料后再试', code ?? response.status)
     }
     return response.blob()
   }

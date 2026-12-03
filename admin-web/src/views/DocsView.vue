@@ -1,7 +1,9 @@
 <script setup>
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
+import { listChapters } from '../api/courses.js'
 import {
+  assignMaterialChapter,
   deleteMaterial,
   downloadMaterial,
   listCourseMaterials,
@@ -25,11 +27,18 @@ const keyword = ref('')
 const status = ref('全部状态')
 const uploadOpen = ref(false)
 const failRow = ref(null)
+const deleteRow = ref(null)
 const uploadCourseId = ref('')
+const uploadChapterId = ref('')
+const uploadChapters = ref([])
+const uploadChaptersError = ref('')
 const uploadFile = ref(null)
 const busy = ref(false)
 const replaceTarget = ref(null)
 const replaceInput = ref(null)
+const chapterRow = ref(null)
+const chapterChoices = ref([])
+const chapterChoice = ref('')
 let listRequest
 
 onMounted(load)
@@ -38,17 +47,25 @@ watch([visibleCourses, coursesLoading], () => {
   if (!coursesLoading.value) refresh()
 }, { deep: true })
 
-function present(material, course) {
+watch(uploadCourseId, () => {
+  if (uploadOpen.value) loadUploadChapters()
+})
+
+function present(material, course, titles) {
   const name = material.filename || ''
   const extension = name.includes('.') ? name.split('.').pop().toUpperCase() : '—'
   const ready = material.parseStatus === 'READY'
   const failed = material.parseStatus === 'FAILED'
+  const chapterTitle = material.chapterId == null
+    ? '未分章'
+    : titles[material.chapterId] || `章节 ${material.chapterId}`
   return {
     ...material,
     courseId: course.id,
     courseName: course.name,
     name,
     type: extension,
+    chapterTitle,
     parse: ready ? '成功' : failed ? '失败' : '解析中',
     parseKind: ready ? 'ok' : failed ? 'bad' : '',
     locate: ready ? `${material.chunkCount} 个片段` : '—',
@@ -83,23 +100,33 @@ async function refresh() {
   listing.value = true
   listError.value = ''
   try {
+    const failures = []
     const groups = await Promise.all(courses.map(async (course) => {
       try {
-        const result = await listCourseMaterials(token, course.id, request.signal)
-        const data = Array.isArray(result.data) ? result.data : []
-        return data.map((material) => present(material, course))
+        const [materials, chapters] = await Promise.all([
+          listCourseMaterials(token, course.id, request.signal),
+          listChapters(token, course.id, request.signal),
+        ])
+        const titles = {}
+        for (const chapter of chapters.data || []) titles[chapter.id] = chapter.title
+        const data = Array.isArray(materials.data) ? materials.data : []
+        return data.map((material) => present(material, course, titles))
       } catch (error) {
-        if (error.code === 401) throw error
-        return []
+        if (error.code === 401 || error.name === 'AbortError') throw error
+        failures.push(error.message || '资料列表加载失败')
+        return null
       }
     }))
     if (listRequest !== request || token !== getToken()) return
-    rows.value = groups.flat()
+    const loaded = groups.filter((group) => group).flat()
+    rows.value = loaded
+    listError.value = failures.length === 0 ? '' : failures[0]
   } catch (error) {
     if (listRequest !== request || token !== getToken()) return
+    if (error.name === 'AbortError') return
     if (await redirectIfUnauthorized(error, router, token)) return
     rows.value = []
-    listError.value = error.message
+    listError.value = error.message || '资料列表加载失败'
   } finally {
     if (listRequest === request) {
       listRequest = undefined
@@ -126,8 +153,29 @@ async function run(action) {
 
 function openUpload() {
   uploadCourseId.value = selectedId.value !== 'all' ? selectedId.value : (visibleCourses.value[0] ? String(visibleCourses.value[0].id) : '')
+  uploadChapterId.value = ''
+  uploadChapters.value = []
+  uploadChaptersError.value = ''
   uploadFile.value = null
   uploadOpen.value = true
+  loadUploadChapters()
+}
+
+async function loadUploadChapters() {
+  const courseId = uploadCourseId.value
+  uploadChapterId.value = ''
+  uploadChapters.value = []
+  uploadChaptersError.value = ''
+  if (!courseId) return
+  try {
+    const result = await listChapters(getToken(), courseId)
+    if (uploadCourseId.value !== courseId) return
+    uploadChapters.value = Array.isArray(result.data) ? result.data : []
+    if (uploadChapters.value.length === 1) uploadChapterId.value = String(uploadChapters.value[0].id)
+  } catch (error) {
+    if (uploadCourseId.value !== courseId) return
+    uploadChaptersError.value = error.message || '章节读取失败'
+  }
 }
 
 function onUploadFile(event) {
@@ -139,14 +187,22 @@ function submitUpload() {
     toast('请先选择课程')
     return
   }
+  if (!uploadChapterId.value) {
+    toast(uploadChapters.value.length ? '请先选择章节' : '这门课还没有章节，请先在课程页添加')
+    return
+  }
   if (!uploadFile.value) {
     toast('请先选择文件')
     return
   }
   const courseId = uploadCourseId.value
+  const chapterId = Number(uploadChapterId.value)
   const file = uploadFile.value
   uploadOpen.value = false
-  run((token) => uploadMaterial(token, courseId, file))
+  run(async (token) => {
+    const result = await uploadMaterial(token, courseId, file, chapterId)
+    toast(`已上传，资料 ID ${result.data?.id || ''}`)
+  })
 }
 
 function chooseReplace(row) {
@@ -162,11 +218,55 @@ function onReplaceFile(event) {
   if (!file || !row) return
   run((token) => replaceMaterial(token, row.courseId, row, file))
 }
+
+async function confirmDelete() {
+  const row = deleteRow.value
+  if (!row) return
+  await run((token) => deleteMaterial(token, row.courseId, row))
+  if (deleteRow.value === row) deleteRow.value = null
+}
+
+async function openChapter(row) {
+  chapterRow.value = row
+  chapterChoice.value = row.chapterId == null ? '' : String(row.chapterId)
+  chapterChoices.value = []
+  try {
+    const result = await listChapters(getToken(), row.courseId)
+    if (chapterRow.value?.id !== row.id) return
+    chapterChoices.value = Array.isArray(result.data) ? result.data : []
+  } catch (error) {
+    toast(error.message || '章节读取失败')
+  }
+}
+
+function saveChapter() {
+  const row = chapterRow.value
+  if (!row || !chapterChoice.value) {
+    toast('请选择本章资料所属章节')
+    return
+  }
+  const chapterId = Number(chapterChoice.value)
+  chapterRow.value = null
+  run((token) => assignMaterialChapter(token, row.courseId, row, chapterId))
+}
+
+async function copyId(row) {
+  try {
+    await navigator.clipboard.writeText(row.id)
+    toast('已复制资料 ID，可到学生端核对同一条资料')
+  } catch {
+    toast(row.id)
+  }
+}
+
+function download(row) {
+  run((token) => downloadMaterial(token, row.courseId, row))
+}
 </script>
 
 <template>
   <div class="desk-page">
-  <PageHead title="资料管理" en="Materials" description="上传后立即解析。只有解析成功的资料可以发布，失败时显示原因。">
+  <PageHead title="资料管理" en="Materials" description="上传时绑定章节。只有解析成功的资料可以发布，失败时显示原因。">
     <el-input v-model="keyword" class="tool-search" placeholder="按名称查找" clearable />
     <el-select v-model="status" class="tool-status">
       <el-option label="全部状态" value="全部状态" />
@@ -178,30 +278,38 @@ function onReplaceFile(event) {
     <el-button type="primary" @click="openUpload">上传资料</el-button>
   </PageHead>
   <p v-if="coursesLoading || listing" class="foot">正在读取资料…</p>
-  <p v-else-if="coursesError || listError" class="error" role="alert">{{ coursesError || listError }}</p>
+  <div v-else-if="coursesError || listError" class="foot">
+    <p class="error" role="alert">{{ coursesError || listError }}</p>
+    <el-button class="btn-ghost" @click="coursesError ? load() : refresh()">重新加载</el-button>
+  </div>
   <div class="sheet">
   <table class="data">
     <thead>
-      <tr><th>资料名称</th><th>课程</th><th>类型</th><th>解析</th><th>定位信息</th><th>发布</th><th>操作</th></tr>
+      <tr><th>资料名称</th><th>课程</th><th>章节</th><th>类型</th><th>解析</th><th>定位信息</th><th>发布</th><th>操作</th></tr>
     </thead>
     <tbody>
-      <tr v-if="!listing && filtered.length === 0"><td colspan="7">没有符合条件的资料。</td></tr>
+      <tr v-if="!listing && !listError && filtered.length === 0"><td colspan="8">没有符合条件的资料。</td></tr>
       <tr v-for="row in filtered" :key="row.id">
-        <td>{{ row.name }}</td>
+        <td>
+          <div>{{ row.name }}</div>
+          <button class="link" type="button" @click="copyId(row)">复制资料 ID</button>
+        </td>
         <td>{{ row.courseName }}</td>
+        <td>{{ row.chapterTitle }}</td>
         <td>{{ row.type }}</td>
         <td :class="row.parseKind === 'ok' ? 'st-ok' : row.parseKind === 'bad' ? 'st bad' : 'st'">{{ row.parse }}</td>
         <td>{{ row.locate }}</td>
         <td :class="row.publishKind === 'ok' ? 'st-ok' : 'st'">{{ row.publish }}</td>
         <td>
+          <button class="link" type="button" :disabled="busy" @click="openChapter(row)">章节</button>
           <template v-if="row.parse === '成功' && row.published">
-            <button class="link" type="button" :disabled="busy" @click="downloadMaterial(getToken(), row.courseId, row).catch((error) => toast(error.message))">下载</button>
+            <button class="link" type="button" :disabled="busy" @click="download(row)">下载</button>
             <button class="link" type="button" :disabled="busy" @click="run((token) => setMaterialPublished(token, row.courseId, row, false))">下架</button>
           </template>
           <template v-else-if="row.parse === '成功'">
             <button class="link" type="button" :disabled="busy" @click="run((token) => setMaterialPublished(token, row.courseId, row, true))">发布</button>
             <button class="link" type="button" :disabled="busy" @click="chooseReplace(row)">替换</button>
-            <button class="link" type="button" :disabled="busy" @click="run((token) => deleteMaterial(token, row.courseId, row))">删除</button>
+            <button class="link" type="button" :disabled="busy" @click="deleteRow = row">删除</button>
           </template>
           <template v-else>
             <button class="link" type="button" @click="failRow = row">原因</button>
@@ -213,15 +321,22 @@ function onReplaceFile(event) {
     </tbody>
   </table>
   </div>
-  <p class="foot">列表、上传、重试、发布和下架都走当前课程的资料接口。解析失败不能发布；版本冲突时会提示重新确认。</p>
+  <p class="foot">上传会带上所选章节。下载若发现版本已变，只提示错误，不会保存损坏文件。删除前会再确认一次。</p>
   <input ref="replaceInput" class="file-input" type="file" accept=".pdf,.docx,.txt,.ppt,.pptx,.xls,.xlsx" @change="onReplaceFile" />
 
   <el-dialog v-model="uploadOpen" title="上传资料" width="480px" class="glass-dialog" align-center>
-    <p class="dialog-note">支持文本型 PDF、DOCX、TXT，以及 PPT、PPTX、XLS、XLSX。单文件不超过 10 MB，上传后立即解析。</p>
+    <p class="dialog-note">支持文本型 PDF、DOCX、TXT，以及 PPT、PPTX、XLS、XLSX。单文件不超过 10 MB，必须指定本章资料所属章节。</p>
     <div class="field">
       <label>课程</label>
       <el-select v-model="uploadCourseId">
         <el-option v-for="course in visibleCourses" :key="course.id" :label="course.name" :value="String(course.id)" />
+      </el-select>
+    </div>
+    <div class="field">
+      <label>章节</label>
+      <p v-if="uploadChaptersError" class="error" role="alert">{{ uploadChaptersError }}</p>
+      <el-select v-else v-model="uploadChapterId" placeholder="选择章节">
+        <el-option v-for="chapter in uploadChapters" :key="chapter.id" :label="chapter.title" :value="String(chapter.id)" />
       </el-select>
     </div>
     <div class="field">
@@ -231,6 +346,28 @@ function onReplaceFile(event) {
     <template #footer>
       <el-button class="btn-ghost" @click="uploadOpen = false">取消</el-button>
       <el-button type="primary" :disabled="busy" @click="submitUpload">开始解析</el-button>
+    </template>
+  </el-dialog>
+
+  <el-dialog :model-value="Boolean(chapterRow)" title="调整章节" width="480px" class="glass-dialog" align-center @close="chapterRow = null">
+    <p class="dialog-note">{{ chapterRow?.name }} 仍使用原来的资料 ID。只改所属章节，不改变文件和版本。</p>
+    <div class="field">
+      <label>章节</label>
+      <el-select v-model="chapterChoice" placeholder="选择章节">
+        <el-option v-for="chapter in chapterChoices" :key="chapter.id" :label="chapter.title" :value="String(chapter.id)" />
+      </el-select>
+    </div>
+    <template #footer>
+      <el-button class="btn-ghost" @click="chapterRow = null">取消</el-button>
+      <el-button type="primary" :disabled="busy" @click="saveChapter">保存</el-button>
+    </template>
+  </el-dialog>
+
+  <el-dialog :model-value="Boolean(deleteRow)" title="删除资料" width="480px" class="glass-dialog" align-center @close="deleteRow = null">
+    <p class="dialog-note">确定删除「{{ deleteRow?.name }}」？删除后只能重新上传，资料 ID 不会保留。</p>
+    <template #footer>
+      <el-button class="btn-ghost" @click="deleteRow = null">取消</el-button>
+      <el-button type="primary" :disabled="busy" @click="confirmDelete">删除</el-button>
     </template>
   </el-dialog>
 

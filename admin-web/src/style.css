@@ -745,6 +745,30 @@ tbody tr:hover { background: rgba(22, 21, 19, 0.04); }
 }
 .hot-share li.missing span,
 .hot-share li.missing b { color: #8d3a32; font-weight: 650; }
+.record-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.record-list li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  gap: 8px 14px;
+  align-items: center;
+}
+.record-list b { display: block; color: #161513; font-size: 13px; font-weight: 650; }
+.record-list span { display: block; margin-top: 2px; color: #6f6a62; font-size: 12px; }
+.record-list em {
+  font-style: normal;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  color: #161513;
+}
+.record-list li.low b,
+.record-list li.low em { color: #8d3a32; }
 .action-row {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));

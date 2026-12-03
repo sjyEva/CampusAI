@@ -29,3 +29,7 @@ export function logout(token) {
 export function getCodeImg() {
   return request({ url: '/captchaImage', method: 'get' })
 }
+
+export function updateProfile(token, nickName) {
+  return request({ url: '/campusai/profile', method: 'put', token, data: { nickName } })
+}

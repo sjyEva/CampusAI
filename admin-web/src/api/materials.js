@@ -8,10 +8,26 @@ export function listCourseMaterials(token, courseId, signal) {
   return request({ url: coursePath(courseId, '/materials'), token, signal })
 }
 
-export function uploadMaterial(token, courseId, file) {
+export function uploadMaterial(token, courseId, file, chapterId) {
   const body = new FormData()
   body.append('file', file)
-  return request({ url: coursePath(courseId, '/materials'), method: 'post', token, body, timeoutMs: 120000 })
+  const chapter = encodeURIComponent(chapterId)
+  return request({
+    url: coursePath(courseId, `/materials?chapterId=${chapter}`),
+    method: 'post',
+    token,
+    body,
+    timeoutMs: 120000,
+  })
+}
+
+export function assignMaterialChapter(token, courseId, material, chapterId) {
+  return request({
+    url: coursePath(courseId, `/materials/${encodeURIComponent(material.id)}/chapter`),
+    method: 'patch',
+    token,
+    data: { chapterId, expectedVersion: material.version },
+  })
 }
 
 export function replaceMaterial(token, courseId, material, file) {
