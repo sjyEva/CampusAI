@@ -3,6 +3,7 @@ package edu.campusai;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import edu.campusai.auth.AuthController;
 import edu.campusai.auth.Accounts;
+import edu.campusai.auth.RegistrationRateLimiter;
 import edu.campusai.auth.SessionTokens;
 import edu.campusai.web.ApiExceptionHandler;
 import org.junit.jupiter.api.Test;
@@ -210,11 +211,12 @@ class CourseAccessTest {
     @Test
     @ExtendWith(OutputCaptureExtension.class)
     void internalFailuresAreLoggedAndReturnOnlyThePublicMessage(
-            @Autowired SessionTokens tokens, @Autowired Accounts accounts, CapturedOutput output) throws Exception {
+            @Autowired SessionTokens tokens, @Autowired Accounts accounts,
+            @Autowired RegistrationRateLimiter registrationRateLimiter, CapturedOutput output) throws Exception {
         for (RuntimeException failure : new RuntimeException[] {
                 new InternalAuthenticationServiceException("auth-provider-test-diagnostic"),
                 new DataAccessResourceFailureException("database-test-diagnostic")}) {
-            var controller = new AuthController(request -> { throw failure; }, tokens, accounts);
+            var controller = new AuthController(request -> { throw failure; }, tokens, accounts, registrationRateLimiter);
             MockMvc isolated = MockMvcBuilders.standaloneSetup(controller)
                     .setControllerAdvice(new ApiExceptionHandler()).build();
             var result = isolated.perform(post("/login").contentType(MediaType.APPLICATION_JSON)

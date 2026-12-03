@@ -1,12 +1,15 @@
 package edu.campusai.auth;
 
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 
 import edu.campusai.auth.DemoAccounts.Account;
 import edu.campusai.web.ApiResult;
+import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.http.HttpHeaders;
+import org.springframework.http.ResponseEntity;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
@@ -24,16 +27,30 @@ public class AuthController {
     private final AuthenticationManager authenticationManager;
     private final SessionTokens tokens;
     private final Accounts accounts;
+    private final RegistrationRateLimiter registrationRateLimiter;
 
-    public AuthController(AuthenticationManager authenticationManager, SessionTokens tokens, Accounts accounts) {
+    public AuthController(AuthenticationManager authenticationManager, SessionTokens tokens, Accounts accounts,
+                          RegistrationRateLimiter registrationRateLimiter) {
         this.authenticationManager = authenticationManager;
         this.tokens = tokens;
         this.accounts = accounts;
+        this.registrationRateLimiter = registrationRateLimiter;
     }
 
     @PostMapping("/register")
-    public ApiResult register(@RequestBody Registration request) {
+    public ResponseEntity<ApiResult> register(@RequestBody Registration request, HttpServletRequest httpRequest) {
         String username = Accounts.normalizeUsername(request.username());
+        Duration retryAfter = registrationRateLimiter.reserve(username, httpRequest.getRemoteAddr());
+        if (!retryAfter.isZero()) {
+            long seconds = retryAfter.toSeconds() + (retryAfter.getNano() == 0 ? 0 : 1);
+            return ResponseEntity.status(429).header(HttpHeaders.RETRY_AFTER, Long.toString(seconds))
+                    .body(ApiResult.error(429, "注册请求过于频繁，请在 " + seconds + " 秒后重试")
+                            .with("retryAfterSeconds", seconds));
+        }
+        return ResponseEntity.ok(createStudent(request, username));
+    }
+
+    private ApiResult createStudent(Registration request, String username) {
         String nickname = strip(request.nickName());
         String password = request.password();
         if (username.isEmpty()) {

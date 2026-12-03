@@ -269,6 +269,12 @@ pwsh -NoProfile -File ./scripts/verify-api.ps1 -BaseUrl http://127.0.0.1:8081
 
 注册固定创建学生账号。账号使用 3 至 32 位英文字母、数字或下划线，去掉首尾空白并转成小写。已注册、演示预留或已有历史选课和收藏记录的账号返回业务码 409。昵称去掉首尾空白后为 1 至 20 字。密码至少 8 个字符且 UTF-8 编码后最多 72 字节，按原值校验并以 BCrypt 哈希落库。注册无需验证码。个人资料目前支持修改昵称，`/getInfo` 会读取同一份昵称。
 
+注册使用滚动窗口。同一规范化用户名默认 10 分钟内最多提交 5 次，同一来源 IP 默认最多 600 次。提交成功和业务校验失败均占用配额。超限请求在计算密码哈希和写库前返回，等待时间同时在 `Retry-After` 和 JSON 的 `retryAfterSeconds` 中以秒给出。
+
+在后端启动环境中使用 `CAMPUSAI_REGISTRATION_ATTEMPTS_PER_USERNAME`、`CAMPUSAI_REGISTRATION_ATTEMPTS_PER_IP` 和 `CAMPUSAI_REGISTRATION_WINDOW` 调整两个额度和时间窗口，修改后重启生效。计数保存在当前后端进程中。多实例部署需在可信入口统一限流。
+
+IP 取自服务端识别的连接来源。有反向代理时，应由 Tomcat 的原生转发支持接收可信代理覆盖后的客户端地址。将 `server.forward-headers-strategy` 设为 `native`，`server.tomcat.remoteip.remote-ip-header` 设为代理实际提供的地址头，并用 `server.tomcat.remoteip.internal-proxies` 仅匹配即时代理。现有本机公网演示启动器已为回环 Cloudflare 代理配置 `CF-Connecting-IP`。直连场景沿用直接连接的地址。
+
 启用 Spring SQL 初始化时，启动会创建账号表并保留已有数据。设置了 `spring.sql.init.mode=never` 的部署库，先核对已有第二周的选课与收藏表，再执行 [账号增量 SQL](../backend/src/main/resources/db/migration/V20261203__campus_account.sql)，随后启动后端。默认 H2 内存库随进程退出清空，需要保留注册与昵称时使用 H2 文件库或 MySQL。
 
 ### 6.4 错误码与客户端处理
@@ -283,6 +289,7 @@ pwsh -NoProfile -File ./scripts/verify-api.ps1 -BaseUrl http://127.0.0.1:8081
 | 200 | 403 | 当前角色无权执行操作 | 提示权限不足，保留登录态 |
 | 200 | 404 | 课程、资料或引用不存在，或对当前用户不可见 | 提示资源不可用，返回列表或刷新来源 |
 | 200 | 409 | 注册账号重复或已预留 | 提示更换账号，允许重新提交 |
+| 429 | 429 | 注册用户名或来源 IP 达到窗口额度 | 等待 `Retry-After` 指示的秒数后重试 |
 | 200 | 409 | 资料版本冲突或解析状态不允许发布 | 刷新资料，核对版本或解析状态后再操作 |
 | 404 | 404 | 请求的接口或静态资源路径不存在 | 核对接口地址 |
 | 405 | 405 | 已有接口不支持当前 HTTP 方法 | 核对方法，可查看响应头 `Allow` |

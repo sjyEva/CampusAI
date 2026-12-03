@@ -19,6 +19,10 @@ spring:
       encoding: UTF-8
 
 campusai:
+  registration:
+    window: ${CAMPUSAI_REGISTRATION_WINDOW:10m}
+    attempts-per-username: ${CAMPUSAI_REGISTRATION_ATTEMPTS_PER_USERNAME:5}
+    attempts-per-ip: ${CAMPUSAI_REGISTRATION_ATTEMPTS_PER_IP:600}
   dev-password: ${CAMPUSAI_DEV_PASSWORD:CampusAI-Dev-2026}
   public-demo: ${CAMPUSAI_PUBLIC_DEMO:false}
   demo-passwords:
