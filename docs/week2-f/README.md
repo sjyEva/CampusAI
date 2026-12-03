@@ -4,19 +4,21 @@
 
 ## 版本与连接
 
-用于 C/D 联调的共享后端位于 `integration/f-week2-dec02` 分支，部署提交为 `e4e2e898df165c0e93063d00e1d07f6fa9dc89da`。组合版包含 B 的加课和收藏、C 的学生端、E 的章节资料及 F 的双教师配置。最新后端根地址、学生账号和软件工程的加入码见组内交接单。小程序构建时将 `VITE_CAMPUSAI_API_BASE_URL` 设为当前后端根地址。文件和引用使用响应内当前的 UUID 与版本。
+12 月 4 日，共享后端和 MySQL 已迁到学校服务器。部署提交为 `integration/f-week2-dec02` 分支的 `e4e2e898df165c0e93063d00e1d07f6fa9dc89da`，包含 B 的加课和收藏、C 的学生端、E 的章节资料及 F 的双教师配置。原 HTTPS 根地址、账号密码和软件工程加入码继续有效，见组内交接单。小程序的 `VITE_CAMPUSAI_API_BASE_URL` 继续使用该根地址。文件和引用使用响应内当前的 UUID 与版本。
 
 | 课程 ID / 编号 | 课程 | 测试章节 | 负责教师 | 选课学生 |
 |---|---|---|---|---|
 | 1 / CS101 | 计算机导论 | 102 课程导论 | teacher | student |
 | 2 / SE101 | 软件工程 | 201 软件需求与分析 | teacher2 | student2 |
 
-管理员账号为 `admin`。预留现场注册名 `w2_new_student`，注册接口交付后再创建。`student` 用共享码验证首次加入课程 2，`student2` 用同一个码验证重复加入。两位教师各负责一门课的设置仅在专用 `week2-qa` 配置中生效，该配置会调整 SE101 的演示教师归属。
+上表列出初始选课。12 月 4 日迁移后实测，`student` 能查看课程 1 和 2，`student2` 能查看课程 2，仍可用软件工程加入码验证重复加入。首次加课请用尚未选该课的测试账号。管理员账号为 `admin`。预留的 `w2_new_student` 用于部署注册接口后的现场验收。两位教师各负责一门课的设置仅在专用 `week2-qa` 配置中生效，该配置会调整 SE101 的演示教师归属。
 
 ## ER 图与迁移
 
 ```mermaid
 erDiagram
+    campus_course ||--o| campus_course_invitation : "加入码"
+    rag_material ||--o{ campus_material_favorite : "学生收藏"
     campus_course ||--o{ campus_course_enrollment : "选课"
     campus_course ||--o{ campus_course_chapter : "章节"
     campus_course ||--o{ rag_material : "课程资料"
@@ -26,7 +28,7 @@ erDiagram
     campus_course_chapter ||--o{ rag_material_chapter : "章节资料"
 ```
 
-原四表的课程、选课、原文件、来源及版本继续使用原有主键。现主分支补充章节表和 Office 定位表。包含 B、E 的组合版有九张表，另有资料章节关联、课程加入码和资料收藏。旧资料的章节归属保持为空，待教师指定后写入关联。原有来源仍能按旧编号和版本打开。
+图中是学校服务器当前使用的九张表。同步后的 PR 分支另有注册与个人资料使用的 `campus_account`，共十张表。旧库升级时保留原四表的主键、文件和来源版本，尚未分配章节的资料由教师指定后再写入关联。
 
 1. 在旧库副本上执行 [四表到六表的增量 SQL](01_week1_to_main.sql)。已是六表时可跳过。
 2. 在包含 E 第二周实现的发布版本中，执行 `backend/src/main/resources/db/migration/V20261127__rag_material_chapter.sql` 增加关联表。DDL 可重复执行。使用项目默认自动初始化时，`schema.sql` 也会补齐缺失的表。
