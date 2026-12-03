@@ -61,6 +61,13 @@ try {
     } elseif ($PublicAccess) { throw '此公网演示启动器使用 Windows 当前用户加密配置。' }
     $javaExecutable = (Get-Command java -ErrorAction Stop).Source
     $javaArguments = @('-Dfile.encoding=UTF-8','-jar','target/campusai-backend-0.1.0-SNAPSHOT.jar',"--server.port=$Port",'--server.address=127.0.0.1','--spring.datasource.url=jdbc:h2:file:./data/rag-demo;MODE=MySQL','--logging.file.name=target/rag-demo.log')
+    if ($PublicAccess) {
+        $javaArguments += @(
+            '--server.forward-headers-strategy=native',
+            '--server.tomcat.remoteip.remote-ip-header=CF-Connecting-IP',
+            '--server.tomcat.remoteip.internal-proxies=^127[.]0[.]0[.]1$'
+        )
+    }
     try {
         $process = Start-Process -FilePath $javaExecutable -ArgumentList $javaArguments -WorkingDirectory $backend -Environment $childEnvironment -WindowStyle Hidden -RedirectStandardOutput (Join-Path $target 'rag-demo.stdout.log') -RedirectStandardError (Join-Path $target 'rag-demo.stderr.log') -PassThru
         $launcher = [pscustomobject]@{ Id = $process.Id; StartedUtcTicks = $process.StartTime.ToUniversalTime().Ticks }

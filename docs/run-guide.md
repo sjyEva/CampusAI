@@ -130,12 +130,28 @@ npm.cmd run preview
 ```powershell
 Set-Location student-miniapp
 npm.cmd ci
+```
+
+团队 AppID 保存在本机的 `student-miniapp/src/project.config.json`，该文件已加入 Git 忽略规则。首次配置时可使用已有开发产物中的配置作为模板。如果没有产物，先生成一份模板。
+
+```powershell
+npm.cmd run build:mp-weixin
+Copy-Item -LiteralPath 'dist/build/mp-weixin/project.config.json' -Destination 'src/project.config.json'
+```
+
+在 `src/project.config.json` 中将 `appid` 改为团队可用的 AppID，然后启动下面的命令。编译器会将本机配置带入产物。只在 `dist` 中修改 `appid` 的话，重新构建可能将它写回 `touristappid`。
+
+已有本机配置的同学请保留 `appid`，并将 `{ "type": "folder", "value": "components" }` 加到 `packOptions.include`。这样微信开发者工具启用依赖分析时，仍会加载页头、个人侧栏和问答等自定义组件。
+
+```powershell
 npm.cmd run dev:mp-weixin
 ```
 
-将 `student-miniapp/src/manifest.json` 中 `mp-weixin.appid` 填为团队可用的小程序 AppID。使用微信开发者工具导入构建生成的 `student-miniapp/dist/dev/mp-weixin` 目录。
+使用微信开发者工具导入 `student-miniapp/dist/dev/mp-weixin`。如果后端使用其他端口，设置 `VITE_CAMPUSAI_API_BASE_URL` 后重启构建。
 
-学生端使用仓库中的 `package-lock.json` 安装依赖。
+打开学生端后可直接体验本机演示。真实联调入口位于左上角头像打开的个人中心，点击「连接后端」。当前学生端功能、预览接口和本地模拟契约见 [学生端接口与演示数据](student-miniapp-api.md)。
+
+学生端使用 `package-lock.json` 锁定依赖。请使用符合 `package.json` 要求的 Node.js 版本。
 
 开发者工具本机调试可在本地设置中关闭合法域名校验，以连接默认地址 `http://127.0.0.1:8080`。真实设备的 `127.0.0.1` 指设备自身，真机需要配置可达的后端地址及平台允许的请求域名。
 
@@ -148,12 +164,14 @@ npm.cmd run dev:mp-weixin
 
 | 操作 | 预期结果 |
 | --- | --- |
-| 使用 `student` 登录 | 我的课程只显示 `CS101` |
-| 点击该课程 | 打开课程详情，显示课程编号、简介和按顺序排列的章节 |
-| 退出并使用 `student2` 登录 | 我的课程只显示 `SE101` |
+| 直接进入首页 | 展示演示课程，可操作待办、收起区块及查看个人资料库 |
+| 从个人中心连接后端，使用 `student` 登录 | 课程列表只显示 `CS101` |
+| 点击课程 | 打开课程资料与课程简介，可调出悬浮问答 |
+| 退出并使用 `student2` 登录 | 课程列表只显示 `SE101` |
 | 修改详情页路由访问未选课程 ID | 接口拒绝返回该课程信息 |
 | 后端停止后重新加载 | 显示连接错误并可重试 |
-| 会话失效后请求课程 | 清除失效登录态并回到登录页 |
+| 会话失效后请求课程 | 清除失效令牌，显示错误，可重新连接 |
+| 演示课程详情 → 课程问答 → 「课件里怎样核对引用？」 | 展示回答与引用，打开原资料后定位到第 2 张幻灯片 |
 
 ### 5.2 H5 浏览器联调入口
 
@@ -178,7 +196,25 @@ npm.cmd run build:mp-weixin
 npm.cmd run build:h5
 ```
 
-H5 静态部署同样需要 `/api` 代理。微信端运行时使用团队的 AppID 和微信开发者工具。
+H5 静态部署同样需要 `/api` 代理。
+
+### 5.3 学生端第一周验收记录
+
+2026 年 11 月 25 日在 `feat/student-miniapp` 分支验收。微信开发者工具使用已导入的 `dist/dev/mp-weixin` 项目，H5 使用 `http://127.0.0.1:5176`，两端连接 `http://127.0.0.1:8080` 的 Spring Boot 后端和 H2 内存样例库。
+
+| 检查项 | 实际结果 |
+| --- | --- |
+| 依赖与发布构建 | 隔离目录中 `npm.cmd ci` 和 `npm.cmd ls --depth=0` 均通过，`@dcloudio/types` 与锁文件均为 `3.4.31`。微信和 H5 发布构建均成功 |
+| 错误密码 | 微信模拟器和 H5 均提示“账号或密码错误” |
+| 学生登录与课程详情 | 两端均验证 `student` 只看到 `CS101`，可查看计算机导论详情 |
+| 退出后切换学生 | 两端均返回登录页，`student2` 登录后只看到 `SE101`，可查看软件工程详情 |
+| 问答原型 | 微信模拟器及 H5 均验证从课程详情进入、发送示例问题及展开原文。H5 另验证收起原文和非示例问题提示 |
+| 真实 HTTP 接口 | `scripts/verify-api.ps1` 通过。学生课程范围、跨课程拒绝和退出后令牌失效均符合预期 |
+| 合并预检 | 基于 `605725b`，H5 和微信发布构建通过，课程详情保留章节与问答入口。后端 116 项测试和含章节的真实 HTTP 检查均通过 |
+
+本次覆盖学生登录、我的课程和课程详情，以及微信模拟器断开后重试连接的操作。微信真机待验。
+
+以上为第一周版本记录。当前学生端页面与接口见 [学生端接口与演示数据](student-miniapp-api.md)。
 
 ## 6 自动验证
 
@@ -218,8 +254,11 @@ pwsh -NoProfile -File ./scripts/verify-api.ps1 -BaseUrl http://127.0.0.1:8081
 | 方法与路径 | 认证 | 返回或行为 |
 | --- | --- | --- |
 | `GET /captchaImage` | 公开 | `captchaEnabled=false`，供学生端登录页初始化 |
+| `POST /register` | 公开 | JSON `username`、`password`、`nickName`，成功后用 `POST /login` 登录 |
 | `POST /login` | 公开 | JSON `username`、`password`，响应顶层 `token` |
 | `GET /getInfo` | Bearer | 顶层 `user`、`roles`、`permissions` |
+| `GET /campusai/profile` | Bearer | `data` 包含本人的 `userId/userName/nickName/avatar` |
+| `PUT /campusai/profile` | Bearer | JSON `{"nickName":"新昵称"}`，更新令牌对应的账号，返回更新后的 `data` |
 | `GET /getRouters` | 教师、管理员 | 顶层 `data` 包含课程菜单 |
 | `GET /campusai/courses` | Bearer | `data` 为可访问课程数组 |
 | `GET /campusai/courses/{id}` | Bearer | `data` 为可访问课程详情 |
@@ -227,6 +266,16 @@ pwsh -NoProfile -File ./scripts/verify-api.ps1 -BaseUrl http://127.0.0.1:8081
 | `POST /logout` | Bearer | 撤销当前会话 |
 
 受保护请求使用 `Authorization: Bearer <token>`。客户端同时检查 HTTP 状态及若依风格的 JSON `code`。成功业务码为 200，错误信息在 `msg` 中。课程字段统一为 `id`、`courseCode`、`name`、`description`，详情使用数据库 `id`。
+
+注册固定创建学生账号。账号使用 3 至 32 位英文字母、数字或下划线，去掉首尾空白并转成小写。已注册、演示预留或已有历史选课和收藏记录的账号返回业务码 409。昵称去掉首尾空白后为 1 至 20 字。密码至少 8 个字符且 UTF-8 编码后最多 72 字节，按原值校验并以 BCrypt 哈希落库。注册无需验证码。个人资料目前支持修改昵称，`/getInfo` 会读取同一份昵称。
+
+注册使用滚动窗口。同一规范化用户名默认 10 分钟内最多提交 5 次，同一来源 IP 默认最多 600 次。提交成功和业务校验失败均占用配额。超限请求在计算密码哈希和写库前返回，等待时间同时在 `Retry-After` 和 JSON 的 `retryAfterSeconds` 中以秒给出。
+
+在后端启动环境中使用 `CAMPUSAI_REGISTRATION_ATTEMPTS_PER_USERNAME`、`CAMPUSAI_REGISTRATION_ATTEMPTS_PER_IP` 和 `CAMPUSAI_REGISTRATION_WINDOW` 调整两个额度和时间窗口，修改后重启生效。计数保存在当前后端进程中。多实例部署需在可信入口统一限流。
+
+IP 取自服务端识别的连接来源。有反向代理时，应由 Tomcat 的原生转发支持接收可信代理覆盖后的客户端地址。将 `server.forward-headers-strategy` 设为 `native`，`server.tomcat.remoteip.remote-ip-header` 设为代理实际提供的地址头，并用 `server.tomcat.remoteip.internal-proxies` 仅匹配即时代理。现有本机公网演示启动器已为回环 Cloudflare 代理配置 `CF-Connecting-IP`。直连场景沿用直接连接的地址。
+
+启用 Spring SQL 初始化时，启动会创建账号表并保留已有数据。设置了 `spring.sql.init.mode=never` 的部署库，先核对已有第二周的选课与收藏表，再执行 [账号增量 SQL](../backend/src/main/resources/db/migration/V20261203__campus_account.sql)，随后启动后端。默认 H2 内存库随进程退出清空，需要保留注册与昵称时使用 H2 文件库或 MySQL。
 
 ### 6.4 错误码与客户端处理
 
@@ -239,6 +288,8 @@ pwsh -NoProfile -File ./scripts/verify-api.ps1 -BaseUrl http://127.0.0.1:8081
 | 200 | 401 | 受保护请求缺少有效令牌，包括过期或已退出，返回“请先登录” | 若失败请求仍属于当前会话，清除该会话并重新登录 |
 | 200 | 403 | 当前角色无权执行操作 | 提示权限不足，保留登录态 |
 | 200 | 404 | 课程、资料或引用不存在，或对当前用户不可见 | 提示资源不可用，返回列表或刷新来源 |
+| 200 | 409 | 注册账号重复或已预留 | 提示更换账号，允许重新提交 |
+| 429 | 429 | 注册用户名或来源 IP 达到窗口额度 | 等待 `Retry-After` 指示的秒数后重试 |
 | 200 | 409 | 资料版本冲突或解析状态不允许发布 | 刷新资料，核对版本或解析状态后再操作 |
 | 404 | 404 | 请求的接口或静态资源路径不存在 | 核对接口地址 |
 | 405 | 405 | 已有接口不支持当前 HTTP 方法 | 核对方法，可查看响应头 `Allow` |
@@ -248,6 +299,8 @@ pwsh -NoProfile -File ./scripts/verify-api.ps1 -BaseUrl http://127.0.0.1:8081
 例如，错误密码返回 HTTP 200 和 `{"code":401,"msg":"账号或密码错误"}`。内部故障返回 HTTP 500 和 `{"code":500,"msg":"服务暂时不可用，请稍后重试"}`。资料解析结果由 `parseStatus` 表示；问答无依据、模型回退等结果由 `data.status` 表示。
 
 在仓库根目录运行 `mvn.cmd -f backend/pom.xml -Dtest=CourseAccessTest test` 可复验上述认证、路由和内部错误场景。启动开发后端后，运行 `pwsh -File ./scripts/verify-api.ps1` 可再通过真实 HTTP 核对错误密码、课程权限和退出后的令牌。
+
+在本地 Windows PowerShell 的仓库根目录运行 `mvn.cmd -f backend/pom.xml -Dtest=AccountApiTest test`，可复验注册、登录、本人昵称修改、账号冲突和新账号加课。小程序可从登录页进入「注册学生账号」，随后登录并在「个人中心 → 编辑个人信息」保存昵称。
 
 ## 7 本次验证记录
 
@@ -259,7 +312,7 @@ pwsh -NoProfile -File ./scripts/verify-api.ps1 -BaseUrl http://127.0.0.1:8081
 | --- | --- | --- |
 | A 思佳怡 | 统一账号创建规则、注册方案和角色权限矩阵，将演示身份迁移为持久化用户；与两端核对其余接口约定 | 权限矩阵、认证接口文档、正式账户表方案；错误码见 6.4 节 |
 | B 陈用礼 | 与 A、C、D、E、F 核对 [B 部分分工及联调说明](b-week1.md) 中的接口与表结构草案 | 业务 API 初稿、用例图、功能模块图及业务表草案 |
-| C 张涵 | 在可联网环境完成 uni-app 安装与锁文件，使用团队 AppID 完成微信工具验收；补充问答入口与引用展示原型 | 小程序编译及登录记录、页面清单、问答原型 |
+| C 张涵 | 第一周学生端本机验收已完成 | 小程序编译及登录记录、页面清单和问答原型见第 5.3 节 |
 | D 卢冰玲 | 第 2 周把资料上传、解析状态、失败原因和发布接到真实接口；本周页面框架与角色菜单已可演示 | 可操作的上传和发布页面 |
 | E 杨宇轩 | 使用真实样例验证文本型 PDF、DOCX、TXT 提取及来源位置，试跑中文 BM25，验证模型可用性和失败响应 | 三类解析结果、片段字段、检索及模型验证记录 |
 | F 洪少敏 | 与 A、B 定稿 ER 图、MySQL 8 开发环境及迁移脚本，准备样例资料、共享测试环境及测试清单 | ER 图、数据库初始化说明、数据来源与验收清单 |
