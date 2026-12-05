@@ -1,0 +1,49 @@
+{
+  "comparison": "before-vs-request-scoped-analyzer-reuse",
+  "before": "week3-before/rag-evaluation-results.json",
+  "after": "rag-evaluation-results.json",
+  "questionCount": 40,
+  "comparedFields": [
+    "question metadata",
+    "gold chunk IDs",
+    "ordered candidate IDs",
+    "exact score values",
+    "coverage",
+    "hitAt3",
+    "emptyOnUnsupported",
+    "parameters",
+    "corpus and question hashes",
+    "summary"
+  ],
+  "excludedFields": [
+    "execution timestamps",
+    "elapsed time",
+    "environment"
+  ],
+  "allComparedFieldsEqual": true,
+  "canonicalProjectionSha256": "e6b2278fa1b663543f9cb25227d481ecf616fda69bb56669415940b83fef4ddc",
+  "summary": {
+    "development": {
+      "supportedQuestions": 15,
+      "hitAt3": 1.0,
+      "hitAt3Count": 15,
+      "unsupportedEmptyCount": 2,
+      "unsupportedQuestions": 5,
+      "unsupportedFalsePositiveCount": 3
+    },
+    "acceptance": {
+      "supportedQuestions": 15,
+      "hitAt3": 1.0,
+      "hitAt3Count": 15,
+      "unsupportedEmptyCount": 5,
+      "unsupportedQuestions": 5,
+      "unsupportedFalsePositiveCount": 0
+    }
+  },
+  "remainingUnsupportedFalsePositives": [
+    "U02",
+    "U03",
+    "U05"
+  ],
+  "provenance": "Known developer-authored regression set, not an independently held-out benchmark. No speedup claim is made."
+}
