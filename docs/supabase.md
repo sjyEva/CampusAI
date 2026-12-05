@@ -27,6 +27,10 @@ CAMPUSAI_JDBC_PASSWORD=<后端专用数据库角色的密码>
 
 首次启动会在 `campusai` 中建立十张表，写入保留的账号编号和课程样例。原课程文件以二进制保存在 `rag_material.content`，下载时可与同一行的 SHA-256 对照。已有资料、选课、加入码和收藏需要单独从源库迁移。
 
+## 在 Render 运行后端
+
+在 Render 创建免费 Web Service 时选择 Docker，根目录填 `backend`，地区选 Singapore。把上面的数据库配置和五个联调账号的密码设为服务的私有环境变量。容器内的 Supabase 公共根证书位于 `/app/supabase-ca.crt`，连接串中的 `sslrootcert` 应使用这个路径。应用监听 Render 分配的 `PORT`。健康检查可使用 `/rag-demo.html`；上线后仍需通过公网地址实际登录、加课并在重新登录后查看收藏。[Supabase 公共根证书](https://supabase-downloads.s3-ap-southeast-1.amazonaws.com/prod/ssl/prod-ca-2021.crt)
+
 ## 联调与切换
 
 1. 在独立的 PostgreSQL 测试库运行后端，执行 `python scripts/verify-b-week2.py --port <端口> --with-chapter-links`。该脚本会创建测试课程并修改资料，仅在可写的测试副本上运行。
