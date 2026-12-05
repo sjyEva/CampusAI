@@ -82,7 +82,15 @@ public class Bm25Engine {
         if (query.length() > MAX_QUERY_CHARS) {
             throw new IllegalArgumentException("问题不能超过 " + MAX_QUERY_CHARS + " 个字符");
         }
-        Set<String> queryTerms = new LinkedHashSet<>(tokenize(query));
+        // Reuse analysis components only within this request. Closing each token
+        // stream before the next input keeps document boundaries independent.
+        try (SmartChineseAnalyzer analyzer = new SmartChineseAnalyzer()) {
+            return search(documents, query, limit, analyzer);
+        }
+    }
+
+    private List<Hit> search(List<Document> documents, String query, int limit, SmartChineseAnalyzer analyzer) {
+        Set<String> queryTerms = new LinkedHashSet<>(tokenize(query, analyzer));
         Set<String> identifiers = requiredIdentifiers(query);
         if (queryTerms.size() > MAX_QUERY_TERMS) {
             throw new IllegalArgumentException("问题包含过多检索词，请缩小问题范围");
@@ -100,7 +108,7 @@ public class Bm25Engine {
                     || document.text() == null || !ids.add(document.id())) {
                 throw new IllegalArgumentException("检索片段必须包含唯一编号和原文");
             }
-            List<String> tokens = tokenize(document.text());
+            List<String> tokens = tokenize(document.text(), analyzer);
             if (tokens.isEmpty()) {
                 continue;
             }
@@ -211,11 +219,19 @@ public class Bm25Engine {
         if (text == null || text.isBlank()) {
             return List.of();
         }
+        try (SmartChineseAnalyzer analyzer = new SmartChineseAnalyzer()) {
+            return tokenize(text, analyzer);
+        }
+    }
+
+    private List<String> tokenize(String text, SmartChineseAnalyzer analyzer) {
+        if (text == null || text.isBlank()) {
+            return List.of();
+        }
         String normalized = Normalizer.normalize(text, Normalizer.Form.NFKC)
                 .toLowerCase(Locale.ROOT);
         List<String> terms = new ArrayList<>();
-        try (SmartChineseAnalyzer analyzer = new SmartChineseAnalyzer();
-                TokenStream stream = analyzer.tokenStream("content", normalized)) {
+        try (TokenStream stream = analyzer.tokenStream("content", normalized)) {
             CharTermAttribute term = stream.addAttribute(CharTermAttribute.class);
             stream.reset();
             while (stream.incrementToken()) {
