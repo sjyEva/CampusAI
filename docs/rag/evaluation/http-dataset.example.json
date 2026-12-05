@@ -1,0 +1,35 @@
+{
+  "schemaVersion": 1,
+  "datasetId": "example-only-replace-before-running",
+  "provenance": "仅为结构示例，未运行、未独立标注。实际题集由操作者说明资料授权来源、标注人和是否已用于调参。",
+  "courses": [
+    {
+      "courseId": 2,
+      "materials": [
+        {"id": "REPLACE_WITH_PUBLISHED_MATERIAL_UUID", "version": 1}
+      ]
+    }
+  ],
+  "questions": [
+    {
+      "id": "DEV-S01",
+      "split": "development",
+      "courseId": 2,
+      "question": "替换成课程资料能支持的问题",
+      "supported": true,
+      "expectedSource": {
+        "materialId": "REPLACE_WITH_PUBLISHED_MATERIAL_UUID",
+        "version": 1,
+        "quote": "替换成解析原文中的精确引文",
+        "location": {"slideNumber": 1}
+      }
+    },
+    {
+      "id": "DEV-U01",
+      "split": "development",
+      "courseId": 2,
+      "question": "替换成经人工确认整门课已发布资料均未覆盖的问题",
+      "supported": false
+    }
+  ]
+}

@@ -1,0 +1,69 @@
+{
+  "date": "2026-12-05",
+  "baselineRevision": "77b753b8b1233ac5707276701feda6eedc73aa1d",
+  "backendRevision": "02d0f4ef8a02764ed92eb947b0126262dc152f1e",
+  "environment": "Windows / JDK17 / local H2 file in MySQL mode / week2-qa / 127.0.0.1 only",
+  "modelRequestsDuringHttpChecks": 0,
+  "backendTests": {
+    "tests": 170,
+    "failures": 0,
+    "errors": 0,
+    "skipped": 0
+  },
+  "frontendStreamTests": {
+    "tests": 5,
+    "failures": 0
+  },
+  "pythonToolTests": {
+    "tests": 31,
+    "failures": 0
+  },
+  "lifecycle": {
+    "checks": 244,
+    "failures": 0,
+    "retainedSelfAuthoredMaterials": 3,
+    "repeatRun": "environment_precondition before upload; no existing material deleted"
+  },
+  "frozenDeveloperEvaluation": {
+    "supportedHitAt3": "30/30",
+    "unsupportedCorrectEmpty": "7/10",
+    "remainingFalsePositives": [
+      "U02",
+      "U03",
+      "U05"
+    ],
+    "beforeAfterCandidateIdsScoresCoverageIdentical": true
+  },
+  "realCourseDeveloperEvaluation": {
+    "sourceFile": "SE01软件工程 .pptx",
+    "sourceSha256": "211576208c69dcbc16979dda47509f49b33e7796fd78087b5f21413b87f63a3d",
+    "labelsSha256": "21cfb027fdfd6a3556023b69b0b43df39e96f725907fc5d2c63e302993d9869c",
+    "parsedChunks": 61,
+    "datasetSha256": "f8c4b5f76b9ca8417c92ebaeae9f8a93dda98d75e62c717b64718cff178552c5",
+    "validRun": true,
+    "summary": {
+      "development": {
+        "supportedQuestions": 12,
+        "hitAt3Count": 12,
+        "hitAt3": 1.0,
+        "unsupportedQuestions": 4,
+        "unsupportedEmptyCount": 4,
+        "unsupportedFalsePositiveCount": 0,
+        "requestErrors": 0
+      }
+    },
+    "provenance": "Developer-authored diagnostic questions frozen before first retrieval, not independently held-out by F. Course content and per-question outputs remain local."
+  },
+  "sha256": {
+    "backend/src/main/java/edu/campusai/rag/Bm25Engine.java": "04a0eaf4db16e691ee1b1dbd9b3e9146e00fbb9a424879a60a61093e33a017c9",
+    "scripts/verify-rag-week2.py": "e7192e792fb834f1eb9e6b5897ca3d61f8415ff1302f114749d200d30b25a96c",
+    "scripts/evaluate-rag-http.py": "7d1542f7995882e0490dea3289766f704007c0ba77bac39cd934e039004d4fbe"
+  },
+  "jarSha256": "313c5393797869eeb33c5602c0d6b4322ed62ded15a60706e4b3c66807bed108",
+  "notPerformed": [
+    "shared MySQL deployment validation",
+    "formal miniapp and admin UI joint signoff",
+    "F independently held-out evaluation",
+    "new external model quality measurement"
+  ]
+}
