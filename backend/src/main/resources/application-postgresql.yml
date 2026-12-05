@@ -1,0 +1,13 @@
+spring:
+  datasource:
+    driver-class-name: org.postgresql.Driver
+    url: ${CAMPUSAI_JDBC_URL}
+    username: ${CAMPUSAI_JDBC_USERNAME}
+    password: ${CAMPUSAI_JDBC_PASSWORD}
+    hikari:
+      maximum-pool-size: 5
+      minimum-idle: 1
+      connection-init-sql: SET search_path TO campusai
+  sql:
+    init:
+      schema-locations: classpath:db/postgresql/schema.sql
