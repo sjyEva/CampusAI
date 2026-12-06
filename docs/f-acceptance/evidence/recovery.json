@@ -1,0 +1,151 @@
+{
+  "revision": "2327f7c88a629045110ef593cc979d641a5bdc2e",
+  "jarSha256": "0401066a3f2525005f07263d08c51084fcec37dc46bb217bf704178c1f4e39ef",
+  "postgres": "17.12",
+  "tables": {
+    "campus_account": {
+      "rows": 5,
+      "sha256": "0266572e70314c211cadc6d8dcebea05d915728702200bcd33467805a26c8f8c"
+    },
+    "campus_course": {
+      "rows": 2,
+      "sha256": "2db3b076b51600921e5f1078e184b3e5b0263b7117b7b16d1c9423f344374623"
+    },
+    "campus_course_chapter": {
+      "rows": 3,
+      "sha256": "441d6a50d89d9fd4bdd5b97abceb42aa30a9dbb88fee3f765697ebda24e7fa94"
+    },
+    "campus_course_enrollment": {
+      "rows": 3,
+      "sha256": "050ab568d965b812854b0676d953fc0327f617aa72714ccaba47601959dc4560"
+    },
+    "campus_course_invitation": {
+      "rows": 2,
+      "sha256": "9d1094f99ccc40af3e6310f8653479674b45dfcef5b86e7ddd6b0498a1e34806"
+    },
+    "campus_material_favorite": {
+      "rows": 1,
+      "sha256": "19833127d61bce188afcaec5d21021cb06185cdc099d52f66f717a8ca686dc0a"
+    },
+    "rag_chunk": {
+      "rows": 24,
+      "sha256": "1a585a456b23d7657efafdff5dfe3d458156dc1a138b7a494beaf72fa3e21c51"
+    },
+    "rag_chunk_location": {
+      "rows": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "rag_material": {
+      "rows": 6,
+      "sha256": "6029ff9bd3726e9890f7686023366482c31d62dc150ab9b859d0063a86a93b07"
+    },
+    "rag_material_chapter": {
+      "rows": 6,
+      "sha256": "9bbff1fa62fc90742010517318923805303005762f0f1741cd72eb03cc940bb5"
+    }
+  },
+  "restoredTables": {
+    "campus_account": {
+      "rows": 5,
+      "sha256": "0266572e70314c211cadc6d8dcebea05d915728702200bcd33467805a26c8f8c"
+    },
+    "campus_course": {
+      "rows": 2,
+      "sha256": "2db3b076b51600921e5f1078e184b3e5b0263b7117b7b16d1c9423f344374623"
+    },
+    "campus_course_chapter": {
+      "rows": 3,
+      "sha256": "441d6a50d89d9fd4bdd5b97abceb42aa30a9dbb88fee3f765697ebda24e7fa94"
+    },
+    "campus_course_enrollment": {
+      "rows": 3,
+      "sha256": "050ab568d965b812854b0676d953fc0327f617aa72714ccaba47601959dc4560"
+    },
+    "campus_course_invitation": {
+      "rows": 2,
+      "sha256": "9d1094f99ccc40af3e6310f8653479674b45dfcef5b86e7ddd6b0498a1e34806"
+    },
+    "campus_material_favorite": {
+      "rows": 1,
+      "sha256": "19833127d61bce188afcaec5d21021cb06185cdc099d52f66f717a8ca686dc0a"
+    },
+    "rag_chunk": {
+      "rows": 24,
+      "sha256": "1a585a456b23d7657efafdff5dfe3d458156dc1a138b7a494beaf72fa3e21c51"
+    },
+    "rag_chunk_location": {
+      "rows": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "rag_material": {
+      "rows": 6,
+      "sha256": "6029ff9bd3726e9890f7686023366482c31d62dc150ab9b859d0063a86a93b07"
+    },
+    "rag_material_chapter": {
+      "rows": 6,
+      "sha256": "9bbff1fa62fc90742010517318923805303005762f0f1741cd72eb03cc940bb5"
+    }
+  },
+  "filesVerifiedTwice": [
+    {
+      "courseId": 1,
+      "file": "course-1-evaluation.txt",
+      "sha256": "bb43e8d92774ba1b6be07f93f9bef8a364b7bab1467dc2aae1f4b863f503f841",
+      "chunkId": "bda73ff9-c243-31bb-846c-7be63e6905fd",
+      "page": null,
+      "paragraph": 1
+    },
+    {
+      "courseId": 1,
+      "file": "parsing-demo.pdf",
+      "sha256": "1dae8fa094377629a6a65f50b044a5496236a7d4c952c2f2d62348d8846f034e",
+      "chunkId": "1a5fd8d4-42fd-3b88-ae73-839110661ff4",
+      "page": 1,
+      "paragraph": null
+    },
+    {
+      "courseId": 1,
+      "file": "parsing-demo.docx",
+      "sha256": "0adb595138c32e3551464f3a7f34f5ebdfaa03eff18a7315bcb93a38170dff73",
+      "chunkId": "e1dcd1d2-90e1-3e4d-b90f-d55cd545683b",
+      "page": null,
+      "paragraph": 1
+    },
+    {
+      "courseId": 2,
+      "file": "course-2-evaluation.txt",
+      "sha256": "c774bd4220a1f7036c3773cea4a62f0492efe5215105eadc6932b5b064b2a9b2",
+      "chunkId": "a3d34ac5-0a2c-3311-9d82-b08c69844174",
+      "page": null,
+      "paragraph": 1
+    },
+    {
+      "courseId": 2,
+      "file": "parsing-demo.pdf",
+      "sha256": "1dae8fa094377629a6a65f50b044a5496236a7d4c952c2f2d62348d8846f034e",
+      "chunkId": "ee3d3d4f-f3e6-34b1-bc05-4d35a07d4e8f",
+      "page": 1,
+      "paragraph": null
+    },
+    {
+      "courseId": 2,
+      "file": "parsing-demo.docx",
+      "sha256": "0adb595138c32e3551464f3a7f34f5ebdfaa03eff18a7315bcb93a38170dff73",
+      "chunkId": "af1c29a0-df3f-30ca-a8b0-3c8ff5162dee",
+      "page": null,
+      "paragraph": 1
+    }
+  ],
+  "restoredStartupIdempotent": true,
+  "savedFavoriteSurvived": true,
+  "businessHttpSuite": "passed",
+  "damagedArchiveRefused": true,
+  "offlineAsk": "retrieval_only",
+  "existingSchemaRestoreRefused": true,
+  "parserUpgrade": {
+    "oldVersion": 1,
+    "newVersion": 2,
+    "oldChunksRemaining": 0,
+    "newSearchHit": true
+  }
+}

@@ -1,0 +1,29 @@
+{
+  "revision": "2327f7c88a629045110ef593cc979d641a5bdc2e",
+  "datasetSha256": "8e259f45835fd1b037174566f17d629453fac7553f58975b90d4ffc7432e2cba",
+  "resultSha256": "d8de3bb9e1443f8e3ef6d477c94417d0aed41ccf3727706dc5d90acac219cd10",
+  "summary": {
+    "acceptance": {
+      "supportedQuestions": 15,
+      "hitAt3Count": 13,
+      "hitAt3": 0.8666666666666667,
+      "unsupportedQuestions": 5,
+      "unsupportedEmptyCount": 3,
+      "unsupportedFalsePositiveCount": 2,
+      "requestErrors": 0
+    },
+    "development": {
+      "supportedQuestions": 15,
+      "hitAt3Count": 15,
+      "hitAt3": 1.0,
+      "unsupportedQuestions": 5,
+      "unsupportedEmptyCount": 2,
+      "unsupportedFalsePositiveCount": 3,
+      "requestErrors": 0
+    }
+  },
+  "validRun": true,
+  "reusedFrozenQuestions": true,
+  "startedUtc": "2026-12-06T09:08:47.092202+00:00",
+  "finishedUtc": "2026-12-06T09:08:48.021257+00:00"
+}
