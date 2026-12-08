@@ -7,24 +7,24 @@
       <template v-if="showLoginForm">
         <view class="field">
           <text>账号</text>
-          <input v-model="username" placeholder="请输入账号" />
+          <input v-model="username" class="login-input" placeholder="请输入账号" />
         </view>
         <view class="field">
           <text>密码</text>
-          <input v-model="password" password placeholder="请输入密码" />
+          <input v-model="password" class="login-input" password placeholder="请输入密码" />
         </view>
         <view v-if="registering" class="field">
           <text>昵称</text>
-          <input v-model="nickname" maxlength="20" placeholder="请输入 1 至 20 字的昵称" />
+          <input v-model="nickname" class="login-input" maxlength="20" placeholder="请输入 1 至 20 字的昵称" />
         </view>
         <view v-if="registering" class="field">
           <text>确认密码</text>
-          <input v-model="confirmPassword" password placeholder="再次输入密码" @confirm="signUp" />
+          <input v-model="confirmPassword" class="login-input" password placeholder="再次输入密码" @confirm="signUp" />
         </view>
         <view v-if="!registering && captchaEnabled" class="field">
           <text>验证码</text>
           <view class="captcha-row">
-            <input v-model="code" placeholder="请输入验证码" @confirm="signIn" />
+            <input v-model="code" class="login-input" placeholder="请输入验证码" @confirm="signIn" />
             <image v-if="captchaImage" :src="captchaImage" mode="aspectFit" @tap="loadCaptcha" />
           </view>
         </view>
@@ -79,6 +79,7 @@ export default {
       return
     }
     this.showLoginForm = options?.signedOut !== '1'
+    if (options?.expired === '1') this.notice = '登录状态已过期，请重新登录。'
     if (this.showLoginForm) this.loadCaptcha()
   },
   methods: {
@@ -190,7 +191,7 @@ export default {
   margin: 12rpx 0 40rpx;
 }
 
-.demo-link { display: flex; margin: 12rpx auto 0; }
+.demo-link { display: flex; margin: 12rpx auto 0; font-size: 13px; }
 
 .field {
   margin: 28rpx 0;

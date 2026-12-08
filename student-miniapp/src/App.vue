@@ -4,18 +4,29 @@ export default {}
 
 <style>
 @import './styles/study-layout.css';
+@import './styles/study-admin-alignment.css';
 
 page {
-  /* The palette follows admin-web/src/style.css. */
-  --campus-bg: #f7f4ed;
-  --campus-ink: #24231f;
+  /* Shared palette with the teacher workbench in admin-web/src/style.css. */
+  --campus-bg: #f5f6f8;
+  --campus-ink: #161513;
   --campus-muted: #6f6a62;
   --campus-line: rgba(22, 21, 19, 0.12);
   --campus-line-strong: rgba(22, 21, 19, 0.18);
-  --campus-accent: #5c5140;
+  --campus-accent: #3a3835;
   --campus-gold: #a8925a;
-  --campus-warm: #f8f4eb;
+  --campus-warm: #eceae6;
   --campus-danger: #8d3a32;
+  --campus-ok: #8a7848;
+  --campus-outline: #a8a49d;
+  --campus-overlay: rgba(22, 21, 19, 0.28);
+  --campus-shadow: 0 10px 28px rgba(22, 21, 19, 0.08), 0 2px 8px rgba(22, 21, 19, 0.04);
+  --campus-panel: #eef0f3;
+  --campus-glass: linear-gradient(155deg, rgba(255, 255, 255, .96), rgba(237, 240, 244, .86));
+  --campus-glass-edge: rgba(255, 255, 255, .88);
+  --campus-radius-control: 6px;
+  --campus-radius-card: 8px;
+  --campus-radius-sheet: 12px;
   --campus-surface: #fff;
   background-color: var(--campus-bg);
   color: var(--campus-ink);
@@ -48,8 +59,8 @@ page {
   min-height: 40px;
   padding: 8px 10px;
   border: 1px solid var(--campus-line);
-  border-radius: 6px;
-  background: #fffdf8;
+  border-radius: var(--campus-radius-control);
+  background: var(--campus-surface);
   font-size: 14px;
   line-height: 1.45;
 }
@@ -63,7 +74,7 @@ page {
   margin: 0;
   padding: 7px 12px;
   border: 1px solid var(--campus-line);
-  border-radius: 6px;
+  border-radius: var(--campus-radius-control);
   background: transparent;
   color: var(--campus-ink);
   font-size: 13px;
@@ -72,7 +83,7 @@ page {
 }
 
 .study-btn::after, .study-text-btn::after { border: 0; }
-.study-btn.is-primary { background: var(--campus-ink); color: #fffaf0; border-color: var(--campus-ink); }
+.study-btn.is-primary { background: var(--campus-ink); color: #fff; border-color: var(--campus-ink); }
 .study-btn[disabled], .study-text-btn[disabled] { opacity: .4; }
 .study-text-btn {
   display: inline-flex;
@@ -97,6 +108,8 @@ page {
 .study-picker { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .study-textarea { min-height: 96px; }
 .study-tag { flex: none; padding: 3px 6px; border-radius: 4px; background: var(--campus-warm); color: var(--campus-accent); font-size: 11px; }
+.study-back { min-height: 44px; font-size: 13px; font-weight: 600; }
+.study-back-icon { width: 6px; height: 6px; margin-right: 6px; border-bottom: 1.5px solid currentColor; border-left: 1.5px solid currentColor; transform: rotate(45deg); }
 
 @media (max-width: 355px) {
   .study-page { padding-right: 14px; padding-left: 14px; }
@@ -124,7 +137,7 @@ page {
   margin-top: 32rpx;
   border-radius: 12rpx;
   background: var(--campus-ink);
-  color: #f6f1e6;
+  color: #fff;
 }
 
 .primary[disabled] {
