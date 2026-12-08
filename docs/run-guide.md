@@ -277,6 +277,8 @@ IP 取自服务端识别的连接来源。有反向代理时，应由 Tomcat 的
 
 启用 Spring SQL 初始化时，启动会创建账号表并保留已有数据。设置了 `spring.sql.init.mode=never` 的部署库，先核对已有第二周的选课与收藏表，再执行 [账号增量 SQL](../backend/src/main/resources/db/migration/V20261203__campus_account.sql)，随后启动后端。默认 H2 内存库随进程退出清空，需要保留注册与昵称时使用 H2 文件库或 MySQL。
 
+第三周问答历史、课程反馈及后台账号管理见 [接口与迁移说明](a-qa-account-api.md)。
+
 ### 6.4 错误码与客户端处理
 
 读取 JSON 接口时，HTTP 为 2xx 且 `code=200` 表示成功。服务端错误响应包含整数 `code` 和可展示的 `msg`。受保护接口先检查登录态，排查路由和请求格式时请使用有效会话。

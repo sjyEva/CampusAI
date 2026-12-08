@@ -9,6 +9,7 @@ import edu.campusai.rag.QaTypes.*;
 import edu.campusai.rag.RagTypes.*;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.ArrayList;
@@ -64,8 +65,8 @@ class QaHistoryService {
         return new Detail(record.summary(), answer);
     }
 
-    @Transactional
-    public Summary feedback(Account account, long courseId, String id, JsonNode feedback) {
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    public FeedbackResult feedback(Account account, long courseId, String id, JsonNode feedback) {
         student(account, courseId);
         if (feedback == null || !feedback.isTextual() || !RATINGS.contains(feedback.textValue())) {
             throw new RagException(400, "feedback 必须是 helpful 或 unhelpful");
@@ -73,7 +74,7 @@ class QaHistoryService {
         Summary updated = records.feedback(courseId, account.userId(), QaTypes.uuid(id, "questionId"), feedback.textValue())
                 .orElseThrow(QaHistoryService::missing);
         access.read(account, courseId);
-        return updated;
+        return new FeedbackResult(updated.questionId(), updated.feedback());
     }
 
     Optional<AskResult> previous(Account account, long courseId, Request request) {

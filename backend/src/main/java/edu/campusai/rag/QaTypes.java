@@ -42,5 +42,7 @@ final class QaTypes {
 
     record Detail(@JsonUnwrapped Summary summary, Answer result) {}
 
+    record FeedbackResult(String questionId, String feedback) {}
+
     record Page(List<Summary> items, int page, int pageSize, long total) {}
 }

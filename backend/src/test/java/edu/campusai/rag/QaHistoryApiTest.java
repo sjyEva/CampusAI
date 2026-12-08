@@ -9,13 +9,19 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Primary;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 
+import javax.sql.DataSource;
 import java.nio.charset.StandardCharsets;
+import java.sql.SQLException;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
@@ -27,6 +33,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 @SpringBootTest(properties = {
         "spring.datasource.url=jdbc:h2:mem:campusai_qa_history;MODE=MySQL;DB_CLOSE_DELAY=-1",
+        "spring.datasource.hikari.transaction-isolation=TRANSACTION_REPEATABLE_READ",
         "spring.datasource.username=sa", "spring.datasource.password=",
         "campusai.dev-password=QaTest-Password",
         "campusai.rag.model.base-url=", "campusai.rag.model.name="
@@ -41,6 +48,8 @@ class QaHistoryApiTest {
     @Autowired MockMvc mvc;
     @Autowired ObjectMapper json;
     @Autowired JdbcClient jdbc;
+    @Autowired DataSource dataSource;
+    @Autowired FeedbackRaceRepository records;
     @Autowired DemoAccounts accounts;
     @Autowired RagMaterialService materials;
     private String student;
@@ -50,6 +59,7 @@ class QaHistoryApiTest {
 
     @BeforeEach
     void setup() throws Exception {
+        records.beforeFeedback(() -> {});
         jdbc.sql("DELETE FROM rag_material").update();
         jdbc.sql("UPDATE campus_course SET teacher_username='teacher' WHERE id=1").update();
         jdbc.sql("MERGE INTO campus_course_enrollment KEY(course_id,student_username) VALUES(1,'student')").update();
@@ -207,6 +217,52 @@ class QaHistoryApiTest {
             assertFalse(result.toString().contains(ORIGINAL));
         }
         assertEquals(1, call(get(HISTORY), student, 200).path("total").asInt());
+    }
+
+    @Test
+    void feedbackRollsBackWhenEnrollmentChangesAfterTheFirstAuthorizationCheck() throws Exception {
+        String id = ask(student, "需要核对的提问", null, 200).path("questionId").asText();
+        records.beforeFeedback(() -> {
+            try (var connection = dataSource.getConnection();
+                 var remove = connection.prepareStatement(
+                         "DELETE FROM campus_course_enrollment WHERE course_id=1 AND student_username='student'")) {
+                assertTrue(connection.getAutoCommit());
+                assertEquals(1, remove.executeUpdate());
+            } catch (SQLException ex) {
+                throw new IllegalStateException(ex);
+            }
+        });
+
+        call(put(HISTORY + "/" + id + "/feedback").contentType(MediaType.APPLICATION_JSON)
+                .content(json.createObjectNode().put("feedback", "helpful").toString()), student, 404);
+        assertTrue(call(get(RECORDS + "/" + id), teacher, 200).path("feedback").isNull());
+    }
+
+    @TestConfiguration(proxyBeanMethods = false)
+    static class FeedbackRaceConfiguration {
+        @Bean
+        @Primary
+        FeedbackRaceRepository feedbackRaceRepository(JdbcClient jdbc) {
+            return new FeedbackRaceRepository(jdbc);
+        }
+    }
+
+    static class FeedbackRaceRepository extends QaRecordRepository {
+        private Runnable beforeFeedback = () -> {};
+
+        FeedbackRaceRepository(JdbcClient jdbc) {
+            super(jdbc);
+        }
+
+        void beforeFeedback(Runnable operation) {
+            beforeFeedback = operation;
+        }
+
+        @Override
+        Optional<QaTypes.Summary> feedback(long courseId, long studentId, String id, String feedback) {
+            beforeFeedback.run();
+            return super.feedback(courseId, studentId, id, feedback);
+        }
     }
 
     private String login(String username) throws Exception {

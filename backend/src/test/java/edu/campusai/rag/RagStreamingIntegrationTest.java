@@ -9,6 +9,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -28,6 +29,7 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -53,6 +55,7 @@ class RagStreamingIntegrationTest {
     @Autowired private RagMaterialService materials;
     @Autowired private DemoAccounts accounts;
     @Autowired private JdbcClient jdbc;
+    @Value("${campusai.dev-password}") private String fixturePassword;
     private final HttpClient client = HttpClient.newHttpClient();
     private String token;
     private String materialId;
@@ -132,9 +135,61 @@ class RagStreamingIntegrationTest {
         assertEquals(401, json.readTree(response.body()).path("code").asInt()); assertEquals(0, PROVIDER.requests.get());
     }
 
+    @Test void disablingStudentDuringGenerationStopsTheStreamAndDoesNotSaveARecord() throws Exception {
+        String username = "stream_" + UUID.randomUUID().toString().substring(0, 8);
+        String testPassword = UUID.randomUUID().toString();
+        assertEquals(200, sendJson("POST", "/register", null,
+                Map.of("username", username, "password", testPassword, "nickName", "Stream student")).path("code").asInt());
+        long userId = jdbc.sql("SELECT user_id FROM campus_account WHERE username=?")
+                .param(username).query(Long.class).single();
+        jdbc.sql("INSERT INTO campus_course_enrollment(course_id,student_username) VALUES(1,?)").param(username).update();
+        String userPath = "/campusai/admin/users/" + userId;
+        String adminToken = signIn("admin", fixturePassword);
+        String studentToken = signIn(username, testPassword);
+
+        try (var input = open("残差连接", studentToken)) {
+            untilDelta(input);
+            assertEquals(200, sendJson("PATCH", userPath, adminToken, Map.of("enabled", false)).path("code").asInt());
+            PROVIDER.release.countDown();
+            List<Event> rest = remaining(input);
+            assertFalse(rest.stream().anyMatch(event -> event.name.equals("delta") || event.name.equals("done")));
+            Event error = rest.stream().filter(event -> event.name.equals("error")).findFirst().orElseThrow();
+            assertEquals(401, error.data.path("code").asInt());
+        } finally {
+            PROVIDER.release.countDown();
+        }
+
+        assertEquals(200, sendJson("PATCH", userPath, adminToken, Map.of("enabled", true)).path("code").asInt());
+        String historyPath = "/campusai/courses/1/qa/history";
+        assertEquals(401, sendJson("GET", historyPath, studentToken, null).path("code").asInt());
+        JsonNode history = sendJson("GET", historyPath, signIn(username, testPassword), null);
+        assertEquals(200, history.path("code").asInt());
+        assertEquals(0, history.path("data").path("total").asInt(-1));
+    }
+
+    private String signIn(String username, String password) throws Exception {
+        String issued = sendJson("POST", "/login", null, Map.of("username", username, "password", password))
+                .path("token").asText();
+        assertFalse(issued.isBlank());
+        return issued;
+    }
+
+    private JsonNode sendJson(String method, String path, String bearer, Map<String, ?> body) throws Exception {
+        var request = HttpRequest.newBuilder(uri(path)).timeout(Duration.ofSeconds(5));
+        if (bearer != null) request.header("Authorization", "Bearer " + bearer);
+        if (body != null) request.header("Content-Type", "application/json");
+        request.method(method, body == null ? HttpRequest.BodyPublishers.noBody()
+                : HttpRequest.BodyPublishers.ofString(json.writeValueAsString(body)));
+        return json.readTree(client.send(request.build(), HttpResponse.BodyHandlers.ofString()).body());
+    }
+
     private BufferedReader open(String question) throws Exception {
+        return open(question, token);
+    }
+
+    private BufferedReader open(String question, String bearer) throws Exception {
         var response = client.send(HttpRequest.newBuilder(uri("/campusai/courses/1/rag/ask/stream"))
-                .timeout(Duration.ofSeconds(8)).header("Authorization", "Bearer " + token)
+                .timeout(Duration.ofSeconds(8)).header("Authorization", "Bearer " + bearer)
                 .header("Accept", "text/event-stream").header("Content-Type", "application/json")
                 .POST(HttpRequest.BodyPublishers.ofString(json.writeValueAsString(Map.of("question", question)))).build(), HttpResponse.BodyHandlers.ofInputStream());
         assertEquals(200, response.statusCode());

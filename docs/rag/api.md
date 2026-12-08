@@ -19,8 +19,8 @@
 | `GET /materials/{id}/preview` | 必填 `version`，可选 `offset=0&limit=12`；limit 1–30 | `{sources: Source[], nextOffset: number|null}`；所有角色均只读取当前已发布且 READY 版本；响应 `no-store` |
 | `GET /search?q=...&topK=3` | q 非空、最多 500 字符；topK 1–10 | `SearchResult` |
 | `GET /sources/{chunkId}` | 无 | 当前可见来源；失效、越权、旧版本均 code404 |
-| `POST /ask` | `{"question":"残差连接有什么作用？"}`，严格字符串 | `Answer` |
-| `POST /ask/stream` | 同 `/ask`；`Accept: text/event-stream` | SSE：状态、实时文本增量、最终 `Answer` 或错误 |
+| `POST /ask` | `{"question":"残差连接有什么作用？"}`，严格字符串，可选 UUID `requestId` | `Answer`，学生响应额外返回 `questionId` |
+| `POST /ask/stream` | 同 `/ask`；`Accept: text/event-stream` | SSE：状态、实时文本增量、最终 `Answer` 或错误。学生的 `done` 含 `questionId` |
 
 `courseId` 使用当前课程表的数值 ID；`materialId/chunkId` 是不透明 UUID 字符串，不能猜测文件路径。即使 UUID 正确，也不能通过另一课程入口读取。
 
@@ -53,7 +53,7 @@
 | `done` | 裸 `Answer` 对象，不套 `{code,msg,data}` | 用最终结果替换全部草稿；仅 `generated` 的已校验引用可供核对 |
 | `error` | `{"code":409,"message":"资料状态已变化，请重新提问。"}` | 清空草稿并提示；401 时退出当前登录 |
 
-`delta` 只包含本次模型结构化输出中 `claims[].text` 的实际增量，不含内部证据 ID、引文 JSON 或思考内容，也没有本地打字延迟。完整输出仍进行结构、引用和资料版本校验：模型错误、超时或无效引用通过最终回退结果替换草稿；读取到 EOF 却未收到 `done`、解析失败、用户取消或课程切换时，客户端必须丢弃草稿。历史记录应只保存最终 `done`，不能把中间文本当成通过校验的回答。
+`delta` 只包含本次模型结构化输出中 `claims[].text` 的实际增量，不含内部证据 ID、引文 JSON 或思考内容，也没有本地打字延迟。完整输出仍进行结构、引用和资料版本校验：模型错误、超时或无效引用通过最终回退结果替换草稿；读取到 EOF 却未收到 `done`、解析失败、用户取消或课程切换时，客户端必须丢弃草稿。学生的最终结果由服务端先写入问答历史，再返回 `done`。客户端使用其中的 `questionId` 查询历史和写入反馈。同步问答也使用同一机制，重试时沿用首次的 `requestId`。详见 [问答历史接口](../a-qa-account-api.md#课程问答)。
 
 模型的总读取时间受配置的 1–60 秒上限约束，流字节上限 512 KiB，最终模型 JSON 最多 20,000 个 UTF-16 字符。客户端继续使用能力接口的 `answerTimeoutSeconds`。服务最多同时执行 4 个流请求，无等待队列，满载返回业务 code429。每次发送文字前及完成时重新核对课程权限和资料当前版本；客户端断开或取消时释放模型连接。已发送且已被用户看到的文本无法追溯撤回，因此最终核对失败后须明确清除草稿。
 
@@ -137,4 +137,4 @@ PPT/PPTX 使用 `slideNumber`（原文件实际从 1 开始的幻灯片序号）
 
 材料变更事务采用 READ_COMMITTED 和单资料行锁。这样 MySQL 默认 REPEATABLE_READ 的旧快照不会在等待其他更新后影响幂等重试返回。调用方若在外层已有事务，应也使用 READ_COMMITTED；不要在长生命周期事务中持有模型网络调用。问答编排本身不持有数据库事务，模型结束后重新读取课程权限及候选资格。
 
-授权结果以最后一次校验读到的状态为准；响应一旦已交给客户端，不能撤回已读原文。下载/引用每次重新授权，没有永久公开 URL。A 保存历史后，其历史读取接口也需处理权限撤销及资料失效，不能仅复用历史存下来的原文而绕过授权。
+授权结果以最后一次校验读到的状态为准；响应一旦已交给客户端，不能撤回已读原文。下载/引用每次重新授权，没有永久公开 URL。历史详情按当前课程权限和资料版本复查。资料下架、替换或删除时显示 `sources_changed`，清除失效正文与引用。
