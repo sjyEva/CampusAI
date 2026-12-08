@@ -16,6 +16,11 @@ public class SessionTokens {
 
     private final SecureRandom random = new SecureRandom();
     private final Map<String, Session> sessions = new ConcurrentHashMap<>();
+    private final Accounts accounts;
+
+    public SessionTokens(Accounts accounts) {
+        this.accounts = accounts;
+    }
 
     public String issue(Authentication authentication) {
         Instant now = Instant.now();
@@ -38,7 +43,9 @@ public class SessionTokens {
         if (session == null) {
             return null;
         }
-        if (session.isExpired(Instant.now())) {
+        if (session.isExpired(Instant.now())
+                || (session.authentication().getPrincipal() instanceof Accounts.ManagedUser user
+                && !accounts.isCurrent(user))) {
             sessions.remove(token, session);
             return null;
         }

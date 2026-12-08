@@ -10,6 +10,15 @@ CREATE TABLE IF NOT EXISTS campus_account (
 INSERT IGNORE INTO campus_account (user_id, username)
 VALUES (1, 'admin'), (2, 'teacher'), (3, 'student'), (4, 'student2'), (5, 'teacher2');
 
+-- Missing access rows leave existing registered users enabled as students.
+CREATE TABLE IF NOT EXISTS campus_account_access (
+    user_id BIGINT PRIMARY KEY,
+    account_role VARCHAR(10) NOT NULL CHECK (account_role IN ('student', 'teacher', 'admin')),
+    enabled BOOLEAN NOT NULL,
+    session_version BIGINT NOT NULL,
+    FOREIGN KEY (user_id) REFERENCES campus_account(user_id) ON DELETE CASCADE
+);
+
 CREATE TABLE IF NOT EXISTS campus_course (
     id BIGINT PRIMARY KEY,
     course_code VARCHAR(20) NOT NULL UNIQUE,

@@ -12,6 +12,7 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.BadCredentialsException;
+import org.springframework.security.authentication.DisabledException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -78,7 +79,7 @@ public class AuthController {
             Authentication result = authenticationManager.authenticate(
                     UsernamePasswordAuthenticationToken.unauthenticated(request.username(), request.password()));
             return ApiResult.success().with("token", tokens.issue(result));
-        } catch (BadCredentialsException error) {
+        } catch (BadCredentialsException | DisabledException error) {
             return ApiResult.error(401, "账号或密码错误");
         }
     }

@@ -10,6 +10,7 @@ import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.security.core.userdetails.UsernameNotFoundException;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 @Service
@@ -34,6 +35,7 @@ public class CourseManagement {
             SELECT id, course_code, name, description, teacher_username FROM campus_course WHERE id = ?
             """;
 
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public ManagedCourse create(Account actor, CourseForm form) {
         requireRole(actor, "admin");
         long id = newId();
@@ -56,6 +58,7 @@ public class CourseManagement {
                 .orElseThrow(() -> new RagException(404, "课程不存在或无管理权限"));
     }
 
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public ManagedCourse edit(Account actor, long id, CourseForm form) {
         var current = managed(actor, id);
         String owner = current.teacherUsername();
@@ -130,7 +133,8 @@ public class CourseManagement {
     private String teacher(String username) {
         String value = text(username, 50);
         try {
-            if (accounts.find(value).role().equals("teacher")) return value;
+            Account candidate = accounts.findForCourseAssignment(value);
+            if (candidate.role().equals("teacher")) return candidate.userName();
         } catch (UsernameNotFoundException ex) {
             throw new RagException(400, "教师账号不存在");
         }
