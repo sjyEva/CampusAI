@@ -3,4 +3,4 @@ server:
   tomcat:
     remoteip:
       remote-ip-header: CF-Connecting-IP
-      internal-proxies: '${CAMPUSAI_RENDER_INTERNAL_PROXIES}'
+      internal-proxies: '${CAMPUSAI_RENDER_INTERNAL_PROXIES:127\.0\.0\.1|::1|0:0:0:0:0:0:0:1}'
