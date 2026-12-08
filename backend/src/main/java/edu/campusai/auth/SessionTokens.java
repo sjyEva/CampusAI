@@ -3,6 +3,7 @@ package edu.campusai.auth;
 import java.security.SecureRandom;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.InstantSource;
 import java.util.Base64;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
@@ -16,9 +17,18 @@ public class SessionTokens {
 
     private final SecureRandom random = new SecureRandom();
     private final Map<String, Session> sessions = new ConcurrentHashMap<>();
+    private final InstantSource clock;
+
+    public SessionTokens() {
+        this(InstantSource.system());
+    }
+
+    SessionTokens(InstantSource clock) {
+        this.clock = clock;
+    }
 
     public String issue(Authentication authentication) {
-        Instant now = Instant.now();
+        Instant now = clock.instant();
         sessions.values().removeIf(session -> session.isExpired(now));
 
         byte[] bytes = new byte[32];
@@ -38,7 +48,7 @@ public class SessionTokens {
         if (session == null) {
             return null;
         }
-        if (session.isExpired(Instant.now())) {
+        if (session.isExpired(clock.instant())) {
             sessions.remove(token, session);
             return null;
         }

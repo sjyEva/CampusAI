@@ -1,0 +1,402 @@
+{
+  "revision": "a76fa4d1a7ac4863672ccfbbc380c404fa467322",
+  "startedUtc": "2026-12-06T08:57:48.672781+00:00",
+  "finishedUtc": "2026-12-06T08:57:49.570509+00:00",
+  "validRun": true,
+  "allExpectationsMet": false,
+  "topK": 3,
+  "modelRequests": 0,
+  "summary": {
+    "acceptance": {
+      "supportedQuestions": 15,
+      "hitAt3Count": 13,
+      "hitAt3": 0.8666666666666667,
+      "unsupportedQuestions": 5,
+      "unsupportedEmptyCount": 3,
+      "unsupportedFalsePositiveCount": 2,
+      "requestErrors": 0
+    },
+    "development": {
+      "supportedQuestions": 15,
+      "hitAt3Count": 15,
+      "hitAt3": 1.0,
+      "unsupportedQuestions": 5,
+      "unsupportedEmptyCount": 2,
+      "unsupportedFalsePositiveCount": 3,
+      "requestErrors": 0
+    }
+  },
+  "datasetSha256": "a771e7f81a58683c7fbc950d6d3853cdacdd2a3c78aaca441376bad4035360ed",
+  "revisionSource": "operator_supplied_not_server_verified",
+  "evaluatorRevision": "d7c99d100619cb6b35c0ebdf6c5c2746f4be544b",
+  "frozenHoldoutSha256": "b1926d68c6369496fbfc0c6b1b2a882fec69457e40a8dca52e4c577e97e4ea00",
+  "privateFirstResultSha256": "a305ccaa77efe4f43700d9c15f5e23e00139232194dd9dc451cf289f231f9392",
+  "corpusInputs": {
+    "course-1-evaluation.txt": "bb43e8d92774ba1b6be07f93f9bef8a364b7bab1467dc2aae1f4b863f503f841",
+    "course-2-evaluation.txt": "c774bd4220a1f7036c3773cea4a62f0492efe5215105eadc6932b5b064b2a9b2",
+    "parsing-demo.docx": "0adb595138c32e3551464f3a7f34f5ebdfaa03eff18a7315bcb93a38170dff73",
+    "parsing-demo.pdf": "1dae8fa094377629a6a65f50b044a5496236a7d4c952c2f2d62348d8846f034e"
+  },
+  "cases": [
+    {
+      "id": "C1-S01",
+      "split": "development",
+      "supported": true,
+      "status": "ok",
+      "hitAt3": true,
+      "correctEmpty": null,
+      "returned": 1
+    },
+    {
+      "id": "C1-S02",
+      "split": "development",
+      "supported": true,
+      "status": "ok",
+      "hitAt3": true,
+      "correctEmpty": null,
+      "returned": 2
+    },
+    {
+      "id": "C1-S03",
+      "split": "development",
+      "supported": true,
+      "status": "ok",
+      "hitAt3": true,
+      "correctEmpty": null,
+      "returned": 1
+    },
+    {
+      "id": "C1-S04",
+      "split": "development",
+      "supported": true,
+      "status": "ok",
+      "hitAt3": true,
+      "correctEmpty": null,
+      "returned": 1
+    },
+    {
+      "id": "C1-S05",
+      "split": "development",
+      "supported": true,
+      "status": "ok",
+      "hitAt3": true,
+      "correctEmpty": null,
+      "returned": 3
+    },
+    {
+      "id": "C1-S06",
+      "split": "development",
+      "supported": true,
+      "status": "ok",
+      "hitAt3": true,
+      "correctEmpty": null,
+      "returned": 2
+    },
+    {
+      "id": "C1-S07",
+      "split": "development",
+      "supported": true,
+      "status": "ok",
+      "hitAt3": true,
+      "correctEmpty": null,
+      "returned": 2
+    },
+    {
+      "id": "C1-S08",
+      "split": "development",
+      "supported": true,
+      "status": "ok",
+      "hitAt3": true,
+      "correctEmpty": null,
+      "returned": 1
+    },
+    {
+      "id": "C2-S01",
+      "split": "development",
+      "supported": true,
+      "status": "ok",
+      "hitAt3": true,
+      "correctEmpty": null,
+      "returned": 1
+    },
+    {
+      "id": "C2-S02",
+      "split": "development",
+      "supported": true,
+      "status": "ok",
+      "hitAt3": true,
+      "correctEmpty": null,
+      "returned": 3
+    },
+    {
+      "id": "C2-S03",
+      "split": "development",
+      "supported": true,
+      "status": "ok",
+      "hitAt3": true,
+      "correctEmpty": null,
+      "returned": 1
+    },
+    {
+      "id": "C2-S04",
+      "split": "development",
+      "supported": true,
+      "status": "ok",
+      "hitAt3": true,
+      "correctEmpty": null,
+      "returned": 2
+    },
+    {
+      "id": "C2-S05",
+      "split": "development",
+      "supported": true,
+      "status": "ok",
+      "hitAt3": true,
+      "correctEmpty": null,
+      "returned": 2
+    },
+    {
+      "id": "C2-S06",
+      "split": "development",
+      "supported": true,
+      "status": "ok",
+      "hitAt3": true,
+      "correctEmpty": null,
+      "returned": 1
+    },
+    {
+      "id": "C2-S07",
+      "split": "development",
+      "supported": true,
+      "status": "ok",
+      "hitAt3": true,
+      "correctEmpty": null,
+      "returned": 1
+    },
+    {
+      "id": "U01",
+      "split": "development",
+      "supported": false,
+      "status": "no_evidence",
+      "hitAt3": null,
+      "correctEmpty": true,
+      "returned": 0
+    },
+    {
+      "id": "U02",
+      "split": "development",
+      "supported": false,
+      "status": "ok",
+      "hitAt3": null,
+      "correctEmpty": false,
+      "returned": 1
+    },
+    {
+      "id": "U03",
+      "split": "development",
+      "supported": false,
+      "status": "ok",
+      "hitAt3": null,
+      "correctEmpty": false,
+      "returned": 1
+    },
+    {
+      "id": "U04",
+      "split": "development",
+      "supported": false,
+      "status": "no_evidence",
+      "hitAt3": null,
+      "correctEmpty": true,
+      "returned": 0
+    },
+    {
+      "id": "U05",
+      "split": "development",
+      "supported": false,
+      "status": "ok",
+      "hitAt3": null,
+      "correctEmpty": false,
+      "returned": 1
+    },
+    {
+      "id": "F-A01",
+      "split": "acceptance",
+      "supported": true,
+      "status": "no_evidence",
+      "hitAt3": false,
+      "correctEmpty": null,
+      "returned": 0
+    },
+    {
+      "id": "F-A02",
+      "split": "acceptance",
+      "supported": true,
+      "status": "no_evidence",
+      "hitAt3": false,
+      "correctEmpty": null,
+      "returned": 0
+    },
+    {
+      "id": "F-A03",
+      "split": "acceptance",
+      "supported": true,
+      "status": "ok",
+      "hitAt3": true,
+      "correctEmpty": null,
+      "returned": 1
+    },
+    {
+      "id": "F-A04",
+      "split": "acceptance",
+      "supported": true,
+      "status": "ok",
+      "hitAt3": true,
+      "correctEmpty": null,
+      "returned": 1
+    },
+    {
+      "id": "F-A05",
+      "split": "acceptance",
+      "supported": true,
+      "status": "ok",
+      "hitAt3": true,
+      "correctEmpty": null,
+      "returned": 1
+    },
+    {
+      "id": "F-A06",
+      "split": "acceptance",
+      "supported": true,
+      "status": "ok",
+      "hitAt3": true,
+      "correctEmpty": null,
+      "returned": 1
+    },
+    {
+      "id": "F-A07",
+      "split": "acceptance",
+      "supported": true,
+      "status": "ok",
+      "hitAt3": true,
+      "correctEmpty": null,
+      "returned": 1
+    },
+    {
+      "id": "F-A08",
+      "split": "acceptance",
+      "supported": true,
+      "status": "ok",
+      "hitAt3": true,
+      "correctEmpty": null,
+      "returned": 2
+    },
+    {
+      "id": "F-A09",
+      "split": "acceptance",
+      "supported": true,
+      "status": "ok",
+      "hitAt3": true,
+      "correctEmpty": null,
+      "returned": 1
+    },
+    {
+      "id": "F-A10",
+      "split": "acceptance",
+      "supported": true,
+      "status": "ok",
+      "hitAt3": true,
+      "correctEmpty": null,
+      "returned": 2
+    },
+    {
+      "id": "F-A11",
+      "split": "acceptance",
+      "supported": true,
+      "status": "ok",
+      "hitAt3": true,
+      "correctEmpty": null,
+      "returned": 1
+    },
+    {
+      "id": "F-A12",
+      "split": "acceptance",
+      "supported": true,
+      "status": "ok",
+      "hitAt3": true,
+      "correctEmpty": null,
+      "returned": 3
+    },
+    {
+      "id": "F-A13",
+      "split": "acceptance",
+      "supported": true,
+      "status": "ok",
+      "hitAt3": true,
+      "correctEmpty": null,
+      "returned": 1
+    },
+    {
+      "id": "F-A14",
+      "split": "acceptance",
+      "supported": true,
+      "status": "ok",
+      "hitAt3": true,
+      "correctEmpty": null,
+      "returned": 1
+    },
+    {
+      "id": "F-A15",
+      "split": "acceptance",
+      "supported": true,
+      "status": "ok",
+      "hitAt3": true,
+      "correctEmpty": null,
+      "returned": 1
+    },
+    {
+      "id": "F-A16",
+      "split": "acceptance",
+      "supported": false,
+      "status": "no_evidence",
+      "hitAt3": null,
+      "correctEmpty": true,
+      "returned": 0
+    },
+    {
+      "id": "F-A17",
+      "split": "acceptance",
+      "supported": false,
+      "status": "ok",
+      "hitAt3": null,
+      "correctEmpty": false,
+      "returned": 1
+    },
+    {
+      "id": "F-A18",
+      "split": "acceptance",
+      "supported": false,
+      "status": "no_evidence",
+      "hitAt3": null,
+      "correctEmpty": true,
+      "returned": 0
+    },
+    {
+      "id": "F-A19",
+      "split": "acceptance",
+      "supported": false,
+      "status": "no_evidence",
+      "hitAt3": null,
+      "correctEmpty": true,
+      "returned": 0
+    },
+    {
+      "id": "F-A20",
+      "split": "acceptance",
+      "supported": false,
+      "status": "ok",
+      "hitAt3": null,
+      "correctEmpty": false,
+      "returned": 1
+    }
+  ]
+}
