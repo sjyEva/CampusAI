@@ -151,7 +151,7 @@ public class RagController {
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(ok(questions.answer(question)));
     }
 
-    private Account account(Authentication principal) { return accounts.find(principal.getName()); }
+    private Account account(Authentication principal) { return accounts.authenticated(principal); }
     private static ApiResult ok(Object data) { return ApiResult.success().with("data", data); }
     private static byte[] bytes(MultipartFile file) {
         if (file.getSize() == 0 || file.getSize() > DocumentParser.MAX_FILE_BYTES) throw new RagException(400, "请选择不超过 10MB 的非空资料文件");

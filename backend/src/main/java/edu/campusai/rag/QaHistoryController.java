@@ -23,19 +23,19 @@ class QaHistoryController {
     ResponseEntity<ApiResult> history(Authentication principal, @PathVariable long courseId,
                                       @RequestParam(defaultValue = "1") int page,
                                       @RequestParam(defaultValue = "20") int pageSize) {
-        return result(qa.history(accounts.find(principal.getName()), courseId, page, pageSize));
+        return result(qa.history(accounts.authenticated(principal), courseId, page, pageSize));
     }
 
     @GetMapping("/history/{questionId}")
     ResponseEntity<ApiResult> historyDetail(Authentication principal, @PathVariable long courseId,
                                             @PathVariable String questionId) {
-        return result(qa.detail(accounts.find(principal.getName()), courseId, questionId, false));
+        return result(qa.detail(accounts.authenticated(principal), courseId, questionId, false));
     }
 
     @PutMapping("/history/{questionId}/feedback")
     ResponseEntity<ApiResult> feedback(Authentication principal, @PathVariable long courseId,
                                        @PathVariable String questionId, @RequestBody Feedback request) {
-        return result(qa.feedback(accounts.find(principal.getName()), courseId, questionId,
+        return result(qa.feedback(accounts.authenticated(principal), courseId, questionId,
                 request == null ? null : request.feedback()));
     }
 
@@ -45,14 +45,14 @@ class QaHistoryController {
                                       @RequestParam(defaultValue = "20") int pageSize,
                                       @RequestParam(required = false) String status,
                                       @RequestParam(required = false) String feedback) {
-        return result(qa.management(accounts.find(principal.getName()), courseId, page, pageSize,
+        return result(qa.management(accounts.authenticated(principal), courseId, page, pageSize,
                 status, feedback));
     }
 
     @GetMapping("/records/{questionId}")
     ResponseEntity<ApiResult> recordDetail(Authentication principal, @PathVariable long courseId,
                                            @PathVariable String questionId) {
-        return result(qa.detail(accounts.find(principal.getName()), courseId, questionId, true));
+        return result(qa.detail(accounts.authenticated(principal), courseId, questionId, true));
     }
 
     private static ResponseEntity<ApiResult> result(Object value) {

@@ -9,6 +9,8 @@ import java.util.regex.Pattern;
 import edu.campusai.auth.DemoAccounts.Account;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.security.authentication.CredentialsExpiredException;
+import org.springframework.security.core.Authentication;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.userdetails.User;
 import org.springframework.security.core.userdetails.UserDetails;
@@ -62,6 +64,18 @@ public class Accounts implements UserDetailsService {
         return demos.lookup(username).map(this::demoProfile).orElseGet(() -> registered(username, false).account());
     }
 
+    public Account authenticated(Authentication authentication) {
+        if (authentication == null || !authentication.isAuthenticated()) {
+            throw expiredSession();
+        }
+        Optional<Account> current = authentication.getPrincipal() instanceof ManagedUser user
+                ? activeAccount(user)
+                : demos.lookup(authentication.getName()).map(this::demoProfile);
+        return current.filter(account -> authentication.getAuthorities()
+                        .contains(new SimpleGrantedAuthority("ROLE_" + account.role())))
+                .orElseThrow(Accounts::expiredSession);
+    }
+
     @Transactional(propagation = Propagation.MANDATORY)
     public Account findForCourseAssignment(String username) {
         return demos.lookup(username).orElseGet(() -> {
@@ -88,14 +102,23 @@ public class Accounts implements UserDetailsService {
     }
 
     boolean isCurrent(ManagedUser user) {
+        return activeAccount(user).isPresent();
+    }
+
+    private Optional<Account> activeAccount(ManagedUser user) {
         return jdbc.sql("""
-                SELECT EXISTS (
-                    SELECT 1
-                    FROM campus_account a LEFT JOIN campus_account_access r ON r.user_id = a.user_id
-                    WHERE a.user_id = ? AND a.username = ? AND a.password_hash IS NOT NULL
-                      AND COALESCE(r.enabled, TRUE) AND COALESCE(r.session_version, 0) = ?
-                )
-                """).params(user.userId, user.getUsername(), user.sessionVersion).query(Boolean.class).single();
+                SELECT COALESCE(a.nickname, a.username)
+                FROM campus_account a LEFT JOIN campus_account_access r ON r.user_id = a.user_id
+                WHERE a.user_id = ? AND a.username = ? AND a.password_hash IS NOT NULL
+                  AND COALESCE(r.enabled, TRUE) AND COALESCE(r.session_version, 0) = ?
+                  AND COALESCE(r.account_role, 'student') = ?
+                """).params(user.userId, user.getUsername(), user.sessionVersion, user.role)
+                .query(String.class).optional()
+                .map(nickname -> new Account(user.userId, user.getUsername(), nickname, user.role));
+    }
+
+    private static CredentialsExpiredException expiredSession() {
+        return new CredentialsExpiredException("登录状态已失效，请重新登录");
     }
 
     static String normalizeUsername(String username) {
@@ -143,12 +166,14 @@ public class Accounts implements UserDetailsService {
     static final class ManagedUser extends User {
         private final long userId;
         private final long sessionVersion;
+        private final String role;
 
         ManagedUser(RegisteredAccount registered) {
             super(registered.account().userName(), registered.passwordHash(), registered.enabled(),
                     true, true, true, List.of(new SimpleGrantedAuthority("ROLE_" + registered.account().role())));
             this.userId = registered.account().userId();
             this.sessionVersion = registered.sessionVersion();
+            this.role = registered.account().role();
         }
     }
 }

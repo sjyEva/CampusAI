@@ -6,7 +6,6 @@ import edu.campusai.auth.SessionTokens;
 import edu.campusai.rag.QaTypes.*;
 import edu.campusai.rag.RagTypes.Answer;
 import org.springframework.security.core.Authentication;
-import org.springframework.security.core.userdetails.UsernameNotFoundException;
 import org.springframework.stereotype.Service;
 
 import java.util.Optional;
@@ -30,12 +29,7 @@ class RagAsk {
 
     Prepared prepare(Authentication principal, String authorization, long courseId, Question body) {
         Request request = Question.parse(body);
-        Account account;
-        try {
-            account = accounts.find(principal.getName());
-        } catch (UsernameNotFoundException exception) {
-            throw new RagException(401, "登录状态已失效，请重新登录");
-        }
+        Account account = accounts.authenticated(principal);
         Runnable check = () -> {
             Authentication current = sessions.authenticate(authorization);
             if (current == null || !current.getName().equals(account.userName())

@@ -75,6 +75,6 @@ public class CourseManagementController {
         return ApiResult.success();
     }
 
-    private Account actor(Authentication principal) { return accounts.find(principal.getName()); }
+    private Account actor(Authentication principal) { return accounts.authenticated(principal); }
     private static ApiResult data(Object value) { return ApiResult.success().with("data", value); }
 }

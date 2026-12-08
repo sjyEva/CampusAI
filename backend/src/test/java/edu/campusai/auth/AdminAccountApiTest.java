@@ -1,6 +1,7 @@
 package edu.campusai.auth;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import edu.campusai.web.ApiExceptionHandler;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
@@ -14,6 +15,7 @@ import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.Map;
@@ -45,6 +47,7 @@ class AdminAccountApiTest {
     @Autowired private JdbcClient jdbc;
     @Autowired private AuthenticationManager authenticator;
     @Autowired private SessionTokens tokens;
+    @Autowired private AuthController authController;
 
     @Test
     void paginatesPublicRowsAndAppliesCombinedFilters() throws Exception {
@@ -157,6 +160,35 @@ class AdminAccountApiTest {
         mvc.perform(get("/getInfo").header(HttpHeaders.AUTHORIZATION, current))
                 .andExpect(jsonPath("$.roles[0]").value("teacher"))
                 .andExpect(jsonPath("$.user.userId").value(id));
+    }
+
+    @Test
+    void profileHandlerRequiresTheSameActiveSessionSnapshot() throws Exception {
+        long id = register("active_snapshot", "账号资料");
+        var old = authenticator.authenticate(
+                UsernamePasswordAuthenticationToken.unauthenticated("active_snapshot", TEST_PASSWORD));
+        var profiles = MockMvcBuilders.standaloneSetup(authController)
+                .setControllerAdvice(new ApiExceptionHandler()).build();
+        profiles.perform(get("/getInfo").principal(old))
+                .andExpect(jsonPath("$.code").value(200))
+                .andExpect(jsonPath("$.roles[0]").value("student"));
+
+        String admin = demoLogin("admin");
+        change(admin, id, "{\"role\":\"teacher\"}").andExpect(jsonPath("$.code").value(200));
+        profiles.perform(get("/getInfo").principal(old))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value(401))
+                .andExpect(jsonPath("$.roles").doesNotExist());
+
+        var current = authenticator.authenticate(
+                UsernamePasswordAuthenticationToken.unauthenticated("active_snapshot", TEST_PASSWORD));
+        profiles.perform(get("/getInfo").principal(current))
+                .andExpect(jsonPath("$.code").value(200))
+                .andExpect(jsonPath("$.roles[0]").value("teacher"));
+        change(admin, id, "{\"enabled\":false}").andExpect(jsonPath("$.code").value(200));
+        profiles.perform(get("/getInfo").principal(current))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value(401));
     }
 
     @Test

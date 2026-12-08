@@ -24,25 +24,28 @@ import org.springframework.web.bind.annotation.RestController;
 public class AdminAccountsController {
     private static final Set<String> ROLES = Set.of("student", "teacher", "admin");
 
-    private final AdminAccounts accounts;
+    private final Accounts accounts;
+    private final AdminAccounts adminAccounts;
     private final ObjectReader patchReader;
 
-    public AdminAccountsController(AdminAccounts accounts, ObjectMapper json) {
+    public AdminAccountsController(Accounts accounts, AdminAccounts adminAccounts, ObjectMapper json) {
         this.accounts = accounts;
+        this.adminAccounts = adminAccounts;
         this.patchReader = json.readerFor(JsonNode.class).with(
                 DeserializationFeature.FAIL_ON_READING_DUP_TREE_KEY, DeserializationFeature.FAIL_ON_TRAILING_TOKENS);
     }
 
     @GetMapping
-    public ApiResult list(@RequestParam(defaultValue = "") String q, @RequestParam(required = false) String role,
-                          @RequestParam(required = false) String enabled, @RequestParam(defaultValue = "1") int page,
-                          @RequestParam(defaultValue = "20") int pageSize) {
+    public ApiResult list(Authentication principal, @RequestParam(defaultValue = "") String q,
+                          @RequestParam(required = false) String role, @RequestParam(required = false) String enabled,
+                          @RequestParam(defaultValue = "1") int page, @RequestParam(defaultValue = "20") int pageSize) {
+        accounts.authenticated(principal);
         if (page < 1 || pageSize < 1 || pageSize > 100 || (role != null && !ROLES.contains(role))
                 || (enabled != null && !"true".equals(enabled) && !"false".equals(enabled))) {
             return ApiResult.error(400, "账号筛选或分页参数不正确");
         }
         Boolean enabledFilter = enabled == null ? null : Boolean.valueOf(enabled);
-        return ApiResult.success().with("data", accounts.list(q.strip(), role, enabledFilter, page, pageSize));
+        return ApiResult.success().with("data", adminAccounts.list(q.strip(), role, enabledFilter, page, pageSize));
     }
 
     @PatchMapping(path = "/{userId}", consumes = MediaType.APPLICATION_JSON_VALUE)
@@ -66,7 +69,8 @@ public class AdminAccountsController {
             return ApiResult.error(400, "角色或启用状态不正确");
         }
         Boolean enabled = enabledField == null ? null : enabledField.booleanValue();
-        return ApiResult.success().with("data", accounts.change(principal.getName(), userId, role, enabled));
+        var actor = accounts.authenticated(principal);
+        return ApiResult.success().with("data", adminAccounts.change(actor.userName(), userId, role, enabled));
     }
 
     @ExceptionHandler(AdminAccounts.AccountChangeRejected.class)
