@@ -7,6 +7,8 @@ spring:
     hikari:
       maximum-pool-size: 5
       minimum-idle: 1
+      connection-timeout: 2000
+      validation-timeout: 1000
       connection-init-sql: SET search_path TO campusai
   sql:
     init:

@@ -29,7 +29,11 @@ CAMPUSAI_JDBC_PASSWORD=<后端专用数据库角色的密码>
 
 ## 在 Render 运行后端
 
-在 Render 创建免费 Web Service 时选择 Docker，根目录填 `backend`，地区选 Singapore。把上面的数据库配置和五个联调账号的密码设为服务的私有环境变量。容器内的 Supabase 公共根证书位于 `/app/supabase-ca.crt`，连接串中的 `sslrootcert` 应使用这个路径。应用监听 Render 分配的 `PORT`。健康检查可使用 `/rag-demo.html`；上线后仍需通过公网地址实际登录、加课并在重新登录后查看收藏。[Supabase 公共根证书](https://supabase-downloads.s3-ap-southeast-1.amazonaws.com/prod/ssl/prod-ca-2021.crt)
+在 Render 创建免费 Web Service 时选择 Docker，根目录填 `backend`，地区选 Singapore。将 `SPRING_PROFILES_ACTIVE` 设为 `postgresql,week2-qa,render`，并注入上面的数据库配置及五个联调账号密码。容器内的 Supabase 公共根证书位于 `/app/supabase-ca.crt`，连接串中的 `sslrootcert` 使用这个路径。应用监听 Render 分配的 `PORT`。[Supabase 公共根证书](https://supabase-downloads.s3-ap-southeast-1.amazonaws.com/prod/ssl/prod-ca-2021.crt)
+
+Render 配置只用于经过其 Cloudflare 公网入口的免费 Web Service。该等级无法接收私有网络请求。Tomcat 仅在直接连接的地址匹配 `CAMPUSAI_RENDER_INTERNAL_PROXIES` 时读取 `CF-Connecting-IP`，注册接口继续使用 Tomcat 解析后的客户端地址。将该变量设为实际入口代理地址范围的 Java 正则，地址范围变动后重新验证。同一公网请求可由调用者提供 `X-Forwarded-For` 前缀，应用的限流配置使用 Cloudflare 提供的连接地址。[Render 的真实客户端地址说明](https://render.com/articles/host-pocketbase-on-render) · [Render 免费网络规则](https://render.com/docs/free)
+
+Render Health Check Path 使用 `/readyz`。它每次从应用连接池取连接并执行 JDBC 有效性检查。数据库可访问时返回 HTTP 200，池无法取得有效连接时返回 HTTP 503，两种响应均为空且禁止缓存。PostgreSQL 连接池的获取和校验上限分别为 2 秒和 1 秒。故障演练可在本地副本停库后请求 `/readyz`，再启动数据库并检查恢复为 200。[Render 健康检查](https://render.com/docs/health-checks)
 
 ## 联调与切换
 
