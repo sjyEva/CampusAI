@@ -12,3 +12,9 @@ export function setToken(token) {
 export function removeToken() {
   return uni.removeStorageSync(TokenKey)
 }
+
+export function expireToken(token) {
+  if (!token || getToken() !== token) return
+  removeToken()
+  uni.reLaunch({ url: '/pages/login/index?expired=1' })
+}

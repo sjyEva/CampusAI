@@ -1,7 +1,19 @@
 <template>
+  <!-- #ifdef MP-WEIXIN -->
+  <StudyHeader back reader title="资料预览" :show-profile="false" />
+  <!-- #endif -->
   <view class="study-page study-reader" :class="{ 'with-assistant': course, 'chat-visible': chatVisible }">
+    <view v-if="guidedPreview" class="guide-reader-return">
+      <text class="study-small">可以先阅读这份资料</text>
+      <button class="study-text-btn guide-home-button" @tap="returnToGuideHome">返回首页</button>
+    </view>
     <view v-if="loading || rechecking" class="study-note">正在打开资料…</view>
-    <view v-else-if="error" class="study-error">{{ error }}</view>
+    <view v-else-if="retryError" class="study-section study-stack">
+      <view class="study-error" role="alert">{{ retryError }}</view>
+      <view v-if="entry" class="study-small">连接恢复后可以从原位置继续阅读。</view>
+      <button class="study-btn is-primary retry-reading" @tap="retryReading">重试加载</button>
+    </view>
+    <view v-else-if="error" class="study-error" role="alert">{{ error }}</view>
     <template v-else-if="entry">
       <view class="study-section study-stack">
         <view class="study-heading">{{ entry.name }}</view>
@@ -10,7 +22,7 @@
           <button class="study-btn is-primary" :disabled="fileBusy" @tap="withOriginal(true)">下载原件</button>
           <button v-if="!isTextFile(entry.filename)" class="study-btn" :disabled="fileBusy" @tap="withOriginal(false)">打开原文件</button>
           <button v-if="entry.origin === 'personal'" class="study-btn" @tap="editEntry(entry)">编辑</button>
-          <button class="study-btn" :disabled="entry.origin === 'live' && (favoriteState.loading || favoriteState.saving)"
+          <button class="study-btn" :aria-pressed="favorited" :disabled="entry.origin === 'live' && (favoriteState.loading || favoriteState.saving)"
             @tap="toggleFavorite">{{ favorited ? '已收藏' : '收藏' }}</button>
         </view>
         <view v-if="fileError" class="study-error">{{ fileError }}</view>
@@ -21,21 +33,25 @@
       </view>
       <view v-if="slides.length" class="study-section study-stack">
         <view class="flip">
-          <button class="study-btn" :disabled="page === 0" @tap="page -= 1">上一页</button>
+          <button class="study-btn" :disabled="page === 0" @tap="flipPage(-1)">上一页</button>
           <text class="study-small">{{ slides[page].label }} / {{ slides.length }}</text>
-          <button class="study-btn" :disabled="page === slides.length - 1" @tap="page += 1">下一页</button>
+          <button class="study-btn" :disabled="page === slides.length - 1" @tap="flipPage(1)">下一页</button>
         </view>
         <image class="document-page" :src="slides[page].image" mode="widthFix" />
       </view>
       <view v-else-if="entry.origin === 'live'" class="study-section study-stack">
         <view class="study-subtitle">内容预览</view>
-        <view v-if="previewError" class="study-error">{{ previewError }}</view>
-        <view v-for="source in previewRows" :key="source.chunkId" class="preview-text">
-          <view class="study-caption">{{ sourceLocation(source) }}</view>
-          <view class="study-text">{{ source.text }}</view>
+        <button v-if="previewBatches[0]?.offset > 0" class="study-text-btn read-from-start" :disabled="previewPending"
+          @tap="readFromStart">从头阅读</button>
+        <view v-for="batch in previewBatches" :key="batch.offset" class="preview-batch study-stack">
+          <view v-for="source in batch.sources" :key="source.chunkId" class="preview-text">
+            <view class="study-caption">{{ sourceLocation(source) }}</view>
+            <view class="study-text">{{ source.text }}</view>
+          </view>
         </view>
+        <view v-if="previewError" class="study-error" role="alert">{{ previewError }}</view>
         <button v-if="nextOffset !== null" class="study-btn" :disabled="previewPending" @tap="loadMore">{{ previewPending ? '正在读取…' : previewError ? '重试预览' : '继续阅读' }}</button>
-        <view v-else-if="!previewRows.length" class="study-note">暂无可展示的内容，可打开原文件。</view>
+        <view v-else-if="!previewBatches.some(batch => batch.sources.length)" class="study-note">暂无可展示的内容，可打开原文件。</view>
       </view>
       <view v-else-if="isTextFile(entry.filename)" class="study-section">
         <view class="study-text">{{ entry.text || '文件内容为空' }}</view>
@@ -44,20 +60,25 @@
       <view v-else class="study-section study-note">可使用顶部的「打开原文件」查看文档版式。</view>
     </template>
   </view>
-  <view v-if="session && course && entry" v-show="!rechecking">
+  <view v-if="session && course && entry" v-show="readable">
     <CourseAssistant :session="session" :course="course" :context="'正在阅读：' + entry.name"
-      :source-epoch="sourceEpoch" @expanded="chatVisible = $event" />
+      :active="pageActive && readable" :source-epoch="sourceEpoch" @expanded="chatVisible = $event" />
   </view>
 </template>
 
 <script setup>
-import { computed, ref, shallowRef } from 'vue'
-import { onHide, onLoad, onShow, onUnload } from '@dcloudio/uni-app'
+import { computed, nextTick, ref, shallowRef } from 'vue'
+import { onHide, onLoad, onPageScroll, onShow, onUnload } from '@dcloudio/uni-app'
 import CourseAssistant from '../../components/CourseAssistant.vue'
+// #ifdef MP-WEIXIN
+import StudyHeader from '../../components/StudyHeader.vue'
+// #endif
 import { courseFavoriteState, refreshCourseFavorites, saveStudyFavorite, studyFavorites } from '../../api/favorites.js'
 import { studentSession } from '../../api/session.js'
 import { demoPreview, originalFile, sourceLocation, studyCourse, studyMaterial, studyPreview, studySource } from '../../api/study.js'
-import { entryKey, getWorkspace } from '../../api/workspace.js'
+import {
+  entryKey, forgetReadingProgress, getWorkspace, readingProgress, sameReadingMaterial, saveReadingProgress
+} from '../../api/workspace.js'
 import { getToken } from '../../utils/auth.js'
 import { exportOriginal, forgetFile, isTextFile, openOriginal } from '../../utils/files.js'
 import { editEntry, tell } from '../../utils/study-ui.js'
@@ -71,62 +92,111 @@ const page = ref(0)
 const loading = ref(true)
 const rechecking = ref(false)
 const error = ref('')
+const retryError = ref('')
 const fileError = ref('')
 const fileBusy = ref(false)
 const chatVisible = ref(false)
+const pageActive = ref(true)
 const sourceEpoch = ref(0)
 const previewPending = ref(false)
 const previewError = ref('')
-const previewRows = ref([])
+const previewBatches = shallowRef([])
 const nextOffset = ref(0)
+const guidedPreview = ref(false)
 let alive = true
+let route = {}
+let scrollTop = 0
+let recheckTop = null
+let pendingPosition = null
+let batchPositions = []
 const ownedFiles = new Set()
+const inaccessibleCodes = [401, 403, 404, 409, 410]
+const readable = computed(() => !!entry.value && !loading.value && !rechecking.value && !error.value && !retryError.value)
 const slides = computed(() => entry.value?.origin === 'demo' ? demoPreview(entry.value) : [])
 const favoriteState = computed(() => courseFavoriteState(session.value))
 const favorited = computed(() => entry.value != null && studyFavorites(session.value, workspace.value)
   .some(item => entryKey(item) === entryKey(entry.value)))
 
-onLoad(async options => {
+onLoad(options => {
+  route = options || {}
+  guidedPreview.value = route.quickStart === '1'
+  void openEntry()
+})
+
+function returnToGuideHome() {
+  uni.navigateBack({ delta: 2, fail: () => uni.reLaunch({ url: '/pages/courses/index' }) })
+}
+
+async function openEntry() {
+  loading.value = true
+  retryError.value = ''
+  error.value = ''
+  const { id, origin, courseId, chunk, resume } = route
+  const version = Number(route.version)
   try {
     session.value = await studentSession()
     workspace.value = getWorkspace(session.value)
-    const id = options?.id || ''
-    if (options?.origin === 'personal') {
+    if (origin === 'personal') {
       entry.value = workspace.value.library.find(item => item.id === id)
       if (!entry.value) throw new Error('个人资料不存在')
       if (entry.value.courseId) course.value = await studyCourse(session.value, entry.value.courseId).catch(() => null)
       return
     }
-    const version = Number(options?.version)
-    if (!id || !Number.isSafeInteger(version) || version < 1 || options?.origin !== session.value.mode) {
+    if (!id || !Number.isSafeInteger(version) || version < 1 || origin !== session.value.mode) {
       throw new Error('请从当前课程打开资料')
     }
-    course.value = await studyCourse(session.value, options.courseId)
+    course.value = await studyCourse(session.value, courseId)
     const material = await studyMaterial(session.value, course.value, id, version)
-    if (options.chunk) {
-      citation.value = await studySource(session.value, course.value, options.chunk, { materialId: id, version })
-    }
+    citation.value = chunk ? await studySource(session.value, course.value, chunk, { materialId: id, version }) : null
+    if (!alive) return
     if (material.origin === 'live' && sessionChanged()) throw new Error('登录状态已变化，请重新打开资料')
+    const saved = readingProgress(workspace.value, courseId)
+    const position = resume === '1' && !chunk && sameReadingMaterial(saved, material) ? saved : null
     entry.value = material
-    if (citation.value) page.value = Math.max(0, Math.min(slides.value.length - 1, (citation.value.slideNumber || citation.value.pageNumber || 1) - 1))
-    if (material.origin === 'live') {
-      void refreshCourseFavorites(session.value)
-      loadMore()
+    const firstPage = citation.value ? (citation.value.slideNumber || citation.value.pageNumber || 1) - 1 : position?.page
+    page.value = Math.min(nonNegativeInteger(firstPage), Math.max(0, slides.value.length - 1))
+    pendingPosition = position
+    nextOffset.value = nonNegativeInteger(position?.offset)
+  } catch (failure) {
+    if (failure.retryable && !sessionChanged()) retryError.value = failure.message
+    else {
+      if (!chunk) forgetUnavailable(failure, { id, origin, courseId, version })
+      error.value = failure.message
     }
-  } catch (failure) { error.value = failure.message }
-  finally { loading.value = false }
+  } finally {
+    loading.value = false
+  }
+  if (!readable.value) return
+  if (entry.value.origin === 'live') {
+    void refreshCourseFavorites(session.value)
+    void loadMore()
+  } else if (pendingPosition) {
+    const top = slides.value.length ? 0 : nonNegativeInteger(pendingPosition.scroll)
+    pendingPosition = null
+    await nextTick()
+    if (alive) restoreScroll(top)
+  }
+}
+
+onPageScroll(event => {
+  if (readable.value) scrollTop = event.scrollTop
 })
 
 onHide(() => {
-  if (session.value?.mode === 'live') sourceEpoch.value++
+  pageActive.value = false
+  rememberPosition()
+  if (session.value?.mode === 'live') {
+    if (readable.value) recheckTop = scrollTop
+    sourceEpoch.value++
+  }
 })
 
 onShow(async () => {
+  pageActive.value = true
   if (!session.value) return
   workspace.value = getWorkspace(session.value)
   if (entry.value?.origin === 'live') {
     await recheckMaterial()
-    if (entry.value) void refreshCourseFavorites(session.value)
     return
   }
   if (entry.value?.origin !== 'personal') return
@@ -138,61 +208,149 @@ onShow(async () => {
   entry.value = current
 })
 onUnload(() => {
+  rememberPosition()
   alive = false
   for (const path of ownedFiles) void forgetFile(path)
 })
 
 function sessionChanged() {
-  return getToken() !== session.value.token
+  return session.value?.mode === 'live' && getToken() !== session.value.token
 }
 
-function invalidateMaterial(message) {
+function forgetUnavailable(failure, item) {
+  if (guidedPreview.value || item.origin !== 'live' || failure.code === 401 || !inaccessibleCodes.includes(failure.code) || sessionChanged()) return
+  try { forgetReadingProgress(session.value, item) } catch { /* Reading history is optional. */ }
+}
+
+function invalidateMaterial(failure) {
+  forgetUnavailable(failure, entry.value)
   entry.value = null
   citation.value = null
-  previewRows.value = []
+  previewBatches.value = []
   nextOffset.value = null
-  error.value = message
+  retryError.value = ''
+  pendingPosition = null
+  error.value = failure.message
+}
+
+function retryReading() {
+  if (loading.value || rechecking.value) return
+  if (entry.value) void recheckMaterial()
+  else void openEntry()
 }
 
 async function recheckMaterial() {
   if (rechecking.value) return
   const item = entry.value
+  recheckTop ??= scrollTop
   rechecking.value = true
+  let restored = false
   try {
     if (sessionChanged()) throw new Error('登录状态已变化，请重新打开资料')
     await studyMaterial(session.value, course.value, item.id, item.version)
     if (citation.value) await studySource(session.value, course.value, citation.value.chunkId, { materialId: item.id, version: item.version })
     if (sessionChanged()) throw new Error('登录状态已变化，请重新打开资料')
+    retryError.value = ''
+    restored = true
   } catch (failure) {
-    if (alive && entry.value === item) invalidateMaterial(failure.message)
+    if (!alive || entry.value !== item) return
+    if (failure.retryable && !sessionChanged()) retryError.value = failure.message
+    else invalidateMaterial(failure)
   } finally {
     rechecking.value = false
   }
+  if (!restored || !alive || entry.value !== item) return
+  await nextTick()
+  if (!alive || !readable.value || entry.value !== item) return
+  restoreScroll(recheckTop)
+  recheckTop = null
+  measurePreview()
+  void refreshCourseFavorites(session.value)
 }
 
 async function loadMore() {
-  if (previewPending.value || nextOffset.value === null) return
+  if (!readable.value || previewPending.value || nextOffset.value === null) return
   const item = entry.value
+  const offset = nextOffset.value
   previewPending.value = true
   previewError.value = ''
   try {
-    const result = await studyPreview(item, nextOffset.value)
-    if (!alive || entry.value !== item) return
+    const result = await studyPreview(item, offset)
+    if (!alive || entry.value !== item || !readable.value) return
     if (sessionChanged()) {
-      invalidateMaterial('登录状态已变化，请重新打开资料')
+      invalidateMaterial(new Error('登录状态已变化，请重新打开资料'))
       return
     }
-    previewRows.value.push(...result.sources.filter(source => source.chunkId !== citation.value?.chunkId))
+    const sources = result.sources.filter(source => source.chunkId !== citation.value?.chunkId)
+    previewBatches.value = [...previewBatches.value, { offset, sources }]
     nextOffset.value = result.nextOffset
+    await nextTick()
+    measurePreview()
   } catch (failure) {
     if (!alive || entry.value !== item) return
-    if ([401, 403, 404, 409].includes(failure.code)) invalidateMaterial(failure.message)
+    if (inaccessibleCodes.includes(failure.code)) invalidateMaterial(failure)
     else previewError.value = failure.message
   }
   finally { previewPending.value = false }
 }
 
+function nonNegativeInteger(value) {
+  return Number.isSafeInteger(value) && value >= 0 ? value : 0
+}
+
+function restoreScroll(top) {
+  scrollTop = Math.round(Math.max(0, top))
+  uni.pageScrollTo({ scrollTop, duration: 0 })
+}
+
+function measurePreview() {
+  if (!readable.value || !previewBatches.value.length) return
+  const batches = previewBatches.value
+  const query = uni.createSelectorQuery()
+  query.selectAll('.preview-batch').boundingClientRect()
+  query.selectViewport().scrollOffset()
+  query.exec(([blocks, viewport]) => {
+    if (!alive || !readable.value || batches !== previewBatches.value || !viewport || blocks?.length !== batches.length) return
+    batchPositions = blocks.map((block, index) => ({ offset: batches[index].offset, top: viewport.scrollTop + block.top }))
+    if (pendingPosition) {
+      const { top } = batchPositions[0]
+      restoreScroll(top + nonNegativeInteger(pendingPosition.scroll))
+      pendingPosition = null
+    }
+  })
+}
+
+function rememberPosition() {
+  if (guidedPreview.value || !readable.value || pendingPosition || entry.value.origin === 'personal' || sessionChanged()) return
+  const item = entry.value
+  const batch = batchPositions.reduce((current, position) => position.top <= scrollTop + 1 ? position : current, batchPositions[0])
+  if (item.origin === 'live' && !batch) return
+  const offset = batch?.offset ?? 0
+  const scroll = Math.max(0, Math.round(scrollTop - (batch?.top ?? 0)))
+  const label = slides.value[page.value]?.label || '上次预览位置'
+  try {
+    saveReadingProgress(session.value, item, { page: page.value, offset, scroll, location: label })
+  } catch { /* A full local store should not interrupt reading. */ }
+}
+
+function flipPage(direction) {
+  const next = page.value + direction
+  if (next < 0 || next >= slides.value.length) return
+  page.value = next
+  rememberPosition()
+}
+
+function readFromStart() {
+  pendingPosition = null
+  batchPositions = []
+  previewBatches.value = []
+  nextOffset.value = 0
+  restoreScroll(0)
+  void loadMore()
+}
+
 async function toggleFavorite() {
+  if (!readable.value) return
   try {
     const snapshot = await saveStudyFavorite(session.value, entry.value, !favorited.value)
     if (snapshot) workspace.value = snapshot
@@ -200,13 +358,13 @@ async function toggleFavorite() {
 }
 
 async function withOriginal(download) {
-  if (fileBusy.value) return
+  if (!readable.value || fileBusy.value) return
   const item = entry.value
   fileBusy.value = true
   fileError.value = ''
   try {
     const file = await originalFile(item, session.value)
-    if (!alive || entry.value !== item) {
+    if (!alive || !readable.value || entry.value !== item) {
       if (file.owned) await forgetFile(file.path)
       return
     }
@@ -214,7 +372,7 @@ async function withOriginal(download) {
     await (download ? exportOriginal(file.path, item.filename) : openOriginal(file.path, item.filename))
   } catch (failure) {
     if (!alive || entry.value !== item) return
-    if (item.origin === 'live' && [401, 403, 404, 409].includes(failure.code)) invalidateMaterial(failure.message)
+    if (item.origin === 'live' && inaccessibleCodes.includes(failure.code)) invalidateMaterial(failure)
     else if (failure.message !== '已取消选择') fileError.value = failure.message
   } finally {
     fileBusy.value = false

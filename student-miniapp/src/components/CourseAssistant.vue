@@ -1,4 +1,5 @@
 <template>
+  <view v-if="expanded" class="assistant-backdrop" aria-hidden="true" @tap.stop="closeChat" />
   <button v-if="!expanded" class="study-btn is-primary study-launcher" @tap="openChat">
     <text class="dots">···</text>课程问答
   </button>
@@ -6,39 +7,49 @@
     <view class="assistant-head">
       <text class="study-subtitle">课程问答</text>
       <text class="study-tag">{{ session.mode === 'live' ? 'RAG 真实接口' : '演示数据' }}</text>
-      <button class="study-text-btn assistant-close" aria-label="收起课程问答" @tap="expanded = false">收起</button>
+      <button class="study-text-btn assistant-close" :aria-pressed="historyOpen"
+        :aria-label="historyOpen ? '返回问答' : '查看本课程问答历史'" @tap="toggleHistory">{{ historyOpen ? '返回问答' : '历史' }}</button>
+      <button class="study-text-btn assistant-close" aria-label="收起课程问答" @tap="closeChat">收起</button>
     </view>
     <view class="study-caption context">{{ context || course.name }}</view>
-    <scroll-view class="conversation" scroll-y :scroll-into-view="anchor" scroll-with-animation>
-      <view v-if="!chat.turns.length" class="study-note">可以就本课程的资料提问。</view>
-      <view v-for="turn in chat.turns" :key="turn.id" class="turn">
-        <view class="question study-text">{{ turn.question }}</view>
-        <view class="answer study-text">
-          <view class="study-caption">{{ statusLabel(turn.status) }}</view>
-          <view>{{ turn.answer }}</view>
-          <view v-for="source in turn.sources" :key="source.chunkId" class="source">
-            <view class="source-name">{{ source.filename }}</view>
-            <view class="study-caption">{{ sourceLocation(source) }}</view>
-            <view class="study-actions">
-              <button class="study-text-btn source-action" @tap="inspect(turn, source, false)">{{ selected?.key === turn.id + source.chunkId ? '收起片段' : '查看片段' }}</button>
-              <button class="study-text-btn source-action" @tap="inspect(turn, source, true)">打开原资料</button>
-            </view>
-            <view v-if="selected?.key === turn.id + source.chunkId" class="excerpt study-text">{{ selected.text }}</view>
+    <CourseQuestionHistory v-if="historyOpen" :course="course" :session="session" :active="active"
+      :revision="chat.turns.length" @feedback="rememberFeedback" />
+    <template v-else>
+      <scroll-view class="conversation" scroll-y :scroll-into-view="anchor" scroll-with-animation>
+        <view v-if="!chat.turns.length" class="study-note">可以就本课程的资料提问。</view>
+        <view v-for="turn in chat.turns" :key="turn.id" class="turn">
+          <view class="question study-text">{{ turn.question }}</view>
+          <view class="answer study-text">
+            <view class="study-caption">{{ answerStatusLabel(turn) }}</view>
+            <template v-if="turn.validated">
+              <view>{{ turn.answer }}</view>
+              <view v-for="source in turn.sources" :key="source.chunkId" class="source">
+                <view class="source-name">{{ source.filename }}</view>
+                <view class="study-caption">{{ sourceLocation(source) }}</view>
+                <view class="study-actions">
+                  <button class="study-text-btn source-action" @tap="inspect(turn, source, false)">{{ selected?.key === turn.id + source.chunkId ? '收起片段' : '查看片段' }}</button>
+                  <button class="study-text-btn source-action" @tap="inspect(turn, source, true)">打开原资料</button>
+                </view>
+                <view v-if="selected?.key === turn.id + source.chunkId" class="excerpt study-text">{{ selected.text }}</view>
+              </view>
+            </template>
+            <view v-else class="study-note">在问答历史中重新核对资料后可查看回答。</view>
+            <QuestionFeedback v-if="turn.historyId && turn.validated" :value="turn.feedback" @change="vote(turn, $event)" />
           </view>
         </view>
+        <view v-if="chat.pending" class="study-note">正在查找资料…</view>
+        <view v-if="chat.error" class="study-error">{{ chat.error }}</view>
+        <view id="conversation-bottom" class="anchor" />
+      </scroll-view>
+      <view v-if="!chat.turns.length && !chat.pending && examples.length" class="study-actions examples">
+        <button v-for="question in examples" :key="question" class="study-btn example" @tap="send(question)">{{ question }}</button>
       </view>
-      <view v-if="chat.pending" class="study-note">正在查找资料…</view>
-      <view v-if="chat.error" class="study-error">{{ chat.error }}</view>
-      <view id="conversation-bottom" class="anchor" />
-    </scroll-view>
-    <view v-if="!chat.turns.length && !chat.pending && examples.length" class="study-actions examples">
-      <button v-for="question in examples" :key="question" class="study-btn example" @tap="send(question)">{{ question }}</button>
-    </view>
-    <view class="composer">
-      <input v-model="chat.draft" class="study-field question-input" maxlength="500" placeholder="输入课程问题"
-        aria-label="课程问题" confirm-type="send" :disabled="chat.pending" @confirm="send(chat.draft)" />
-      <button class="study-btn is-primary send" :disabled="chat.pending || !chat.draft.trim()" @tap="send(chat.draft)">发送</button>
-    </view>
+      <view class="composer">
+        <input v-model="chat.draft" class="study-field question-input" maxlength="500" placeholder="输入课程问题"
+          aria-label="课程问题" confirm-type="send" :disabled="chat.pending" @confirm="send(chat.draft)" />
+        <button class="study-btn is-primary send" :disabled="chat.pending || !chat.draft.trim()" @tap="send(chat.draft)">发送</button>
+      </view>
+    </template>
   </view>
 </template>
 
@@ -54,34 +65,38 @@ function historyFor(session, course) {
 }
 </script>
 <script setup>
-import { computed, nextTick, ref, watch } from 'vue'
-import { exampleQuestions, sourceLocation, studyAnswer, studySource } from '../api/study.js'
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
+import CourseQuestionHistory from './CourseQuestionHistory.vue'
+import QuestionFeedback from './QuestionFeedback.vue'
+import { listQuestions, saveQuestion, saveQuestionFeedback } from '../api/learning.js'
+import { answerStatusLabel, exampleQuestions, sourceLocation, studyAnswer, studySource } from '../api/study.js'
 import { readEntry, tell } from '../utils/study-ui.js'
 
 const props = defineProps({
   session: { type: Object, required: true }, course: { type: Object, required: true },
-  context: String, startOpen: Boolean, sourceEpoch: { type: Number, default: 0 }
+  context: String, startView: String, active: { type: Boolean, default: true }, sourceEpoch: { type: Number, default: 0 }
 })
 const emit = defineEmits(['expanded'])
-const expanded = ref(props.startOpen)
+const expanded = ref(!!props.startView)
+const historyOpen = ref(props.startView === 'history')
 const chat = computed(() => historyFor(props.session, props.course))
 const examples = computed(() => exampleQuestions(props.session, props.course))
 const anchor = ref('')
 const selected = ref(null)
-let inspecting = false
-watch(() => [chat.value.turns.length, chat.value.pending], () => { if (expanded.value) scrollDown() })
+let inspection = null
+watch(() => [chat.value.turns.length, chat.value.pending], () => {
+  if (expanded.value && !historyOpen.value) void scrollDown()
+})
 watch(expanded, value => emit('expanded', value), { immediate: true })
+watch(() => props.active, value => { if (!value) inspection = null })
 watch(() => props.sourceEpoch, () => {
   selected.value = null
-  inspecting = false
+  inspection = null
+  if (props.session.mode === 'live') {
+    chat.value.turns.forEach(turn => { turn.validated = false })
+  }
 })
-
-function statusLabel(status) {
-  return ({
-    demo: '演示回答', generated: '课程助手', retrieval_only: '仅返回相关原文',
-    no_evidence: '未找到依据', sources_changed: '资料已变更'
-  })[status] || '课程助手'
-}
+onBeforeUnmount(() => { inspection = null })
 
 async function scrollDown() {
   anchor.value = ''
@@ -91,7 +106,34 @@ async function scrollDown() {
 
 function openChat() {
   expanded.value = true
+  try {
+    const feedback = new Map(listQuestions(props.session, props.course.id).map(item => [item.id, item.feedback]))
+    chat.value.turns.forEach(turn => { turn.feedback = feedback.get(turn.historyId) || '' })
+  } catch (error) { chat.value.error = error.message }
   scrollDown()
+}
+
+function closeChat() {
+  inspection = null
+  expanded.value = false
+  historyOpen.value = false
+}
+
+function toggleHistory() {
+  inspection = null
+  historyOpen.value = !historyOpen.value
+  if (!historyOpen.value) void scrollDown()
+}
+
+function rememberFeedback(id, feedback) {
+  const turn = chat.value.turns.find(item => item.historyId === id)
+  if (turn) turn.feedback = feedback
+}
+
+function vote(turn, feedback) {
+  if (turn.feedback === feedback) return
+  try { turn.feedback = saveQuestionFeedback(props.session, turn.historyId, feedback) }
+  catch (error) { tell(error) }
 }
 
 async function send(value) {
@@ -100,9 +142,13 @@ async function send(value) {
   if (!question || state.pending) return
   state.pending = true
   state.error = ''
+  const { session, course, sourceEpoch } = props
   try {
-    const result = await studyAnswer(props.session, props.course, question)
-    state.turns.push({ id: state.turns.length + 1, question, ...result })
+    const result = await studyAnswer(session, course, question)
+    const turn = { id: state.turns.length + 1, question, ...result, validated: props.sourceEpoch === sourceEpoch, feedback: '' }
+    try { turn.historyId = saveQuestion(session, course, question, result).id }
+    catch (error) { state.error = error.message }
+    state.turns.push(turn)
     if (state.draft.trim() === question) state.draft = ''
   } catch (error) {
     state.error = error.message
@@ -117,23 +163,23 @@ async function inspect(turn, source, openFile) {
     selected.value = null
     return
   }
-  if (inspecting) return
-  inspecting = true
-  const epoch = props.sourceEpoch
+  if (inspection) return
+  const request = {}
+  inspection = request
   try {
     const fresh = await studySource(props.session, props.course, source.chunkId, source)
-    if (epoch !== props.sourceEpoch) return
+    if (inspection !== request) return
     if (openFile) {
       readEntry({
         origin: props.session.mode, id: fresh.materialId, courseId: fresh.courseId, version: fresh.version
       }, fresh.chunkId)
     } else selected.value = { key, text: fresh.text }
   } catch (error) {
-    if (epoch !== props.sourceEpoch) return
+    if (inspection !== request) return
     if (selected.value?.key === key) selected.value = null
     tell(error)
   } finally {
-    if (epoch === props.sourceEpoch) inspecting = false
+    if (inspection === request) inspection = null
   }
 }
 </script>
