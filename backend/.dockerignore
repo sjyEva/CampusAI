@@ -1,0 +1,6 @@
+*
+!pom.xml
+!src/
+!src/**
+!deploy/
+!deploy/supabase-ca.crt
