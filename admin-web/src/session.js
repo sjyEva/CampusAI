@@ -1,5 +1,5 @@
 import { shallowRef } from 'vue'
-import { getInfo, login, logout } from './api/login.js'
+import { getInfo, login, logout, updateProfile } from './api/login.js'
 import { getRouters } from './api/menu.js'
 import { ApiError } from './api/request.js'
 
@@ -58,6 +58,12 @@ export async function restoreSession() {
     clearSession()
     return false
   }
+}
+
+export async function saveNickname(nickName) {
+  const token = getToken()
+  const result = await updateProfile(token, nickName)
+  profile.value = { ...profile.value, nickName: result.data.nickName }
 }
 
 export async function signOut() {

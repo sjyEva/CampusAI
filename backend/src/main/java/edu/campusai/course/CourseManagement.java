@@ -27,12 +27,15 @@ public class CourseManagement {
 
     public record CourseForm(String courseCode, String name, String description, String teacherUsername) {}
     public record ChapterForm(String title, Integer sortOrder) {}
-    public record ManagedCourse(long id, String courseCode, String name, String description, String teacherUsername) {}
+    public record ManagedCourse(long id, String courseCode, String name, String description, String teacherUsername,
+                                String joinCode) {}
     public record Invitation(String joinCode) {}
     public record Enrollment(CourseRepository.CourseSummary course, boolean alreadyJoined) {}
 
     private static final String SELECT_COURSE = """
-            SELECT id, course_code, name, description, teacher_username FROM campus_course WHERE id = ?
+            SELECT c.id, c.course_code, c.name, c.description, c.teacher_username,
+                   (SELECT i.join_code FROM campus_course_invitation i WHERE i.course_id=c.id) AS join_code
+            FROM campus_course c WHERE c.id = ?
             """;
 
     @Transactional(isolation = Isolation.READ_COMMITTED)
