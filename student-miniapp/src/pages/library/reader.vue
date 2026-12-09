@@ -80,7 +80,7 @@ import {
   entryKey, forgetReadingProgress, getWorkspace, readingProgress, sameReadingMaterial, saveReadingProgress
 } from '../../api/workspace.js'
 import { getToken } from '../../utils/auth.js'
-import { exportOriginal, forgetFile, isTextFile, openOriginal } from '../../utils/files.js'
+import { exportOriginal, forgetFile, isTextFile, newId, openOriginal } from '../../utils/files.js'
 import { editEntry, tell } from '../../utils/study-ui.js'
 
 const session = shallowRef(null)
@@ -99,6 +99,7 @@ const chatVisible = ref(false)
 const pageActive = ref(true)
 const sourceEpoch = ref(0)
 const previewPending = ref(false)
+const openEventId = newId()
 const previewError = ref('')
 const previewBatches = shallowRef([])
 const nextOffset = ref(0)
@@ -275,7 +276,7 @@ async function loadMore() {
   previewPending.value = true
   previewError.value = ''
   try {
-    const result = await studyPreview(item, offset)
+    const result = await studyPreview(item, offset, !previewBatches.value.length || offset === 0 ? openEventId : undefined)
     if (!alive || entry.value !== item || !readable.value) return
     if (sessionChanged()) {
       invalidateMaterial(new Error('登录状态已变化，请重新打开资料'))

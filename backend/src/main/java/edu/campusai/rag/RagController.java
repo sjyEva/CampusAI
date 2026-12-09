@@ -3,6 +3,8 @@ package edu.campusai.rag;
 import com.fasterxml.jackson.databind.JsonNode;
 import edu.campusai.auth.Accounts;
 import edu.campusai.auth.DemoAccounts.Account;
+import edu.campusai.course.MaterialStatistics;
+import jakarta.servlet.http.HttpServletRequest;
 import edu.campusai.rag.RagTypes.FileData;
 import edu.campusai.web.ApiResult;
 import org.springframework.http.CacheControl;
@@ -26,15 +28,17 @@ public class RagController {
     private final RagService rag;
     private final RagAsk questions;
     private final RagPreviewService previews;
+    private final MaterialStatistics usage;
 
     public RagController(Accounts accounts, RagAccess access, RagMaterialService materials, RagService rag,
-                          RagPreviewService previews, RagAsk questions) {
+                          RagPreviewService previews, RagAsk questions, MaterialStatistics usage) {
         this.accounts = accounts;
         this.access = access;
         this.materials = materials;
         this.rag = rag;
         this.previews = previews;
         this.questions = questions;
+        this.usage = usage;
     }
 
     @GetMapping("/materials")
@@ -114,8 +118,11 @@ public class RagController {
 
     @GetMapping("/materials/{id}/file")
     public ResponseEntity<byte[]> file(Authentication principal, @PathVariable long courseId, @PathVariable String id,
-                                       @RequestParam(required = false) Integer version) {
-        FileData file = materials.file(account(principal), courseId, id, version);
+                                       @RequestParam(required = false) Integer version,
+                                       @RequestParam(required = false) String eventId, HttpServletRequest request) {
+        Account actor = account(principal);
+        FileData file = materials.file(actor, courseId, id, version);
+        if ("GET".equals(request.getMethod())) usage.record(actor, courseId, id, file.version(), "file", eventId);
         return ResponseEntity.ok().contentType(MediaType.APPLICATION_OCTET_STREAM)
                 .header(HttpHeaders.CONTENT_DISPOSITION, ContentDisposition.attachment().filename(file.filename(), StandardCharsets.UTF_8).build().toString())
                 .header(HttpHeaders.CACHE_CONTROL, "no-store")
@@ -127,8 +134,12 @@ public class RagController {
     public ResponseEntity<ApiResult> preview(Authentication principal, @PathVariable long courseId,
                                              @PathVariable String id, @RequestParam int version,
                                              @RequestParam(defaultValue = "0") int offset,
-                                             @RequestParam(defaultValue = "12") int limit) {
-        RagPreviewService.Preview preview = previews.preview(account(principal), courseId, id, version, offset, limit);
+                                             @RequestParam(defaultValue = "12") int limit,
+                                             @RequestParam(required = false) String eventId, HttpServletRequest request) {
+        Account actor = account(principal);
+        RagPreviewService.Preview preview = previews.preview(actor, courseId, id, version, offset, limit);
+        if ("GET".equals(request.getMethod()) && (eventId != null || offset == 0))
+            usage.record(actor, courseId, id, version, "open", eventId);
         return ResponseEntity.ok().header(HttpHeaders.CACHE_CONTROL, "no-store").body(ok(preview));
     }
 
