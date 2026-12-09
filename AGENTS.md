@@ -2,14 +2,14 @@
 
 ## 任务依据
 
-在仓库根目录检查 `git status -sb`、`git remote -v`，更新远程分支并阅读当周计划。团队仓库为 `sjyEva/CampusAI`。`docs/six-week-development-plan.md` 记录六周分工，`docs/CampusAI-Week2-Plan.md` 规定第二周的交接和验收，`docs/run-guide.md` 说明运行环境和登录方式。后续周次查阅当时最新的计划。使用任务分支提交 PR，由其他成员评审合并。
+在仓库根目录检查 `git status -sb`、`git remote -v`，更新远程分支并阅读当周计划。团队仓库为 `sjyEva/CampusAI`。`docs/six-week-development-plan.md` 记录六周分工，`docs/run-guide.md` 说明运行环境和登录方式。后续周次查阅最新计划。从最新 `origin/test` 创建任务分支，向 `test` 提交 PR。在 PR 中记录验证命令与结果，检查合并状态和仓库检查结果。开发者验证通过后可自行合并。如需其他成员评审，按下表邀请。
 
 ## 成员与代码
 
 | 成员 | GitHub 用户名 | 主责与交接 |
 | --- | --- | --- |
 | A 思佳怡 | `sjyEva` | 账号、角色、公共授权和全组集成 |
-| B 陈用礼 | `Combck` | 课程、选课、章节、资料业务和收藏，后续按计划负责练习及统计。首周交接见 `docs/b-week1.md`，第二周见 `docs/b-week2.md` |
+| B 陈用礼 | `Combck` | 课程、选课、章节、资料、收藏、题库与练习，第四周负责统计。交接见 `docs/b-week1.md`、`docs/b-week2.md`、`docs/b-week3.md`。第三周使用 `scripts/verify-b-week3.py` 复验 |
 | C 张涵 | `Inkiceee` | `student-miniapp/` 学生端、真实账号下的课程学习流程 |
 | D 卢冰玲 | `LLLBlingBling` | `admin-web/` 教师及管理员端 |
 | E 杨宇轩 | `yyxdmnd` | 后端资料解析、发布状态、检索与引用。`docs/rag/api.md` 记录接口 |
