@@ -384,6 +384,20 @@ tbody tr:hover { background: rgba(22, 21, 19, 0.04); }
   cursor: pointer;
 }
 .link + .link { margin-left: 8px; }
+.id-copy {
+  display: inline-block;
+  margin-top: 2px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: #8a847c;
+  font-size: 11px;
+  font-weight: 400;
+  letter-spacing: 0;
+  line-height: 1.4;
+  cursor: pointer;
+}
+.id-copy:hover { color: #161513; }
 .link:disabled { opacity: 0.45; cursor: default; }
 .file-input { display: none; }
 .file-picker { width: 100%; font-size: 13px; color: #5c5140; }

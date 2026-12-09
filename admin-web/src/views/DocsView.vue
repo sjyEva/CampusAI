@@ -292,7 +292,7 @@ function download(row) {
       <tr v-for="row in filtered" :key="row.id">
         <td>
           <div>{{ row.name }}</div>
-          <button class="link" type="button" @click="copyId(row)">复制资料 ID</button>
+          <button class="id-copy" type="button" @click="copyId(row)">复制资料 ID</button>
         </td>
         <td>{{ row.courseName }}</td>
         <td>{{ row.chapterTitle }}</td>
