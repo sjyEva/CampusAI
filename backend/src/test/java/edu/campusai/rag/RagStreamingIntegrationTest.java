@@ -100,6 +100,21 @@ class RagStreamingIntegrationTest {
         } finally { PROVIDER.release.countDown(); }
     }
 
+    @Test void providerAbstentionReturnsNoEvidenceWhileRetainingRelatedOriginals() throws Exception {
+        PROVIDER.mode.set("abstain");
+        try (var input = open("残差连接")) {
+            List<Event> events = remaining(input);
+            Event done = events.stream().filter(event -> event.name.equals("done")).findFirst().orElseThrow();
+            assertEquals(1, PROVIDER.requests.get(), "Related text was retrieved and sent to the provider");
+            assertEquals("no_evidence", done.data.path("status").asText());
+            assertEquals("insufficient_evidence", done.data.path("reason").asText());
+            assertTrue(done.data.path("claims").isEmpty());
+            assertTrue(done.data.path("citations").isEmpty());
+            assertEquals(ORIGINAL, done.data.path("evidence").get(0).path("source").path("text").asText());
+            assertFalse(events.stream().anyMatch(event -> event.name.equals("delta") || event.name.equals("error")));
+        }
+    }
+
     @Test void unpublishingDuringGenerationStopsFurtherDeltasAndSendsSafeTerminalError() throws Exception {
         try (var input = open("残差连接")) {
             untilDelta(input);
@@ -229,9 +244,14 @@ class RagStreamingIntegrationTest {
                     JsonNode evidence = json.readTree(body.path("messages").get(1).path("content").asText()).path("evidence").get(0);
                     exchange.getResponseHeaders().set("Content-Type", "text/event-stream"); exchange.sendResponseHeaders(200, 0);
                     try (var out = exchange.getResponseBody()) {
-                        delta(out, "{\"claims\":[{\"text\":\"残差"); release.await(6, TimeUnit.SECONDS);
-                        String quote = mode.get().equals("invalid") ? "找不到的引文" : evidence.path("text").asText();
-                        delta(out, "连接有助于训练。\",\"chunkId\":" + json.writeValueAsString(evidence.path("id").asText()) + ",\"quote\":" + json.writeValueAsString(quote) + "}]}");
+                        if (mode.get().equals("abstain")) {
+                            delta(out, "{\"claims\":");
+                            delta(out, "[]}");
+                        } else {
+                            delta(out, "{\"claims\":[{\"text\":\"残差"); release.await(6, TimeUnit.SECONDS);
+                            String quote = mode.get().equals("invalid") ? "找不到的引文" : evidence.path("text").asText();
+                            delta(out, "连接有助于训练。\",\"chunkId\":" + json.writeValueAsString(evidence.path("id").asText()) + ",\"quote\":" + json.writeValueAsString(quote) + "}]}");
+                        }
                         out.write("data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n".getBytes(StandardCharsets.UTF_8)); out.flush();
                     } catch (InterruptedException exception) { Thread.currentThread().interrupt(); }
                     catch (java.io.IOException ignored) { }
