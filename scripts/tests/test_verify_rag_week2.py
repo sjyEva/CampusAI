@@ -37,7 +37,8 @@ class BackendDouble:
     """Small stateful contract double for testing the verifier, not the application."""
     def __init__(self, conflict=None, loop_cursor=False, stale_replacement=False,
                  fail_upload_at=None, transport_error=False, refuse_delete=False,
-                 wrong_response=None, duplicate_upload_at=None, source_override=None):
+                 wrong_response=None, duplicate_upload_at=None, source_override=None,
+                 reuse_existing_id=None, teacher_list_response=None):
         self.materials = {}
         self.calls = []
         self.next_id = 1
@@ -51,6 +52,9 @@ class BackendDouble:
         self.wrong_response = wrong_response
         self.duplicate_upload_at = duplicate_upload_at
         self.source_override = source_override or {}
+        self.reuse_existing_id = reuse_existing_id
+        self.teacher_list_response = teacher_list_response
+        self.material_list_roles = []
 
     def close(self):
         pass
@@ -88,6 +92,7 @@ class BackendDouble:
         body = kwargs.get('json', {})
         self.calls.append((method, path, copy.deepcopy(params), copy.deepcopy(body)))
         other = kwargs['headers']['Authorization'].endswith('student2')
+        teacher = kwargs['headers']['Authorization'].endswith('teacher')
         if path == '/search':
             query = params['q']
             if query == self.conflict:
@@ -109,12 +114,19 @@ class BackendDouble:
                             return Response(data=source)
             return Response(404)
         if path == '/materials' and method == 'GET':
+            self.material_list_roles.append('teacher' if teacher else 'student')
+            if teacher and self.teacher_list_response is not None:
+                return self.teacher_list_response
             return Response(data=[self.public(item) for item in self.materials.values()
-                                  if item['published'] and ('chapterId' not in params or item['chapterId'] == params['chapterId'])])
+                                  if (teacher or item['published'])
+                                  and ('chapterId' not in params or item['chapterId'] == params['chapterId'])])
         if path == '/materials' and method == 'POST':
             self.uploads += 1
             if self.uploads == self.fail_upload_at:
                 return Response(500)
+            if self.reuse_existing_id is not None:
+                # A broken upload response aliases pre-existing data without creating anything.
+                return Response(data=self.public(self.materials[self.reuse_existing_id]))
             if self.uploads == self.duplicate_upload_at:
                 duplicate = self.public(next(iter(self.materials.values())))
                 duplicate['version'] = 999
@@ -186,6 +198,12 @@ class BackendDouble:
 
 
 class VerifierTests(unittest.TestCase):
+    @staticmethod
+    def existing_material(material_id='foreign-existing', published=False):
+        return {'id':material_id, 'filename':'existing.txt', 'version':7,
+                'chapterId':102, 'published':published, 'parseStatus':'READY',
+                'chunkCount':1, 'errorMessage':None, '_texts':['Unrelated original course material.']}
+
     def run_verifier(self, backend, keep=False):
         with tempfile.TemporaryDirectory() as directory:
             output = Path(directory)/'result.json'
@@ -365,6 +383,67 @@ class VerifierTests(unittest.TestCase):
                 self.assertEqual(code, 1)
                 self.assertEqual(report['error']['message'], 'lesson search has current course/version/text')
                 self.assertEqual(backend.materials, {})
+
+    def assert_existing_id_reuse_is_rejected(self, published):
+        foreign = self.existing_material(published=published)
+        backend = BackendDouble(reuse_existing_id=foreign['id'])
+        backend.materials[foreign['id']] = copy.deepcopy(foreign)
+        code, report, _ = self.run_verifier(backend)
+        self.assertEqual(code, 1)
+        self.assertEqual(backend.materials, {foreign['id']:foreign},
+                         'Aliased upload response must not modify or delete the existing material')
+        self.assertEqual(backend.uploads, 1)
+        self.assertEqual(report['remainingCreatedIds'], [])
+        self.assertEqual(report['keptMaterials'], [])
+        mutations = [call for call in backend.calls if call[0] in ('POST','PUT','PATCH','DELETE')]
+        self.assertEqual([(call[0], call[1]) for call in mutations], [('POST','/materials')])
+        self.assertEqual(backend.material_list_roles[0], 'teacher')
+        first_listing = next(index for index, call in enumerate(backend.calls)
+                             if call[0] == 'GET' and call[1] == '/materials')
+        first_upload = next(index for index, call in enumerate(backend.calls) if call[0] == 'POST')
+        self.assertLess(first_listing, first_upload)
+
+    def test_upload_response_reusing_existing_draft_id_cannot_mutate_or_delete_it(self):
+        self.assert_existing_id_reuse_is_rejected(published=False)
+
+    def test_upload_response_reusing_unrelated_published_id_cannot_delete_it(self):
+        self.assert_existing_id_reuse_is_rejected(published=True)
+
+    def test_teacher_listing_error_fails_before_any_write(self):
+        foreign = self.existing_material()
+        backend = BackendDouble(teacher_list_response=Response(500))
+        backend.materials[foreign['id']] = copy.deepcopy(foreign)
+        code, report, _ = self.run_verifier(backend)
+        self.assertEqual(code, 1)
+        self.assertFalse(report['success'])
+        self.assertEqual(backend.uploads, 0)
+        self.assertTrue(all(call[0] == 'GET' for call in backend.calls))
+        self.assertEqual(backend.materials, {foreign['id']:foreign})
+        self.assertEqual(report['remainingCreatedIds'], [])
+
+    def test_incomplete_teacher_listing_fails_closed_before_any_write(self):
+        incomplete = (None, {'items':[]}, [{}], [{'id':None}], [{'id':''}],
+                      [{'id':'   '}], [{'id':123}], [{'id':'valid-existing'}, {}])
+        for data in incomplete:
+            with self.subTest(data=data):
+                backend = BackendDouble(teacher_list_response=Response(data=data))
+                code, report, _ = self.run_verifier(backend)
+                self.assertEqual(code, 1)
+                self.assertFalse(report['success'])
+                self.assertEqual(backend.uploads, 0)
+                self.assertTrue(all(call[0] == 'GET' for call in backend.calls))
+                self.assertEqual(report['remainingCreatedIds'], [])
+
+    def test_existing_unrelated_materials_remain_untouched_during_successful_run(self):
+        backend = BackendDouble()
+        before = {material['id']:material for material in (
+            self.existing_material('existing-draft'), self.existing_material('existing-published', published=True))}
+        backend.materials.update(copy.deepcopy(before))
+        code, report, _ = self.run_verifier(backend)
+        self.assertEqual(code, 0, report.get('error'))
+        self.assertEqual(backend.materials, before)
+        self.assertEqual(backend.material_list_roles[0], 'teacher')
+        self.assertEqual(report['remainingCreatedIds'], [])
 
 
 if __name__ == '__main__':

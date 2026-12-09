@@ -125,6 +125,7 @@ def run(args, output_handle):
     secrets = []
     created = {}
     uploaded_ids = set()
+    existing_ids = set()
     kept = []
     report = {'startedUtc': dt.datetime.now(dt.timezone.utc).isoformat(), 'baseUrl': base,
               'courseId': args.course, 'chapterId': args.chapter, 'cases': cases,
@@ -152,14 +153,15 @@ def run(args, output_handle):
     def register_upload(result):
         material_id = result['id']
         verify('upload returns a new material identity', isinstance(material_id, str) and bool(material_id)
-               and material_id not in uploaded_ids, material_id, 'a new ID not returned by an earlier upload in this run')
+               and material_id not in existing_ids and material_id not in uploaded_ids, material_id,
+               'an ID absent from the initial teacher list and all earlier uploads in this run')
         uploaded_ids.add(material_id)
         created[material_id] = result['version']
         return result
 
     def require_owned(material):
         material_id = material['id']
-        if material_id not in created:
+        if material_id in existing_ids or material_id not in created:
             raise AssertionError('Refusing to mutate a material not created by this run')
         return material_id
 
@@ -249,6 +251,17 @@ def run(args, output_handle):
                    {'http':response.status_code,'code':result.get('code')},'authenticated')
             tokens[role] = 'Bearer '+result['token']
             secrets.extend((result['token'], tokens[role]))
+
+        # Search cannot see drafts or unrelated documents. Snapshot the unfiltered
+        # teacher list before uploads so an aliased upload response never grants
+        # ownership of a pre-existing material to this verifier.
+        existing = call('snapshot existing teacher materials', 'GET', prefix+'/materials', 'teacher')
+        verify('teacher material list contains valid identities',
+               isinstance(existing, list) and all(isinstance(item, dict)
+                   and isinstance(item.get('id'), str) and bool(item['id'].strip()) for item in existing),
+               {'responseType':type(existing).__name__}, 'a complete list of material objects with nonempty string IDs')
+        existing_ids.update(item['id'] for item in existing)
+        report['preExistingMaterialIds'] = sorted(existing_ids)
 
         # Detect retained fixtures and conflicting corpus content before any mutation.
         # Matching a newly uploaded UUID inside Top 10 is meaningful only in this isolated setup.
