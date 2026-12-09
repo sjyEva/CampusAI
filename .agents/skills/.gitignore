@@ -1,0 +1,11 @@
+# These project-local skills are installed from their upstream repository.
+/requirements-analysis/
+/product-design/
+/architecture-design/
+/database-design/
+/api-design/
+/development/
+/testing/
+/release/
+/documentation/
+/performance-optimization/

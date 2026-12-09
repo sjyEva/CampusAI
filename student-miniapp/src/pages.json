@@ -10,7 +10,12 @@
     },
     {
       "path": "pages/library/reader",
-      "style": { "navigationBarTitleText": "资料预览" }
+      "style": {
+        // #ifdef MP-WEIXIN
+        "navigationStyle": "custom",
+        // #endif
+        "navigationBarTitleText": "资料预览"
+      }
     },
     {
       "path": "pages/library/edit",
@@ -26,11 +31,15 @@
         "navigationBarTitleText": "课程问答",
         "disableScroll": true
       }
+    },
+    {
+      "path": "pages/learning/records",
+      "style": { "navigationBarTitleText": "练习记录", "navigationStyle": "custom" }
     }
   ],
   "globalStyle": {
-    "navigationBarBackgroundColor": "#fbf8f0",
+    "navigationBarBackgroundColor": "#f5f6f8",
     "navigationBarTextStyle": "black",
-    "backgroundColor": "#f7f4ed"
+    "backgroundColor": "#d5dae2"
   }
 }

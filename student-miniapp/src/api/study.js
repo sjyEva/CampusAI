@@ -3,13 +3,14 @@ import { getCourses, getCourse, getChapters } from './courses.js'
 import { demoCourses, demoJoinCourses } from './demo-data.js'
 import { demoFiles } from './demo-files.js'
 import { getWorkspace } from './workspace.js'
-import { getToken, removeToken } from '../utils/auth.js'
+import { expireToken, getToken } from '../utils/auth.js'
 import { extensionOf, makeFile } from '../utils/files.js'
 import request from '../utils/request.js'
 
 const coursePath = id => '/campusai/courses/' + encodeURIComponent(id) + '/rag'
 const materialPath = (id, material) => coursePath(id) + '/materials/' + encodeURIComponent(material)
 const citationPrompt = '课件里怎样核对引用？'
+const demoRecoveryPrompt = '演示模型超时'
 
 export function demoCourseList(workspace) {
   const joined = (workspace?.joinedCourseIds || []).map(id => demoJoinCourses.find(item => item.course.id === id)?.course)
@@ -114,30 +115,49 @@ export function sourceLocation(source) {
 
 function demoSources(course) {
   const files = materialsForDemo(course)
-  const first = files[0]
   const slides = files.find(item => item.id === 'pptx')
-  return [
-    { ...first, chunkId: 'demo-note', materialId: first.id, paragraphStart: 1 },
-    { ...slides, chunkId: 'demo-slides', materialId: slides.id, slideNumber: 2,
-      text: '引用定位保留资料名与原文位置，支持核对检索依据。' }
-  ]
+  const notes = files.filter(item => item.text).map((item, index) => ({
+    ...item, chunkId: index === 0 ? 'demo-note' : 'demo-' + item.id, materialId: item.id, paragraphStart: 1
+  }))
+  notes.push({ ...slides, chunkId: 'demo-slides', materialId: slides.id, slideNumber: 2,
+    text: '引用定位保留资料名与原文位置，支持核对检索依据。' })
+  return notes
 }
 
 export function exampleQuestions(session, course) {
   if (session.mode !== 'demo') return []
-  return [demoCourse(session, course.id).prompt, citationPrompt]
+  return [demoCourse(session, course.id).prompt, citationPrompt, demoRecoveryPrompt]
 }
 
-export async function searchCourseMaterials(course, keyword) {
+export async function searchCourseMaterials(session, course, keyword) {
+  if (session.mode === 'demo') {
+    const terms = keyword.toLowerCase().split(/[\s，。；、?？]+/).filter(Boolean)
+    const sources = demoSources(demoCourse(session, course.id)).filter(source => {
+      const content = [source.filename, source.location, source.text].join(' ').toLowerCase()
+      return terms.some(term => content.includes(term))
+    })
+    return { status: sources.length ? 'ok' : 'no_evidence', sources }
+  }
   const { data } = await request({ url: coursePath(course.id) + '/search?q=' + encodeURIComponent(keyword) })
   if (!Array.isArray(data?.hits)) throw new Error('检索结果格式有误')
-  return { status: data.status, sources: data.hits.map(hit => hit.source) }
+  return { status: data.status, sources: data.hits.map(hit => hit.source).filter(source => source?.chunkId) }
+}
+
+export function answerStatusLabel({ status, reason }) {
+  if (status === 'retrieval_only') {
+    const reasons = { unconfigured: '模型未配置', timeout: '模型响应超时', provider_error: '模型服务异常', interrupted: '模型响应中断',
+      invalid_response: '模型响应未通过校验', invalid_citation: '模型引用未通过校验' }
+    return (reasons[reason] ? reasons[reason] + ' · ' : '') + '仅展示相关原文'
+  }
+  return ({ demo: '模拟回答', generated: '已生成回答', no_evidence: '未找到依据', sources_changed: '资料已变更' })[status] || '课程问答'
 }
 
 export async function studyAnswer(session, course, question) {
   if (session.mode === 'demo') {
     const sample = demoCourse(session, course.id)
-    const [note, slides] = demoSources(sample)
+    const sources = demoSources(sample)
+    const note = sources[0]
+    const slides = sources.find(item => item.chunkId === 'demo-slides')
     const normalize = value => value.replace(/[\s?？。！!]/g, '')
     if (normalize(question) === normalize(sample.prompt)) {
       return { status: 'demo', answer: sample.answer, sources: [note] }
@@ -145,11 +165,15 @@ export async function studyAnswer(session, course, question) {
     if (normalize(question) === normalize(citationPrompt)) {
       return { status: 'demo', answer: '可通过资料名和引用位置打开课件，核对对应页面。[1]', sources: [slides] }
     }
+    if (normalize(question) === normalize(demoRecoveryPrompt)) {
+      return { status: 'retrieval_only', reason: 'timeout', answer: '本次模拟模型超时，可继续查看匹配的课程原文。', sources: [note] }
+    }
     return { status: 'no_evidence', answer: '演示资料未找到相关依据，可尝试示例问题。', sources: [] }
   }
   const { data } = await request({ url: coursePath(course.id) + '/ask', method: 'POST', data: { question }, timeout: 75000 })
   if (typeof data?.answer !== 'string') throw new Error('问答响应格式有误')
-  const citations = Array.isArray(data.citations) && data.citations.length ? data.citations : (data.evidence || []).map(item => item.source)
+  const evidence = Array.isArray(data.evidence) ? data.evidence : []
+  const citations = Array.isArray(data.citations) && data.citations.length ? data.citations : evidence.map(item => item.source)
   return { ...data, sources: citations.filter(source => source?.chunkId) }
 }
 
@@ -167,7 +191,10 @@ export async function studySource(session, course, chunkId, expected) {
 export async function studyPreview(entry, offset = 0) {
   const query = '?version=' + entry.version + '&offset=' + offset
   const { data } = await request({ url: materialPath(entry.courseId, entry.id) + '/preview' + query })
-  if (!Array.isArray(data?.sources)) throw new Error('资料预览响应格式有误')
+  if (!Array.isArray(data?.sources) ||
+      (data.nextOffset !== null && (!Number.isSafeInteger(data.nextOffset) || data.nextOffset <= offset))) {
+    throw new Error('资料预览响应格式有误')
+  }
   return data
 }
 
@@ -175,7 +202,7 @@ export function demoPreview(entry) {
   const format = extensionOf(entry.filename)
   if (!['pdf', 'ppt', 'pptx'].includes(format)) return []
   return [1, 2].map(page => ({
-    image: '/static/study-preview/' + format + '-' + page + (format === 'pdf' ? '.png' : '.jpg'),
+    image: '/static/study-preview/' + format + '-' + page + '.jpg',
     label: '第 ' + page + (format === 'pdf' ? ' 页' : ' 张')
   }))
 }
@@ -205,7 +232,7 @@ function requestOriginal(entry, session) {
           error = JSON.parse(decodeURIComponent(encoded))
         } catch {}
         const code = response.statusCode === 200 ? error?.code : response.statusCode
-        if (code === 401) removeToken()
+        if (code === 401) expireToken(session.token)
         reject(Object.assign(new Error(error?.msg || '无法下载当前版本的资料'), { code }))
       },
       fail() { reject(new Error('无法下载资料，请检查连接')) }

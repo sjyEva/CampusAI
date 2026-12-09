@@ -48,6 +48,8 @@ AI 回答用于辅助学习，使用时应结合原始课程资料核对。
 
 ### 协作约定
 
+Codex 用户可在仓库根目录使用[项目技能](.agents/skills/README.md)，其中列有安装命令和运行依赖。
+
 - `main` 保存经过检查、能够运行的代码；初始化阶段先完善项目骨架。
 - 每项任务建立独立分支，例如 `feat/login`、`feat/course-search`、`fix/upload-error`。
 - 通过 Pull Request（或平台对应的合并请求）提交变更，由其他组员检查后合并。

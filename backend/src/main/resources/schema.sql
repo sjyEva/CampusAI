@@ -10,6 +10,15 @@ CREATE TABLE IF NOT EXISTS campus_account (
 INSERT IGNORE INTO campus_account (user_id, username)
 VALUES (1, 'admin'), (2, 'teacher'), (3, 'student'), (4, 'student2'), (5, 'teacher2');
 
+-- Missing access rows leave existing registered users enabled as students.
+CREATE TABLE IF NOT EXISTS campus_account_access (
+    user_id BIGINT PRIMARY KEY,
+    account_role VARCHAR(10) NOT NULL CHECK (account_role IN ('student', 'teacher', 'admin')),
+    enabled BOOLEAN NOT NULL,
+    session_version BIGINT NOT NULL,
+    FOREIGN KEY (user_id) REFERENCES campus_account(user_id) ON DELETE CASCADE
+);
+
 CREATE TABLE IF NOT EXISTS campus_course (
     id BIGINT PRIMARY KEY,
     course_code VARCHAR(20) NOT NULL UNIQUE,
@@ -96,4 +105,20 @@ CREATE TABLE IF NOT EXISTS rag_material_chapter (
     chapter_id BIGINT NOT NULL,
     FOREIGN KEY (material_id) REFERENCES rag_material(id) ON DELETE CASCADE,
     FOREIGN KEY (chapter_id) REFERENCES campus_course_chapter(id)
+);
+
+CREATE TABLE IF NOT EXISTS campus_qa_record (
+    question_id VARCHAR(36) PRIMARY KEY,
+    course_id BIGINT NOT NULL,
+    student_user_id BIGINT NOT NULL,
+    request_id VARCHAR(36),
+    question VARCHAR(500) NOT NULL,
+    original_status VARCHAR(20) NOT NULL,
+    result_json MEDIUMTEXT NOT NULL,
+    feedback VARCHAR(10),
+    created_at TIMESTAMP(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+    UNIQUE (course_id, student_user_id, request_id),
+    INDEX qa_course_created (course_id, created_at, question_id),
+    INDEX qa_student_created (course_id, student_user_id, created_at, question_id),
+    FOREIGN KEY (course_id) REFERENCES campus_course(id) ON DELETE CASCADE
 );

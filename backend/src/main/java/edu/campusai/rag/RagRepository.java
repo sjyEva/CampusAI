@@ -5,8 +5,11 @@ import edu.campusai.rag.RagTypes.Source;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
+import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
+import java.util.stream.Collectors;
 
 @Repository
 public class RagRepository {
@@ -115,10 +118,18 @@ public class RagRepository {
     public boolean allCurrent(long courseId, List<Source> sources) {
         if (sources.isEmpty()) return true;
         List<String> ids = sources.stream().map(Source::chunkId).distinct().toList();
-        long count = jdbc.sql("SELECT COUNT(*) FROM rag_chunk c JOIN rag_material m ON m.id=c.material_id WHERE m.course_id=:course AND c.id IN (:ids) AND " + LIVE)
-                .param("course", courseId).param("ids", ids).query(Long.class).single();
-        return count == ids.size();
+        Set<SourceVersion> expected = sources.stream().map(source -> new SourceVersion(source.chunkId(),
+                source.materialId(), source.courseId(), source.version())).collect(Collectors.toSet());
+        List<SourceVersion> live = jdbc.sql("""
+                SELECT c.id, m.id, m.course_id, c.version FROM rag_chunk c JOIN rag_material m ON m.id=c.material_id
+                WHERE m.course_id=:course AND c.id IN (:ids) AND
+                """ + LIVE).param("course", courseId).param("ids", ids)
+                .query((row, index) -> new SourceVersion(row.getString(1), row.getString(2), row.getLong(3), row.getInt(4)))
+                .list();
+        return new HashSet<>(live).equals(expected);
     }
+
+    private record SourceVersion(String chunkId, String materialId, long courseId, int version) {}
 
     public record StoredMaterial(String id, long courseId, String filename, byte[] content, String sha256,
                                  String parseStatus, boolean published, int version, String parserVersion) {}

@@ -106,6 +106,10 @@ public class DemoAccounts implements UserDetailsService {
         return Optional.ofNullable(accounts.get(username));
     }
 
+    List<Account> configuredAccounts() {
+        return List.copyOf(accounts.values());
+    }
+
     @Override
     public UserDetails loadUserByUsername(String username) {
         Account account = find(username);

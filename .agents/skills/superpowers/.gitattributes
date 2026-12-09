@@ -1,0 +1,4 @@
+*.sh text eol=lf
+executing-plans/scripts/task-* text eol=lf
+subagent-driven-development/scripts/* text eol=lf
+writing-skills/render-graphs.js text eol=lf
