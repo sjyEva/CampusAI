@@ -1,0 +1,158 @@
+import config from '../config.js'
+import { getToken } from '../utils/auth.js'
+import { newId } from '../utils/files.js'
+import { demoQuestionChapterTitles, demoQuestions } from './demo-exercises.js'
+
+const allChaptersTitle = '全部章节'
+
+// Local substitutes for the pending question, attempt, and feedback APIs.
+function keyFor(session, collection) {
+  if (!session?.owner) throw new Error('未确定学生身份')
+  if (session.mode === 'live' && (!session.token || session.token !== getToken())) {
+    throw new Error('登录状态已变化，请重新登录')
+  }
+  const environment = session.mode === 'live' ? config.baseUrl : 'demo'
+  return ['CampusAI-Learning-v1', environment, session.owner, collection].join(':')
+}
+
+function read(session, collection) {
+  const data = uni.getStorageSync(keyFor(session, collection))
+  return Array.isArray(data) ? data : []
+}
+
+function write(session, collection, data) {
+  const key = keyFor(session, collection)
+  try {
+    uni.setStorageSync(key, data)
+  } catch {
+    throw new Error('本机记录保存失败，请检查设备可用空间')
+  }
+}
+
+function inCourse(rows, courseId) {
+  return courseId == null ? rows : rows.filter(row => row.courseId === String(courseId))
+}
+
+export async function getPractice(session, course, chapter) {
+  keyFor(session, 'attempts')
+  const questions = demoQuestions(course, chapter).map(({ id, type, prompt, options }) =>
+    ({ id, type, prompt, options: [...options] }))
+  return { id: newId(), courseId: String(course.id), chapter, questions }
+}
+
+export async function submitPractice(session, course, practice, answers) {
+  const attempts = read(session, 'attempts')
+  if (!practice?.id || practice.courseId !== String(course.id)) throw new Error('练习已失效，请重新取题')
+  const saved = attempts.find(item => item.id === practice.id && item.courseId === practice.courseId)
+  if (saved) return saved
+
+  const questions = demoQuestions(course, practice.chapter)
+  if (!questions.length || questions.length !== practice.questions.length ||
+      questions.some((question, index) => question.id !== practice.questions[index].id)) {
+    throw new Error('题目已变化，请重新取题')
+  }
+  const items = questions.map(question => {
+    const selected = answers[question.id]
+    if (!Number.isInteger(selected) || selected < 0 || selected >= question.options.length) {
+      throw new Error('请完成全部题目后提交')
+    }
+    return {
+      id: question.id, prompt: question.prompt, options: [...question.options],
+      chapterTitles: [...question.chapters],
+      selected, correct: question.correct, isCorrect: selected === question.correct, explanation: question.explanation
+    }
+  })
+  const correct = items.filter(item => item.isCorrect).length
+  const result = {
+    id: practice.id, courseId: practice.courseId, courseName: course.name,
+    chapterId: practice.chapter?.id ?? null, chapterTitle: practice.chapter?.title || allChaptersTitle, createdAt: Date.now(),
+    correct, total: items.length, score: Math.round(correct * 100 / items.length), items
+  }
+  write(session, 'attempts', [result, ...attempts])
+  return result
+}
+
+export function listAttempts(session, courseId) {
+  return inCourse(read(session, 'attempts'), courseId)
+}
+
+export function listWrongQuestions(session, courseId) {
+  const seen = new Set()
+  const wrong = []
+  for (const attempt of listAttempts(session, courseId)) {
+    for (const item of attempt.items) {
+      const key = attempt.courseId + ':' + item.id
+      if (seen.has(key)) continue
+      seen.add(key)
+      if (!item.isCorrect) wrong.push({ key, item, attempt })
+    }
+  }
+  return wrong
+}
+
+function specificChapter(attempt) {
+  return attempt.chapterId != null || (attempt.chapterTitle && attempt.chapterTitle !== allChaptersTitle)
+    ? { id: attempt.chapterId ?? null, title: attempt.chapterTitle }
+    : null
+}
+
+function sameChapter(a, b) {
+  return a.id != null && b.id != null ? String(a.id) === String(b.id) : a.title === b.title
+}
+
+function questionChapterTitles(item) {
+  // Older attempts stored only the question ID. Recover its chapter from the demo bank.
+  return item.chapterTitles ?? demoQuestionChapterTitles(item.id)
+}
+
+export function practiceRecordMatchesChapter(attempt, chapter, item) {
+  if (!chapter) return true
+  const scope = specificChapter(attempt)
+  if (scope) return sameChapter(scope, chapter)
+  const matches = answer => questionChapterTitles(answer).some(title => chapter.title.includes(title))
+  return item ? matches(item) : attempt.items.some(matches)
+}
+
+export function practiceChapterOptions(chapters, attempts) {
+  const scopes = chapters.map(({ id, title }) => ({ id, title }))
+  for (const attempt of attempts) {
+    const scope = specificChapter(attempt)
+    if (scope && !scopes.some(chapter => sameChapter(chapter, scope))) scopes.push(scope)
+  }
+  // Keep historical or mock chapters selectable if the live catalogue has no matching title.
+  for (const attempt of attempts) {
+    if (specificChapter(attempt)) continue
+    for (const item of attempt.items) {
+      const titles = questionChapterTitles(item)
+      if (titles.length && !scopes.some(chapter => practiceRecordMatchesChapter(attempt, chapter, item))) {
+        scopes.push({ id: null, title: titles[0] })
+      }
+    }
+  }
+  return [{ id: null, title: allChaptersTitle }, ...scopes]
+}
+
+export function saveQuestion(session, course, question, result) {
+  const records = read(session, 'questions')
+  const saved = {
+    id: newId(), courseId: String(course.id), courseName: course.name,
+    createdAt: Date.now(), question, status: result.status, answer: result.answer, reason: result.reason,
+    sources: result.sources.map(({ chunkId, materialId, version }) => ({ chunkId, materialId, version })),
+    feedback: ''
+  }
+  write(session, 'questions', [saved, ...records])
+  return saved
+}
+
+export function listQuestions(session, courseId) {
+  return inCourse(read(session, 'questions'), courseId)
+}
+
+export function saveQuestionFeedback(session, id, feedback) {
+  if (!['helpful', 'unhelpful'].includes(feedback)) throw new Error('请选择有效的反馈')
+  const records = read(session, 'questions')
+  const record = records.find(item => item.id === id)
+  if (!record) throw new Error('该问答记录不可用')
+  write(session, 'questions', records.map(item => item.id === id ? { ...item, feedback } : item))
+  return feedback
+}

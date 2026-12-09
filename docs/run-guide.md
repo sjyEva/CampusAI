@@ -275,7 +275,7 @@ pwsh -NoProfile -File ./scripts/verify-api.ps1 -BaseUrl http://127.0.0.1:8081
 
 IP 取自服务端识别的连接来源。有反向代理时，应由 Tomcat 的原生转发支持接收可信代理覆盖后的客户端地址。将 `server.forward-headers-strategy` 设为 `native`，`server.tomcat.remoteip.remote-ip-header` 设为代理实际提供的地址头，并用 `server.tomcat.remoteip.internal-proxies` 仅匹配即时代理。现有本机公网演示启动器已为回环 Cloudflare 代理配置 `CF-Connecting-IP`。直连场景沿用直接连接的地址。
 
-启用 Spring SQL 初始化时，启动会创建账号表并保留已有数据。设置了 `spring.sql.init.mode=never` 的部署库，先核对已有第二周的选课与收藏表，再执行 [账号增量 SQL](../backend/src/main/resources/db/migration/V20261203__campus_account.sql)，随后启动后端。默认 H2 内存库随进程退出清空，需要保留注册与昵称时使用 H2 文件库或 MySQL。
+启用 Spring SQL 初始化时，启动会创建账号表并保留已有数据。设置了 `spring.sql.init.mode=never` 的 MySQL 部署库，先核对已有第二周的选课与收藏表，再执行 [账号增量 SQL](../backend/src/main/resources/db/migration/V20261203__campus_account.sql)，随后启动后端。默认 H2 内存库随进程退出清空，需要保留注册与昵称时可使用 H2 文件库、MySQL 或 [Supabase PostgreSQL](supabase.md)。
 
 第三周问答历史、课程反馈及后台账号管理见 [接口与迁移说明](a-qa-account-api.md)。
 

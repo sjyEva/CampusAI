@@ -1,0 +1,186 @@
+{
+  "applicationRevision": "2327f7c88a629045110ef593cc979d641a5bdc2e",
+  "environment": {
+    "java": "17.0.16",
+    "node": "v24.15.0",
+    "python": "3.13.5",
+    "postgresServer": "17.12",
+    "postgresClient": "17.6"
+  },
+  "maven": {
+    "freshDependencyCache": true,
+    "settings": "empty explicit settings, default Central",
+    "summary": {
+      "tests": 167,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0
+    },
+    "suites": [
+      {
+        "suite": "edu.campusai.auth.AccountApiTest",
+        "tests": 5,
+        "failures": 0,
+        "errors": 0,
+        "skipped": 0
+      },
+      {
+        "suite": "edu.campusai.auth.DemoAccountsTest",
+        "tests": 17,
+        "failures": 0,
+        "errors": 0,
+        "skipped": 0
+      },
+      {
+        "suite": "edu.campusai.auth.RegistrationRateLimitApiTest",
+        "tests": 2,
+        "failures": 0,
+        "errors": 0,
+        "skipped": 0
+      },
+      {
+        "suite": "edu.campusai.auth.RegistrationRateLimiterTest",
+        "tests": 3,
+        "failures": 0,
+        "errors": 0,
+        "skipped": 0
+      },
+      {
+        "suite": "edu.campusai.auth.SessionTokensTest",
+        "tests": 1,
+        "failures": 0,
+        "errors": 0,
+        "skipped": 0
+      },
+      {
+        "suite": "edu.campusai.CourseAccessTest",
+        "tests": 7,
+        "failures": 0,
+        "errors": 0,
+        "skipped": 0
+      },
+      {
+        "suite": "edu.campusai.rag.Bm25EngineTest",
+        "tests": 8,
+        "failures": 0,
+        "errors": 0,
+        "skipped": 0
+      },
+      {
+        "suite": "edu.campusai.rag.DocumentParserTest",
+        "tests": 9,
+        "failures": 0,
+        "errors": 0,
+        "skipped": 0
+      },
+      {
+        "suite": "edu.campusai.rag.ModelGatewayStreamingTest",
+        "tests": 6,
+        "failures": 0,
+        "errors": 0,
+        "skipped": 0
+      },
+      {
+        "suite": "edu.campusai.rag.ModelGatewayTest",
+        "tests": 23,
+        "failures": 0,
+        "errors": 0,
+        "skipped": 0
+      },
+      {
+        "suite": "edu.campusai.rag.OfficeDocumentParserTest",
+        "tests": 22,
+        "failures": 0,
+        "errors": 0,
+        "skipped": 0
+      },
+      {
+        "suite": "edu.campusai.rag.OfficeRagApiTest",
+        "tests": 7,
+        "failures": 0,
+        "errors": 0,
+        "skipped": 0
+      },
+      {
+        "suite": "edu.campusai.rag.RagApiTest",
+        "tests": 8,
+        "failures": 0,
+        "errors": 0,
+        "skipped": 0
+      },
+      {
+        "suite": "edu.campusai.rag.RagChapterApiTest",
+        "tests": 6,
+        "failures": 0,
+        "errors": 0,
+        "skipped": 0
+      },
+      {
+        "suite": "edu.campusai.rag.RagChapterMigrationTest",
+        "tests": 1,
+        "failures": 0,
+        "errors": 0,
+        "skipped": 0
+      },
+      {
+        "suite": "edu.campusai.rag.RagEvaluationTest",
+        "tests": 1,
+        "failures": 0,
+        "errors": 0,
+        "skipped": 0
+      },
+      {
+        "suite": "edu.campusai.rag.RagGenerationIntegrationTest",
+        "tests": 8,
+        "failures": 0,
+        "errors": 0,
+        "skipped": 0
+      },
+      {
+        "suite": "edu.campusai.rag.RagPreviewApiTest",
+        "tests": 19,
+        "failures": 0,
+        "errors": 0,
+        "skipped": 0
+      },
+      {
+        "suite": "edu.campusai.rag.RagStreamingIntegrationTest",
+        "tests": 5,
+        "failures": 0,
+        "errors": 0,
+        "skipped": 0
+      },
+      {
+        "suite": "edu.campusai.rag.RetrievalRegressionTest",
+        "tests": 9,
+        "failures": 0,
+        "errors": 0,
+        "skipped": 0
+      }
+    ]
+  },
+  "frontend": {
+    "adminTests": {
+      "result": "passed",
+      "logSha256": "3717cf22a9a53bf60a524974e37c8e6ac03475022ef55140f4d7f05b94e3c115"
+    },
+    "adminProduction": {
+      "result": "passed",
+      "logSha256": "549318af35fd50c22b915370feaf037885f5c87026092e0c71ced978514f384c"
+    },
+    "studentH5": {
+      "result": "passed",
+      "logSha256": "1af55b3292522b38fafbac7cd4f03e112a8443c0a94bbc7a78fb7d3d72485023"
+    },
+    "studentWeChat": {
+      "result": "passed",
+      "logSha256": "4dfb53a73134304754b433d8c585e1b67264789f668789046dfa4ff44b926d19"
+    }
+  },
+  "evaluationTool": {
+    "revision": "d7c99d100619cb6b35c0ebdf6c5c2746f4be544b",
+    "tests": 16,
+    "errors": 0
+  },
+  "scope": "H5 and WeChat bundles compiled, administration module tests executed; no GUI or second operator sign-off."
+}

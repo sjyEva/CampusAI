@@ -1,5 +1,5 @@
 <template>
-  <StudyHeader title="CampusAI" :mode="session?.mode" :profile="workspace?.profile" @profile="drawerOpen = !!workspace" />
+  <StudyHeader id="home-study-header" title="CampusAI" :mode="session?.mode" :profile="workspace?.profile" @profile="openProfile" />
   <view class="study-page study-home">
     <view v-if="loadError" class="study-section">
       <view class="study-error">{{ loadError }}</view>
@@ -8,18 +8,44 @@
         <button v-if="getToken()" class="study-btn" @tap="backToDemo">返回演示</button>
       </view>
     </view>
-    <view v-if="workspace" class="study-section fold">
-      <view class="fold-heading">
-        <view class="fold-title"><text class="todo-heading">TO DO LIST</text><text class="study-small fold-count">已完成 {{ doneCount }} / {{ workspace.todos.length }}</text></view>
-        <button class="study-text-btn fold-toggle" :aria-expanded="!workspace.collapsed.todo"
-          :aria-label="workspace.collapsed.todo ? '展开待办清单' : '收起待办清单'" @tap="toggleSection('todo')">
-          {{ workspace.collapsed.todo ? '展开 ﹀' : '收起 ︿' }}
-        </button>
+    <view v-if="workspace" class="study-section fold home-todos">
+      <view class="home-section-header">
+        <view class="fold-heading">
+          <view class="fold-title">
+            <view class="study-heading section-title todo-heading">
+              <text class="home-title-label">待办清单</text>
+              <text class="home-title-caption">TO DO LIST</text>
+            </view>
+            <button class="study-text-btn todo-archive-toggle" :aria-expanded="completedOpen" @tap="toggleCompleted">
+              <text>已完成 {{ completedTodos.length }} / {{ todos.length }}</text>
+              <view class="fold-chevron" :class="{ 'is-open': completedOpen }" />
+            </button>
+            <view v-if="!todoCollapsed && todos.length" class="todo-progress" aria-hidden="true">
+              <view class="progress-fill" :style="{ width: progress + '%' }" />
+            </view>
+          </view>
+          <button class="study-text-btn fold-toggle" :aria-expanded="!todoCollapsed"
+            :aria-label="todoCollapsed ? '展开待办清单' : '收起待办清单'" @tap="toggleTodoSection">
+            <view class="fold-chevron" :class="{ 'is-open': !todoCollapsed }" />
+          </button>
+        </view>
+        <view class="section-guide-copy">记录学习任务，完成后打勾。</view>
       </view>
-      <template v-if="!workspace.collapsed.todo">
-        <view class="progress"><view class="progress-fill" :style="{ width: progress + '%' }" /></view>
-        <view v-if="!workspace.todos.length" class="study-note">还没有待办事项</view>
-        <view v-for="(item, index) in workspace.todos" :key="item.id" class="todo-row">
+      <view v-if="completedOpen" class="todo-archive">
+        <view v-if="!completedTodos.length" class="study-note">暂无已完成事项</view>
+        <view v-for="item in completedTodos" :key="item.id" class="todo-row">
+          <checkbox-group class="todo-content" @change="toggleTodo(item, $event)">
+            <label class="todo-label">
+              <checkbox class="todo-check" :value="item.id" checked color="#665335" />
+              <text class="todo-text completed">{{ item.text }}</text>
+            </label>
+          </checkbox-group>
+          <button class="study-text-btn todo-edit" :aria-label="'编辑 ' + item.text" @tap="editTodo(item)">编辑</button>
+        </view>
+      </view>
+      <template v-if="!todoCollapsed">
+        <view v-if="!activeTodos.length" class="study-note">暂无待办事项</view>
+        <view v-for="(item, index) in activeTodos" :key="item.id" class="todo-row">
           <checkbox-group class="todo-content" @change="toggleTodo(item, $event)">
             <label class="todo-label">
               <checkbox class="todo-check" :value="item.id" :checked="item.done" color="#665335" />
@@ -28,7 +54,7 @@
           </checkbox-group>
           <view class="todo-actions">
             <button class="study-text-btn todo-move" :disabled="index === 0" :aria-label="'上移 ' + item.text" @tap="update(moveTodo, item.id, -1)">↑</button>
-            <button class="study-text-btn todo-move" :disabled="index === workspace.todos.length - 1" :aria-label="'下移 ' + item.text" @tap="update(moveTodo, item.id, 1)">↓</button>
+            <button class="study-text-btn todo-move" :disabled="index === activeTodos.length - 1" :aria-label="'下移 ' + item.text" @tap="update(moveTodo, item.id, 1)">↓</button>
             <button class="study-text-btn todo-edit" :aria-label="'编辑 ' + item.text" @tap="editTodo(item)">编辑</button>
           </view>
         </view>
@@ -38,35 +64,60 @@
         </view>
       </template>
     </view>
-    <view v-if="workspace" class="study-section fold">
-      <view class="fold-heading">
-        <view class="fold-title"><text class="study-heading">课程列表</text><text class="study-small fold-count">{{ matchedCourses.length }} 门</text></view>
-        <button class="study-text-btn fold-toggle" :aria-expanded="!workspace.collapsed.courses"
-          :aria-label="workspace.collapsed.courses ? '展开课程列表' : '收起课程列表'" @tap="toggleSection('courses')">
-          {{ workspace.collapsed.courses ? '展开 ﹀' : '收起 ︿' }}
-        </button>
+    <view v-if="workspace" class="study-section fold home-catalog">
+      <view class="home-section-header catalog-header">
+        <view class="fold-heading">
+          <view class="fold-title">
+            <view class="study-heading section-title catalog-heading">
+              <text>课程列表</text>
+              <text class="home-title-caption">COURSE LIST</text>
+            </view>
+            <text class="study-small fold-count">{{ matchedCourses.length }} 门</text>
+          </view>
+          <view class="catalog-controls">
+            <button id="quick-add-course" class="study-btn catalog-icon course-add" aria-label="添加课程" @tap="openJoin">
+              <view class="catalog-icon-face"><view class="catalog-glyph plus-glyph" /></view>
+            </button>
+            <button class="study-btn catalog-icon course-search-toggle" :aria-expanded="searchOpen" aria-label="搜索课程"
+              :class="{ 'is-active': searchOpen }" @tap="toggleSearch">
+              <view class="catalog-icon-face"><view class="catalog-glyph search-glyph" /></view>
+            </button>
+            <button class="study-text-btn fold-toggle course-fold" :aria-expanded="!catalogCollapsed"
+              :aria-label="catalogCollapsed ? '展开课程列表' : '收起课程列表'" @tap="toggleCatalog">
+              <view class="fold-chevron" :class="{ 'is-open': !catalogCollapsed }" />
+            </button>
+          </view>
+        </view>
+        <view class="section-guide-copy">查找已加入的课程，进入后查看资料与练习。</view>
       </view>
-      <template v-if="!workspace.collapsed.courses">
-        <view class="catalog-tools"><input v-model="query" class="study-field search" confirm-type="search" aria-label="搜索课程" placeholder="搜索课程" /></view>
+      <template v-if="!catalogCollapsed">
+        <view v-if="searchOpen && !quickStart" class="catalog-tools">
+          <input v-model="query" class="study-field search" :focus="searchOpen" confirm-type="search" aria-label="课程搜索词" placeholder="输入课程名或编号" />
+        </view>
         <view v-if="loading" class="study-note">正在加载课程…</view>
         <view v-else-if="!matchedCourses.length && !loadError" class="study-note">{{ query.trim() ? '没有匹配的课程' : '暂无已选课程' }}</view>
-        <navigator v-for="course in matchedCourses" :key="course.id" class="course-row"
-          :url="'/pages/courses/detail?id=' + course.id" :aria-label="'进入 ' + course.name">
-          <view class="course-entry">
+        <button v-for="(course, index) in matchedCourses" :key="course.id" :id="index === 0 ? 'quick-first-course' : undefined" class="course-row course-entry"
+          :aria-label="'进入 ' + course.name" @tap="openCourse(course.id)">
             <view class="study-mark" />
             <view class="course-copy">
               <view class="study-subtitle">{{ course.name }}</view>
-              <view class="study-small description">{{ course.description }}</view>
               <view class="study-caption code">{{ course.courseCode }}{{ course.teacher ? ' · ' + course.teacher : '' }}</view>
             </view>
             <view class="study-arrow" />
-          </view>
-        </navigator>
+        </button>
       </template>
     </view>
   </view>
-  <StudentDrawer v-if="drawerOpen && workspace && session" :key="session.owner" :workspace="workspace" :session="session" :courses="courses"
-    @close="drawerOpen = false" @change="workspace = $event" @joined="refreshAfterJoin" />
+  <StudentDrawer v-if="drawerOpen && workspace && session" :key="session.owner" :workspace="workspace" :session="session"
+    :courses="courses" @close="drawerOpen = false" @change="workspace = $event" />
+  <CourseJoin v-if="joinOpen && session" :key="session.owner" :session="session"
+    @close="joinOpen = false" @joined="refreshAfterJoin" @connect="connectStudent" />
+  <GuideSpotlight v-if="quickStart && guideHomeStep" :target="profileGuideTarget"
+    :step="guideHomeStep" :total="guideHomeStep" hint="头像 → 个人中心 → 使用引导"
+    continue-label="完成" exit-label="" @continue="finishQuickStart" />
+  <GuideSpotlight v-else-if="quickStart" :target="matchedCourses.length ? '#quick-first-course' : '#quick-add-course'"
+    :step="1" :total="matchedCourses.length ? 3 : 2" scroll-page
+    :hint="matchedCourses.length ? '点开一门课程。' : '点加号，输入老师给的加入码。'" @skip="finishQuickStart" />
   <view v-if="editing" class="todo-editor">
     <view class="edit-shade" @tap="editing = null" />
     <view class="edit-sheet study-stack">
@@ -84,16 +135,18 @@
 </template>
 
 <script setup>
-import { computed, ref, shallowRef } from 'vue'
-import { onShow } from '@dcloudio/uni-app'
+import { computed, ref, shallowRef, watch } from 'vue'
+import { onShow, onUnload } from '@dcloudio/uni-app'
+import CourseJoin from '../../components/CourseJoin.vue'
+import GuideSpotlight from '../../components/GuideSpotlight.vue'
 import StudyHeader from '../../components/StudyHeader.vue'
 import StudentDrawer from '../../components/StudentDrawer.vue'
 import { refreshCourseFavorites } from '../../api/favorites.js'
 import { demoCourseList, studyCourses } from '../../api/study.js'
 import { signOut, studentSession } from '../../api/session.js'
-import { getWorkspace, moveTodo, removeTodo, saveTodo, setSection } from '../../api/workspace.js'
+import { getWorkspace, isArchivedTodo, moveTodo, removeTodo, saveTodo, setSection, todoArchiveDelay } from '../../api/workspace.js'
 import { getToken } from '../../utils/auth.js'
-import { tell } from '../../utils/study-ui.js'
+import { markUsageGuideSeen, navigate, needsUsageGuide, queueUsageGuideHomeStep, tell, usageGuideHomeStep } from '../../utils/study-ui.js'
 
 const session = shallowRef(null)
 const workspace = ref(null)
@@ -103,18 +156,56 @@ const draft = ref('')
 const loadError = ref('')
 const loading = ref(false)
 const drawerOpen = ref(false)
+const joinOpen = ref(false)
+const todoCollapsed = ref(true)
+const completedOpen = ref(false)
+const todoNow = ref(Date.now())
+const searchOpen = ref(false)
+const quickStartPending = ref(needsUsageGuide())
+const guideHomeStep = ref(0)
 const editing = ref(null)
 const editText = ref('')
+// #ifdef MP-WEIXIN
+const profileGuideTarget = '#home-study-header >>> .avatar'
+// #endif
+// #ifndef MP-WEIXIN
+const profileGuideTarget = '#home-study-header .avatar'
+// #endif
+
+let archiveTimer
 let reloadRequested = false
 const matchedCourses = computed(() => {
   const keyword = query.value.trim().toLowerCase()
   const list = session.value?.mode === 'demo' ? demoCourseList(workspace.value) : courses.value
   return list.filter(course => (course.name + ' ' + course.courseCode).toLowerCase().includes(keyword))
 })
-const doneCount = computed(() => workspace.value?.todos.filter(item => item.done).length || 0)
-const progress = computed(() => Math.round(100 * doneCount.value / (workspace.value?.todos.length || 1)))
+const todos = computed(() => workspace.value?.todos || [])
+const activeTodos = computed(() => todos.value.filter(item => !isArchivedTodo(item, todoNow.value)))
+const completedTodos = computed(() => todos.value.filter(item => isArchivedTodo(item, todoNow.value)))
+const progress = computed(() => Math.round(100 * completedTodos.value.length / (todos.value.length || 1)))
+const quickStart = computed(() => quickStartPending.value && !!workspace.value && !loading.value && !loadError.value &&
+  !drawerOpen.value && !joinOpen.value && !editing.value && !searchOpen.value)
+const catalogCollapsed = computed(() => (!quickStart.value || guideHomeStep.value > 0) && !!workspace.value?.collapsed?.courses)
 
-onShow(() => load())
+watch(todos, refreshTodoArchive)
+onShow(() => {
+  quickStartPending.value = needsUsageGuide()
+  guideHomeStep.value = usageGuideHomeStep()
+  refreshTodoArchive()
+  void load()
+})
+onUnload(() => clearTimeout(archiveTimer))
+
+function refreshTodoArchive() {
+  clearTimeout(archiveTimer)
+  const now = Date.now()
+  todoNow.value = now
+  const deadlines = activeTodos.value.filter(item => item.done).map(item => item.completedAt + todoArchiveDelay)
+  if (deadlines.length) {
+    const delay = Math.min(...deadlines) - now
+    archiveTimer = setTimeout(refreshTodoArchive, Math.min(delay, todoArchiveDelay))
+  }
+}
 
 async function load() {
   if (loading.value) {
@@ -129,7 +220,11 @@ async function load() {
       query.value = ''
       draft.value = ''
       drawerOpen.value = false
+      joinOpen.value = false
       editing.value = null
+      todoCollapsed.value = true
+      completedOpen.value = false
+      searchOpen.value = false
       courses.value = []
     }
     session.value = active
@@ -147,12 +242,68 @@ async function load() {
   }
 }
 
-function refreshAfterJoin() {
+function refreshAfterJoin({ course, alreadyJoined, workspace: updatedWorkspace }, active) {
+  if (session.value?.owner !== active.owner || session.value?.token !== active.token) return
+  if (updatedWorkspace) workspace.value = updatedWorkspace
   query.value = ''
-  if (session.value?.mode === 'live') {
-    update(setSection, 'courses', false)
-    void load()
+  if (workspace.value.collapsed.courses) update(setSection, 'courses', false)
+  joinOpen.value = false
+  if (active.mode === 'live') void load()
+  tell(alreadyJoined ? '你已加入「' + course.name + '」' : '已加入「' + course.name + '」')
+}
+
+function connectStudent() {
+  joinOpen.value = false
+  navigate('/pages/login/index?connect=1')
+}
+
+function finishQuickStart() {
+  quickStartPending.value = false
+  guideHomeStep.value = 0
+  markUsageGuideSeen()
+}
+
+function openProfile() {
+  if (!workspace.value || (quickStart.value && !guideHomeStep.value)) return
+  if (quickStart.value) finishQuickStart()
+  drawerOpen.value = true
+}
+
+function openJoin() {
+  if (quickStart.value) {
+    queueUsageGuideHomeStep(2)
+    guideHomeStep.value = usageGuideHomeStep()
   }
+  joinOpen.value = true
+}
+
+function openCourse(id) {
+  const url = '/pages/courses/detail?id=' + encodeURIComponent(id)
+  navigate(quickStart.value ? url + '&quickStart=1' : url)
+}
+
+function toggleSearch() {
+  if (quickStart.value) return
+  searchOpen.value = !searchOpen.value
+  if (searchOpen.value && catalogCollapsed.value) update(setSection, 'courses', false)
+  if (!searchOpen.value) query.value = ''
+}
+
+function toggleCatalog() {
+  if (update(setSection, 'courses', !catalogCollapsed.value) && catalogCollapsed.value) {
+    searchOpen.value = false
+    query.value = ''
+  }
+}
+
+function toggleTodoSection() {
+  if (quickStart.value) return
+  todoCollapsed.value = !todoCollapsed.value
+  if (todoCollapsed.value) completedOpen.value = false
+}
+
+function toggleCompleted() {
+  if (!quickStart.value) completedOpen.value = !completedOpen.value
 }
 
 async function backToDemo() {
@@ -161,7 +312,7 @@ async function backToDemo() {
 }
 
 function update(operation, ...args) {
-  if (!session.value) return false
+  if (!session.value || quickStart.value) return false
   try {
     workspace.value = operation(session.value, ...args)
     return true
@@ -171,12 +322,11 @@ function update(operation, ...args) {
   }
 }
 
-function toggleSection(section) {
-  update(setSection, section, !workspace.value.collapsed[section])
-}
-
 function toggleTodo(item, event) {
-  update(saveTodo, { id: item.id, done: event.detail.value.includes(item.id) })
+  const done = event.detail.value.includes(item.id)
+  if (update(saveTodo, { id: item.id, done }) && !done && isArchivedTodo(item, todoNow.value)) {
+    todoCollapsed.value = false
+  }
 }
 
 function addTodo() {
@@ -184,6 +334,7 @@ function addTodo() {
 }
 
 function editTodo(item) {
+  if (quickStart.value) return
   editing.value = item
   editText.value = item.text
 }
