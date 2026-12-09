@@ -26,3 +26,22 @@ Authorization: Bearer <token>
 两门课程分别查询时，样例访问次数均为 2。第二门课的“什么是集成测试？”有 2 次，“如何理解边界值？”有 1 次。两门课分别答对 3/4 和 4/6；跨课程展示时，合计正确题数和作答题数后计算，得到 7/10（70%）。无记录的范围返回 0 次访问、空热门列表、0 份提交、0 道作答题和 0 道正确题。
 
 在仓库根目录执行 `mvn.cmd -f backend/pom.xml -Dtest=CourseStatisticsTest test` 复验固定北京时间样例及权限。执行 `mvn.cmd -f backend/pom.xml package` 后运行 `python scripts/verify-b-week3.py`，可通过真实取题、并发提交及统计查询再次核对两门课的分子、分母和提交数。
+
+## 每份资料的收藏人数和访问次数
+
+`GET /campusai/courses/{courseId}/materials/statistics` 使用同一登录方式。负责教师和管理员可查。响应的 `data` 为该课程现存资料列表，包含尚未发布、已下架和无人访问的资料，按文件名和资料 ID 排序。空课程返回 `[]`。例如：
+
+```json
+[{"courseId":1,"materialId":"7dcd0486-ff36-4a96-baf5-945e8fe29065","filename":"课堂讲义.txt","version":1,"favoriteCount":2,"visitCount":3}]
+```
+
+| 字段 | 计算方式 |
+| --- | --- |
+| `favoriteCount` | 当前仍收藏该资料的选课学生人数。一个学生与一份资料只能有一条收藏记录。取消收藏后立即减少。 |
+| `visitCount` | 从启用采集起累计的学生访问次数。成功打开预览算一次，成功请求原文件算一次，同一学生重新打开会再计一次。教师、管理员、失败请求和单纯查询资料详情均不计。 |
+
+统计按 `materialId` 汇总各版本，`version` 为当前版本。资料删除后，汇总行消失，数据库同时删除关联收藏与访问记录。
+
+学生端每次进入阅读页生成一个 `eventId`，首次预览时传给 `GET /campusai/courses/{courseId}/rag/materials/{id}/preview`。从保存的进度打开也会计数。翻页、重试和同页返回开头只计一次。同一学生每次下载可向对应的 `/file` 请求传入独立的 `eventId`，重试时复用。两个接口均接受 1 至 64 位字母、数字、下划线或连字符。旧客户端省略编号时，成功请求预览首页或原文件各计一次；预览续页不计。学生个人列表仍使用 `GET /campusai/favorites`。
+
+复验命令为 `mvn.cmd -f backend/pom.xml -Dtest=MaterialStatisticsTest test`。测试使用实际 HTTP 上传、发布、预览和下载，并核对当前收藏人数、访问次数、课程权限及删除后的结果。
