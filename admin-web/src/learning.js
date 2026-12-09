@@ -1,0 +1,224 @@
+import { listCourseMaterials } from './api/materials.js'
+import { listPracticeAttempts } from './api/practice.js'
+import { listQaRecords } from './api/qa.js'
+
+const PAGE = 100
+const MAX_PAGES = 20
+
+export const answerStatusText = {
+  generated: '已生成，附来源',
+  retrieval_only: '仅返回原文',
+  no_evidence: '未找到依据',
+  sources_changed: '来源已变更',
+}
+
+const feedbackText = {
+  helpful: '有帮助',
+  unhelpful: '没有帮助',
+}
+
+export function feedbackLabel(value) {
+  if (!value) return '未反馈'
+  return feedbackText[value] || value
+}
+
+export function periodStart(period, now = Date.now()) {
+  if (!period || period === '全部') return null
+  if (period === '近 7 天') return now - 7 * 86400000
+  if (period === '近 30 天') return now - 30 * 86400000
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone: 'Asia/Shanghai',
+    year: 'numeric',
+    month: 'numeric',
+  }).formatToParts(new Date(now))
+  const year = Number(parts.find((part) => part.type === 'year').value)
+  const month = Number(parts.find((part) => part.type === 'month').value)
+  if (month >= 9) return Date.parse(`${year}-09-01T00:00:00+08:00`)
+  if (month >= 2) return Date.parse(`${year}-02-01T00:00:00+08:00`)
+  return Date.parse(`${year - 1}-09-01T00:00:00+08:00`)
+}
+
+export function formatWhen(value) {
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return '—'
+  return new Intl.DateTimeFormat('zh-CN', {
+    timeZone: 'Asia/Shanghai',
+    month: 'numeric',
+    day: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  }).format(date)
+}
+
+export function sourceLabel(source) {
+  if (!source) return '—'
+  const parts = [source.filename]
+  if (source.pageNumber) parts.push(`第 ${source.pageNumber} 页`)
+  if (source.slideNumber) parts.push(`幻灯片 ${source.slideNumber}`)
+  if (source.sheetName) parts.push(source.sheetName)
+  if (source.cellRange) parts.push(source.cellRange)
+  if (source.heading) parts.push(source.heading)
+  if (source.paragraphStart) {
+    parts.push(source.paragraphEnd && source.paragraphEnd !== source.paragraphStart
+      ? `第 ${source.paragraphStart}–${source.paragraphEnd} 段`
+      : `第 ${source.paragraphStart} 段`)
+  }
+  return parts.filter(Boolean).join(' · ') || '—'
+}
+
+function normalizeQuestion(text) {
+  return (text || '').trim().replace(/\s+/g, ' ')
+}
+
+function percent(part, total) {
+  if (!total) return 0
+  return Math.round((part / total) * 100)
+}
+
+function inRange(time, start, end) {
+  const value = typeof time === 'number' ? time : Date.parse(time)
+  if (!Number.isFinite(value)) return false
+  if (start != null && value < start) return false
+  return value < end
+}
+
+async function listAllRecords(token, courseId, signal) {
+  const items = []
+  let page = 1
+  let total = 0
+  do {
+    const result = await listQaRecords(token, courseId, { page, pageSize: PAGE }, signal)
+    const data = result.data || {}
+    const batch = Array.isArray(data.items) ? data.items : []
+    total = Number(data.total) || 0
+    items.push(...batch)
+    page += 1
+    if (batch.length === 0) break
+  } while (items.length < total && page <= MAX_PAGES)
+  return items
+}
+
+export async function loadLearning(token, courses, signal) {
+  const attempts = []
+  const records = []
+  const failedMaterials = []
+  const failures = []
+  await Promise.all(courses.map(async (course) => {
+    try {
+      const [practice, qa, materials] = await Promise.all([
+        listPracticeAttempts(token, course.id, signal),
+        listAllRecords(token, course.id, signal),
+        listCourseMaterials(token, course.id, signal),
+      ])
+      for (const attempt of Array.isArray(practice.data) ? practice.data : []) {
+        attempts.push({ ...attempt, courseName: attempt.courseName || course.name })
+      }
+      for (const record of qa) {
+        records.push({ ...record, courseId: course.id, courseName: course.name })
+      }
+      for (const material of Array.isArray(materials.data) ? materials.data : []) {
+        if (material.parseStatus === 'FAILED') {
+          failedMaterials.push({ ...material, courseId: course.id, courseName: course.name })
+        }
+      }
+    } catch (error) {
+      if (error.code === 401 || error.name === 'AbortError') throw error
+      failures.push(error.message || '学习记录加载失败')
+    }
+  }))
+  return { attempts, records, failedMaterials, failures }
+}
+
+export function summarizeLearning(bundle, period) {
+  if (!bundle) return null
+  const start = periodStart(period)
+  const end = Date.now()
+  const attempts = bundle.attempts.filter((item) => inRange(item.createdAt, start, end))
+  const records = bundle.records.filter((item) => inRange(item.createdAt, start, end))
+
+  const chapterMap = new Map()
+  let correctSum = 0
+  let totalSum = 0
+  for (const attempt of attempts) {
+    correctSum += attempt.correct || 0
+    totalSum += attempt.total || 0
+    const title = attempt.chapterTitle || '全部章节'
+    const bucket = chapterMap.get(title) || { chapter: title, correct: 0, total: 0, attempts: 0 }
+    bucket.correct += attempt.correct || 0
+    bucket.total += attempt.total || 0
+    bucket.attempts += 1
+    chapterMap.set(title, bucket)
+  }
+  const mean = totalSum ? Math.round((100 * correctSum) / totalSum) : null
+  const chapters = [...chapterMap.values()].map((row) => {
+    const rate = row.total ? Math.round((100 * row.correct) / row.total) : 0
+    return { chapter: row.chapter, rate, attempts: row.attempts, delta: mean == null ? 0 : rate - mean }
+  }).sort((a, b) => a.rate - b.rate || a.chapter.localeCompare(b.chapter, 'zh'))
+  const weak = chapters.length ? chapters[0] : null
+
+  const counts = { generated: 0, retrieval_only: 0, no_evidence: 0, sources_changed: 0 }
+  const hotMap = new Map()
+  for (const record of records) {
+    const status = record.originalStatus
+    if (counts[status] != null) counts[status] += 1
+    const question = normalizeQuestion(record.question)
+    if (!question) continue
+    const bucket = hotMap.get(question) || { question, count: 0, missing: 0, grounded: 0 }
+    bucket.count += 1
+    if (status === 'generated') bucket.grounded += 1
+    if (status === 'no_evidence' || status === 'sources_changed') bucket.missing += 1
+    hotMap.set(question, bucket)
+  }
+  const questionTotal = records.length
+  const hot = [...hotMap.values()]
+    .sort((a, b) => b.count - a.count || a.question.localeCompare(b.question, 'zh'))
+    .slice(0, 4)
+    .map((item) => ({
+      question: item.question,
+      count: item.count,
+      share: percent(item.count, questionTotal),
+      missing: item.missing > 0 && item.missing >= item.grounded,
+    }))
+  const hotCount = hot.reduce((sum, item) => sum + item.count, 0)
+  const ungroundedCount = counts.no_evidence + counts.sources_changed
+
+  const students = new Map()
+  for (const attempt of attempts) {
+    const name = attempt.studentUsername || '未知学生'
+    const bucket = students.get(name) || { name, correct: 0, total: 0, latest: 0, recent: '', attempts: [] }
+    bucket.correct += attempt.correct || 0
+    bucket.total += attempt.total || 0
+    bucket.attempts.push(attempt)
+    if ((attempt.createdAt || 0) >= bucket.latest) {
+      bucket.latest = attempt.createdAt || 0
+      bucket.recent = `${attempt.chapterTitle || attempt.courseName || '练习'}，${formatWhen(attempt.createdAt)}`
+    }
+    students.set(name, bucket)
+  }
+  const studentRows = [...students.values()].map((row) => ({
+    ...row,
+    rateValue: row.total ? Math.round((100 * row.correct) / row.total) : 0,
+    rate: row.total ? `${Math.round((100 * row.correct) / row.total)}%` : '暂无数据',
+  })).sort((a, b) => a.rateValue - b.rateValue || a.name.localeCompare(b.name, 'zh'))
+
+  return {
+    accuracyKnown: totalSum > 0,
+    mean,
+    chapters,
+    weak,
+    exercises: attempts.length,
+    questions: questionTotal,
+    counts,
+    groundedRate: percent(counts.generated, questionTotal),
+    ungroundedCount,
+    ungroundedRate: percent(ungroundedCount, questionTotal),
+    retrievalCount: counts.retrieval_only,
+    hot,
+    hotShare: percent(hotCount, questionTotal),
+    missingHot: hot.find((item) => item.missing) || null,
+    students: studentRows,
+    weakStudent: studentRows.length ? studentRows[0] : null,
+    failedMaterials: bundle.failedMaterials,
+  }
+}
