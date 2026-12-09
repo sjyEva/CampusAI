@@ -17,6 +17,7 @@ spring:
     init:
       mode: always
       encoding: UTF-8
+      schema-locations: classpath:schema.sql,classpath:db/migration/V20261209__course_practice.sql
 
 campusai:
   registration:
