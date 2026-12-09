@@ -305,6 +305,23 @@ a { color: inherit; }
 .tool-status { width: 120px; }
 .tool-qa { width: 140px; }
 .tool-period { width: 100px; }
+.tool-chapter { width: 160px; }
+.pager { display: flex; align-items: center; gap: 12px; color: var(--muted); font-size: 12px; }
+.text-btn {
+  border: 0;
+  background: none;
+  padding: 0;
+  color: #8a847c;
+  font-size: 12px;
+  cursor: pointer;
+}
+.text-btn:hover { color: #161513; }
+.text-btn:disabled { opacity: 0.45; cursor: default; }
+.option-row { display: flex; gap: 8px; align-items: center; margin-top: 6px; }
+.option-row .el-input { flex: 1; }
+.add-option { margin-top: 8px; }
+.attempt-item { margin: 0 0 12px; padding-bottom: 10px; border-bottom: 1px solid var(--line); }
+.attempt-item p { margin: 0 0 4px; }
 
 .meta { display: flex; flex-wrap: wrap; gap: 8px 0; color: var(--muted); margin: 0 0 16px; font-size: 12px; }
 .meta span { padding: 4px 14px 4px 0; margin-right: 8px; border-right: 1px solid var(--line); }
