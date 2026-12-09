@@ -27,6 +27,21 @@ CREATE TABLE IF NOT EXISTS campus_course_enrollment (
     FOREIGN KEY (course_id) REFERENCES campus_course(id)
 );
 
+CREATE TABLE IF NOT EXISTS campus_qa_record (
+    question_id VARCHAR(36) PRIMARY KEY,
+    course_id BIGINT NOT NULL REFERENCES campus_course(id) ON DELETE CASCADE,
+    student_user_id BIGINT NOT NULL,
+    request_id VARCHAR(36),
+    question VARCHAR(500) NOT NULL,
+    original_status VARCHAR(20) NOT NULL,
+    result_json TEXT NOT NULL,
+    feedback VARCHAR(10),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE (course_id, student_user_id, request_id)
+);
+CREATE INDEX IF NOT EXISTS qa_course_created ON campus_qa_record(course_id, created_at, question_id);
+CREATE INDEX IF NOT EXISTS qa_student_created ON campus_qa_record(course_id, student_user_id, created_at, question_id);
+
 CREATE TABLE IF NOT EXISTS campus_course_chapter (
     id BIGINT PRIMARY KEY,
     course_id BIGINT NOT NULL,
