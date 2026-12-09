@@ -2,6 +2,7 @@ import config from '../config.js'
 import { getCourses, getCourse, getChapters } from './courses.js'
 import { demoCourses, demoJoinCourses } from './demo-data.js'
 import { demoFiles } from './demo-files.js'
+import { studentRequest } from './session.js'
 import { getWorkspace } from './workspace.js'
 import { expireToken, getToken } from '../utils/auth.js'
 import { extensionOf, makeFile } from '../utils/files.js'
@@ -152,7 +153,7 @@ export function answerStatusLabel({ status, reason }) {
   return ({ demo: '模拟回答', generated: '已生成回答', no_evidence: '未找到依据', sources_changed: '资料已变更' })[status] || '课程问答'
 }
 
-export async function studyAnswer(session, course, question) {
+export async function studyAnswer(session, course, question, requestId) {
   if (session.mode === 'demo') {
     const sample = demoCourse(session, course.id)
     const sources = demoSources(sample)
@@ -170,7 +171,19 @@ export async function studyAnswer(session, course, question) {
     }
     return { status: 'no_evidence', answer: '演示资料未找到相关依据，可尝试示例问题。', sources: [] }
   }
-  const { data } = await request({ url: coursePath(course.id) + '/ask', method: 'POST', data: { question }, timeout: 75000 })
+  const path = coursePath(course.id)
+  let timeout = 75000
+  try {
+    const { data } = await studentRequest(session, { url: path + '/capabilities', timeout: 5000 })
+    if (Number.isFinite(data?.answerTimeoutSeconds) && data.answerTimeoutSeconds > 0) timeout = data.answerTimeoutSeconds * 1000
+  } catch (error) {
+    if (error.code === 401 || error.code === 403) throw error
+  }
+  const { data } = await studentRequest(session, { url: path + '/ask', method: 'POST', data: { question, requestId }, timeout })
+  return normalizeStudyAnswer(data)
+}
+
+export function normalizeStudyAnswer(data) {
   if (typeof data?.answer !== 'string') throw new Error('问答响应格式有误')
   const evidence = Array.isArray(data.evidence) ? data.evidence : []
   const citations = Array.isArray(data.citations) && data.citations.length ? data.citations : evidence.map(item => item.source)
@@ -180,7 +193,7 @@ export async function studyAnswer(session, course, question) {
 export async function studySource(session, course, chunkId, expected) {
   let source
   if (session.mode === 'demo') source = demoSources(demoCourse(session, course.id)).find(item => item.chunkId === chunkId)
-  else ({ data: source } = await request({ url: coursePath(course.id) + '/sources/' + encodeURIComponent(chunkId) }))
+  else ({ data: source } = await studentRequest(session, { url: coursePath(course.id) + '/sources/' + encodeURIComponent(chunkId) }))
   if (!source || source.chunkId !== chunkId || String(source.courseId) !== String(course.id) ||
       (expected && (expected.materialId !== source.materialId || expected.version !== source.version))) {
     throw Object.assign(new Error('引用已失效，请返回后重新查询'), { code: 404 })

@@ -1,6 +1,6 @@
 # 学生小程序接口与演示数据
 
-学生端使用 uni-app。未登录时进入本机演示，个人中心的「连接后端」可切换到真实学生账号。已登录时，课程及 RAG 请求来自后端。后端失败时页面显示错误，不会将演示课程冒充真实结果。
+学生端使用 uni-app。未登录时进入本机演示，个人中心的「连接后端」可切换到真实学生账号。已登录时，课程、RAG、课程资料收藏、问答评价与练习均使用服务端接口。接口失败时，页面显示失败或登录过期提示。
 
 ## 微信开发者工具
 
@@ -13,7 +13,7 @@ npm.cmd run dev:mp-weixin
 ```
 
 - 默认首页提供 7 门自编课程，并带待办、笔记、收藏和反馈样例。软件工程包含需求分析笔记、PDF 与 PPT/PPTX 课件，问答中的示例「课件里怎样核对引用？」会打开第 2 张幻灯片。
-- 首次打开首页时，引导从课程列表的加号和加课表单开始。每步高亮当前控件，压暗周围页面，并给出一句操作提示。用户可演练加课、阅读、收藏、问答引用与历史、练习与错题、教师反馈。演练使用临时示例数据，完成或跳过后会在本机记住引导状态。个人中心可再次打开「使用引导」。
+- 首次打开首页后，引导学生进入课程并阅读资料。没有课程时先引导加课。完成或跳过后可以在个人中心打开「使用引导」，选择加课、资料与收藏、问答与引用、练习与错题、教师反馈。独立演练使用临时示例数据。
 - 待办在首页新打开时默认收起。课程列表的加号打开加课表单，放大镜展开白底搜索框，课程行显示课程名、编号和教师。
 - 课程列表收起时仍可点「添加课程」。演示模式可用 `AI2026` 加入人工智能导论，或用 `PM2026` 加入软件项目管理。真实模式使用负责教师生成的加入码。加课成功后展开课程列表，真实模式重新查询课程，重复加入会显示提示。
 - 个人中心头像和昵称右侧提供「退出账号」。确认退出后回到登录入口，可选「重新进入演示」或「登录学生账号」。退出复用 `/logout`。编辑个人信息仍提供模拟改密，初始演示密码为 `Demo12345`，退出演示账号后恢复。
@@ -21,8 +21,8 @@ npm.cmd run dev:mp-weixin
 - 「个人资料库」和「我的收藏」都支持课程与关键词组合筛选。可选「全部课程」，也可用「未归入课程」查看未关联课程的个人资料或笔记。
 - 连接真实后端时，可使用 [运行指南中的学生账号](run-guide.md#3-启动后端)。课程资料须由有权限的教师或管理员发布后才可见。
 - 课程详情的「课程资料」可以按章节筛选。「全部章节」也显示没有分配章节的资料。原文搜索在真实模式调用 RAG，演示模式检索随包提供的样例并标注「模拟检索」。
-- 「课后练习」使用模拟题库和本机判分。提交后可看成绩与解析，从这里打开「练习记录」可按章节查看本课程作答和错题。作答记录按练习覆盖的章节筛选，错题逐题按所属章节筛选。两个标签共用当前所选章节。重新答对同一题会从错题列表移除。
-- 在课程问答浮窗内点「历史」可搜索和打开本课程的问答记录，点「返回问答」可继续提问。点「收起」或浮窗外可关闭浮窗。问答历史和「有用 / 无用」保存于本机。真实问答调用 `POST /ask`，回看历史回答时检查课程权限和引用版本，资料不可用时隐藏回答与原文。
+- 「课后练习」在真实模式由服务端取题和判分，演示模式使用自编题库和本机判分。提交后可看成绩与解析，从这里打开「练习记录」可按章节查看本课程作答和错题。作答记录按练习覆盖的章节筛选，错题逐题按所属章节筛选。重新答对同一题会从错题列表移除。
+- 在课程问答浮窗内点「历史」可搜索本课程记录，点「返回问答」可继续提问。点「收起」或浮窗外可关闭浮窗。真实问答由 RAG 生成或返回回退状态，服务端保存问答历史和「有用 / 无用」评价。历史详情按当前课程权限和资料版本核对，原资料失效时显示「资料已变更」。
 - 微信「导入资料」从聊天会话选择文件，TXT 和 Markdown 同样由此导入。「写笔记」用于手动填写。PDF、Office 原件使用微信的文档查看器，导出文件由用户在微信界面完成。文件选择、原件查看和导出在真机上的可用性由微信客户端决定。
 - 演示 PDF/PPT/PPTX 可在资料页翻阅，真实课程资料使用同页文本预览，支持悬浮问答。引用跳转到资料页时，会展示对应的页、幻灯片、表格或段落及原文片段；查看文件版式可另开原件。
 - 课程详情的「继续阅读」按当前账号、课程和资料版本记录本机预览位置。演示课件恢复到上次的页，真实文本预览用原接口的分页偏移恢复。微信原件查看器的页码由微信管理。
@@ -107,19 +107,22 @@ npm.cmd run dev:mp-weixin
 
 `changeDemoPassword(session, { oldPassword, newPassword, confirmPassword })` 只接受演示会话，校验旧密码、新密码 8–64 个字符、两次输入一致以及新旧不同。结果只在小程序进程内保存，表单内容在退出改密页时清空。
 
-### 练习、学习记录与问答反馈
+## 练习、学习记录与问答评价
 
-截至 2026 年 12 月 4 日，最新学生端基线为 `729b4fb`，教师端 `e881a08` 已接章节绑定、课程维护和加入码读取。A、B 仍待交付下表服务。`student-miniapp/src/api/learning.js` 提供本机模拟接口，`demo-exercises.js` 保存自编的单选题和判断题。页面标注模拟来源，真实课程授权失败时会显示错误。
+以下接口使用已加入相应课程的学生身份，请求携带 Bearer token。字段和完整约定见 [B 的练习接口](b-week3.md)和 [A 的问答历史接口](a-qa-account-api.md)。
 
-| 前端模拟入口 | 建议 HTTP 契约，待后端确认 | 字段和行为 |
-| --- | --- | --- |
-| `getPractice(session, course, chapter)` | B `GET /campusai/courses/{courseId}/practice?chapterId=…` | 学生按课程或章节取题。`{ id, courseId, chapter, questions }`，题目含 `id/type/prompt/options`。当前模拟只把选项和题干交给答题页，正式接口需要由服务端持有答案 |
-| `submitPractice(session, course, practice, answers)` | B `POST /campusai/courses/{courseId}/practice-attempts` | 请求可用 `{ practiceId, answers }`，答案为题目 ID 到选项下标的映射。答完才能提交，同一练习 ID 重复提交返回原成绩。结果含 `id/courseId/courseName/chapterId/chapterTitle/createdAt/correct/total/score/items`。全部章节练习的 `chapterId` 为 `null`，模拟逐题结果保存 `chapterTitles`、作答、正确项及解析 |
-| `listAttempts(session, courseId?)`、`listWrongQuestions(session, courseId?)` | B `GET /campusai/practice-attempts`、`GET /campusai/wrong-questions` | 学生只读本人记录，可传 `courseId`。模拟错题按课程和题号去重，显示最近一次作答错误的题目。当前章节选项复用课程章节接口，客户端也可从历史作答补充章节 |
-| `saveQuestion(session, course, question, result)`、`listQuestions(session, courseId?)` | A `GET /campusai/qa-history`、`GET /campusai/qa-history/{id}` | 真实回答仍由 RAG 获取。后端正式接入时应在真实问答成功后为当前账号记录，提供 `id/courseId/courseName/question/status/answer/reason/createdAt/sources/feedback`。来源通过 `chunkId/materialId/version` 复核，失效时拒绝显示相关内容 |
-| `saveQuestionFeedback(session, id, feedback)` | A `PUT /campusai/qa-history/{id}/feedback` | 学生更新本人问答的 `{ feedback }`，取 `helpful` 或 `unhelpful`，同一记录保留最后一次选择。反馈暂保存在本机 |
+| 方法与路径 | 请求与页面行为 |
+| --- | --- |
+| `GET /campusai/courses/{courseId}/practice?chapterId=…` | 省略 `chapterId` 时取整门课的题。返回 `id/courseId/chapter/questions`，题目含 `id/type/prompt/options`。空题库返回空题目列表。 |
+| `POST /campusai/courses/{courseId}/practice-attempts` | 请求 `{ practiceId, answers }`，`answers` 是题目 ID 到整数选项下标的映射。以服务端返回的成绩、正确题数和逐题解析展示结果。连接失败后保留同一练习编号和原答案供重试。 |
+| `GET /campusai/practice-attempts?courseId=…` | 读取所在课程的本人记录。每次作答包含成绩、练习范围及逐题结果。 |
+| `GET /campusai/wrong-questions?courseId=…` | 返回该课本人当前错题以及对应的作答。小程序按章节过滤展示。 |
+| `GET /campusai/courses/{courseId}/rag/capabilities`、`POST /campusai/courses/{courseId}/rag/ask` | 使用 `answerTimeoutSeconds` 或 75 秒默认值。提问传 `{ question, requestId }`，网络失败后重发同一问题沿用 UUID。响应中的 `questionId` 对应服务端历史。 |
+| `GET /campusai/courses/{courseId}/qa/history?page=…&pageSize=100` | 分页读取本课程的本人历史，前端合并后可按问题搜索。 |
+| `GET /campusai/courses/{courseId}/qa/history/{questionId}` | 读取当前状态、回答、来源和评价。打开原文前按片段、资料 ID 和版本再次核对。 |
+| `PUT /campusai/courses/{courseId}/qa/history/{questionId}/feedback` | 请求 `{ feedback }`，取 `helpful` 或 `unhelpful`。成功后才更新页面上的选择。 |
 
-练习和问答历史按本机后端地址及学生账号区分，演示模式使用单独存储。学生端查询问答、作答或错题列表时会传入所在课程的 `courseId`。题目抽取、成绩与问答评价目前依赖设备存储。教师后台看不到这些记录，清理小程序数据或更换设备也不会带过去。真实历史记录仅保存回答和引用标识，原文片段在每次打开详情时从接口重新读取。
+前端同时检查 HTTP 状态和业务码。会话失效回登录入口，课程或记录不可访问时显示后端错误，网络故障可重试。服务端能够按同一课程及账号查询已提交的作答与评价。演示记录仍保存在设备内，旧的本机模拟成绩与评价不迁移到正式账号。
 
 ## 第二周联调交接
 
@@ -135,11 +138,12 @@ npm.cmd run dev:mp-weixin
 
 本机验证通过微信小程序和 H5 构建、155 项后端测试及 127 项 RAG HTTP 检查。学生端请求复核覆盖章节筛选、检索命中和无结果、原文预览及下架后拒绝访问。共享环境与微信真机仍待验收。
 
-### 待接入接口
+### 仍需后端交付的扩展项
 
 | 负责人 | 需要确认的接口 | 学生端需要的字段和场景 |
 | --- | --- | --- |
 | A 账号 | 建议 `PATCH /campusai/me/password`，请求 `{ oldPassword, newPassword }`。退出复用 `POST /logout` | 密码规则、旧密码不正确的业务码、成功后的会话处理。登录过期继续使用 `401` |
+| 课程教师反馈 | 课程详情的「教师反馈」仍用本机工作区接口 | 正式收件需要提交及本人历史接口与教师查询权限。课程问答的「有用 / 无用」已经使用独立的服务器接口。 |
 
 F 的共享部署版本为 `e4e2e89`，包含 B 的加课与服务端收藏、E 的章节资料和九表结构。后端根地址、独立学生账号及课程 2 的加入码以 F 的交接单为准。临时 HTTPS 地址变更后，用新地址重新构建小程序。H5 开发预览使用 `CAMPUSAI_BACKEND_URL` 并重启 Vite。账号凭据走组内约定的私聊渠道。 [共享环境说明](week2-f/README.md#版本与连接)
 

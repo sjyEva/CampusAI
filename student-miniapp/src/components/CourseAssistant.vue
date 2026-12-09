@@ -34,7 +34,11 @@
               </view>
             </template>
             <view v-else class="study-note">在问答历史中重新核对资料后可查看回答。</view>
-            <QuestionFeedback v-if="turn.historyId && turn.validated" :value="turn.feedback" @change="vote(turn, $event)" />
+            <QuestionFeedback v-if="turn.historyId && turn.validated" :value="turn.feedback"
+              :demo="session.mode === 'demo'" :pending="turn.savingFeedback" @change="vote(turn, $event)" />
+            <view v-else-if="session.mode === 'live' && turn.validated && !turn.historyId" class="study-note">
+              当前后端未保存这条问答记录。
+            </view>
           </view>
         </view>
         <view v-if="chat.pending" class="study-note">正在查找资料…</view>
@@ -60,7 +64,7 @@ const conversations = new Map()
 
 function historyFor(session, course) {
   const key = [session.token || session.owner, course.id].join(':')
-  if (!conversations.has(key)) conversations.set(key, reactive({ turns: [], draft: '', pending: false, error: '' }))
+  if (!conversations.has(key)) conversations.set(key, reactive({ turns: [], draft: '', pending: false, error: '', retry: null }))
   return conversations.get(key)
 }
 </script>
@@ -68,8 +72,9 @@ function historyFor(session, course) {
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import CourseQuestionHistory from './CourseQuestionHistory.vue'
 import QuestionFeedback from './QuestionFeedback.vue'
-import { listQuestions, saveQuestion, saveQuestionFeedback } from '../api/learning.js'
+import { saveQuestion, saveQuestionFeedback } from '../api/learning.js'
 import { answerStatusLabel, exampleQuestions, sourceLocation, studyAnswer, studySource } from '../api/study.js'
+import { newRequestId } from '../utils/files.js'
 import { readEntry, tell } from '../utils/study-ui.js'
 
 const props = defineProps({
@@ -106,11 +111,7 @@ async function scrollDown() {
 
 function openChat() {
   expanded.value = true
-  try {
-    const feedback = new Map(listQuestions(props.session, props.course.id).map(item => [item.id, item.feedback]))
-    chat.value.turns.forEach(turn => { turn.feedback = feedback.get(turn.historyId) || '' })
-  } catch (error) { chat.value.error = error.message }
-  scrollDown()
+  void scrollDown()
 }
 
 function closeChat() {
@@ -130,10 +131,12 @@ function rememberFeedback(id, feedback) {
   if (turn) turn.feedback = feedback
 }
 
-function vote(turn, feedback) {
-  if (turn.feedback === feedback) return
-  try { turn.feedback = saveQuestionFeedback(props.session, turn.historyId, feedback) }
+async function vote(turn, feedback) {
+  if (turn.feedback === feedback || turn.savingFeedback) return
+  turn.savingFeedback = true
+  try { turn.feedback = await saveQuestionFeedback(props.session, props.course.id, turn.historyId, feedback) }
   catch (error) { tell(error) }
+  finally { turn.savingFeedback = false }
 }
 
 async function send(value) {
@@ -143,14 +146,22 @@ async function send(value) {
   state.pending = true
   state.error = ''
   const { session, course, sourceEpoch } = props
+  if (session.mode === 'live' && state.retry?.question !== question) state.retry = { question, id: newRequestId() }
   try {
-    const result = await studyAnswer(session, course, question)
-    const turn = { id: state.turns.length + 1, question, ...result, validated: props.sourceEpoch === sourceEpoch, feedback: '' }
-    try { turn.historyId = saveQuestion(session, course, question, result).id }
-    catch (error) { state.error = error.message }
+    const result = await studyAnswer(session, course, question, state.retry?.id)
+    const turn = {
+      id: state.turns.length + 1, question, ...result, historyId: result.questionId,
+      validated: props.sourceEpoch === sourceEpoch, feedback: '', savingFeedback: false
+    }
+    if (session.mode === 'demo') {
+      try { turn.historyId = saveQuestion(session, course, question, result).id }
+      catch (error) { state.error = error.message }
+    }
     state.turns.push(turn)
+    state.retry = null
     if (state.draft.trim() === question) state.draft = ''
   } catch (error) {
+    if (!error.retryable) state.retry = null
     state.error = error.message
   } finally {
     state.pending = false
