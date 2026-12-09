@@ -12,6 +12,7 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.BadCredentialsException;
+import org.springframework.security.authentication.DisabledException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -78,7 +79,7 @@ public class AuthController {
             Authentication result = authenticationManager.authenticate(
                     UsernamePasswordAuthenticationToken.unauthenticated(request.username(), request.password()));
             return ApiResult.success().with("token", tokens.issue(result));
-        } catch (BadCredentialsException error) {
+        } catch (BadCredentialsException | DisabledException error) {
             return ApiResult.error(401, "账号或密码错误");
         }
     }
@@ -90,7 +91,7 @@ public class AuthController {
 
     @GetMapping("/getInfo")
     public ApiResult getInfo(Authentication principal) {
-        Account account = accounts.find(principal.getName());
+        Account account = accounts.authenticated(principal);
         String permission = account.role().equals("admin") ? "*:*:*" : "campusai:courses:list";
         return ApiResult.success()
                 .with("user", userProfile(account))
@@ -100,17 +101,19 @@ public class AuthController {
 
     @GetMapping("/campusai/profile")
     public ApiResult profile(Authentication principal) {
-        return ApiResult.success().with("data", userProfile(accounts.find(principal.getName())));
+        return ApiResult.success().with("data", userProfile(accounts.authenticated(principal)));
     }
 
     @PutMapping("/campusai/profile")
     public ApiResult updateProfile(Authentication principal, @RequestBody ProfileUpdate request) {
+        Account account = accounts.authenticated(principal);
         String nickname = strip(request.nickName());
         if (!validNickname(nickname)) {
             return ApiResult.error(400, "请输入 1 至 20 字的昵称");
         }
-        accounts.updateNickname(principal.getName(), nickname);
-        return profile(principal);
+        accounts.updateNickname(account.userName(), nickname);
+        return ApiResult.success().with("data",
+                userProfile(new Account(account.userId(), account.userName(), nickname, account.role())));
     }
 
     private static Map<String, Object> userProfile(Account account) {
@@ -127,7 +130,8 @@ public class AuthController {
     }
 
     @GetMapping("/getRouters")
-    public ApiResult getRouters() {
+    public ApiResult getRouters(Authentication principal) {
+        accounts.authenticated(principal);
         var page = Map.of("path", "", "name", "CampusAiCoursesIndex", "component", "campusai/courses/index",
                 "meta", Map.of("title", "校园课程", "icon", "education"));
         var menu = Map.of("path", "/campusai-courses", "name", "CampusAiCourses", "component", "Layout",

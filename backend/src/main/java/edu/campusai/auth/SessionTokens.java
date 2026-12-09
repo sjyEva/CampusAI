@@ -7,7 +7,9 @@ import java.time.InstantSource;
 import java.util.Base64;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Predicate;
 
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.core.Authentication;
 import org.springframework.stereotype.Component;
 
@@ -17,13 +19,16 @@ public class SessionTokens {
 
     private final SecureRandom random = new SecureRandom();
     private final Map<String, Session> sessions = new ConcurrentHashMap<>();
+    private final Predicate<Accounts.ManagedUser> isCurrentAccount;
     private final InstantSource clock;
 
-    public SessionTokens() {
-        this(InstantSource.system());
+    @Autowired
+    public SessionTokens(Accounts accounts) {
+        this(InstantSource.system(), accounts::isCurrent);
     }
 
-    SessionTokens(InstantSource clock) {
+    SessionTokens(InstantSource clock, Predicate<Accounts.ManagedUser> isCurrentAccount) {
+        this.isCurrentAccount = isCurrentAccount;
         this.clock = clock;
     }
 
@@ -48,7 +53,9 @@ public class SessionTokens {
         if (session == null) {
             return null;
         }
-        if (session.isExpired(clock.instant())) {
+        if (session.isExpired(clock.instant())
+                || (session.authentication().getPrincipal() instanceof Accounts.ManagedUser user
+                && !isCurrentAccount.test(user))) {
             sessions.remove(token, session);
             return null;
         }

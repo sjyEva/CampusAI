@@ -20,13 +20,13 @@ public class CourseController {
 
     @GetMapping("/campusai/courses")
     public ApiResult list(Authentication principal) {
-        Account account = accounts.find(principal.getName());
+        Account account = accounts.authenticated(principal);
         return ApiResult.success().with("data", courses.findVisible(account));
     }
 
     @GetMapping("/campusai/courses/{id}")
     public ApiResult detail(Authentication principal, @PathVariable long id) {
-        Account account = accounts.find(principal.getName());
+        Account account = accounts.authenticated(principal);
         return courses.findVisibleById(account, id)
                 .map(course -> ApiResult.success().with("data", course))
                 .orElseGet(() -> ApiResult.error(404, "课程不存在或无访问权限"));
@@ -34,7 +34,7 @@ public class CourseController {
 
     @GetMapping("/campusai/courses/{id}/chapters")
     public ApiResult chapters(Authentication principal, @PathVariable long id) {
-        Account account = accounts.find(principal.getName());
+        Account account = accounts.authenticated(principal);
         return courses.findVisibleChapters(account, id)
                 .map(chapters -> ApiResult.success().with("data", chapters))
                 .orElseGet(() -> ApiResult.error(404, "课程不存在或无访问权限"));

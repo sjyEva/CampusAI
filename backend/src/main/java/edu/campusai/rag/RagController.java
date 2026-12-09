@@ -5,6 +5,7 @@ import edu.campusai.auth.Accounts;
 import edu.campusai.auth.DemoAccounts.Account;
 import edu.campusai.rag.RagTypes.FileData;
 import edu.campusai.web.ApiResult;
+import org.springframework.http.CacheControl;
 import org.springframework.http.ContentDisposition;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
@@ -23,15 +24,17 @@ public class RagController {
     private final RagAccess access;
     private final RagMaterialService materials;
     private final RagService rag;
+    private final RagAsk questions;
     private final RagPreviewService previews;
 
     public RagController(Accounts accounts, RagAccess access, RagMaterialService materials, RagService rag,
-                          RagPreviewService previews) {
+                          RagPreviewService previews, RagAsk questions) {
         this.accounts = accounts;
         this.access = access;
         this.materials = materials;
         this.rag = rag;
         this.previews = previews;
+        this.questions = questions;
     }
 
     @GetMapping("/materials")
@@ -141,14 +144,14 @@ public class RagController {
     }
 
     @PostMapping("/ask")
-    public ApiResult ask(Authentication principal, @PathVariable long courseId, @RequestBody Question request) {
-        if (request == null || request.question() == null || !request.question().isTextual()) {
-            throw new RagException(400, "question 必须是非空字符串");
-        }
-        return ok(rag.ask(account(principal), courseId, request.question().textValue()));
+    public ResponseEntity<ApiResult> ask(Authentication principal, @PathVariable long courseId,
+                                         @RequestHeader(HttpHeaders.AUTHORIZATION) String authorization,
+                                         @RequestBody QaTypes.Question request) {
+        RagAsk.Prepared question = questions.prepare(principal, authorization, courseId, request);
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(ok(questions.answer(question)));
     }
 
-    private Account account(Authentication principal) { return accounts.find(principal.getName()); }
+    private Account account(Authentication principal) { return accounts.authenticated(principal); }
     private static ApiResult ok(Object data) { return ApiResult.success().with("data", data); }
     private static byte[] bytes(MultipartFile file) {
         if (file.getSize() == 0 || file.getSize() > DocumentParser.MAX_FILE_BYTES) throw new RagException(400, "请选择不超过 10MB 的非空资料文件");
@@ -156,6 +159,5 @@ public class RagController {
         catch (IOException ex) { throw new RagException(400, "无法读取上传文件，请重试"); }
     }
     public record Publication(JsonNode published, JsonNode expectedVersion) {}
-    public record Question(JsonNode question) {}
     public record ChapterAssignment(JsonNode chapterId, JsonNode expectedVersion) {}
 }

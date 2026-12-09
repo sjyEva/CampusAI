@@ -13,7 +13,7 @@ class SessionTokensTest {
     void readingJustBeforeExpiryDoesNotExtendTheThirtyMinuteLifetime() {
         Instant issued = Instant.parse("2026-12-01T00:00:00Z");
         var now = new AtomicReference<>(issued);
-        var sessions = new SessionTokens(now::get);
+        var sessions = new SessionTokens(now::get, user -> false);
         var student = new TestingAuthenticationToken("fixture-student", null, "ROLE_STUDENT");
         String header = "Bearer " + sessions.issue(student);
         Instant expires = issued.plus(Duration.ofMinutes(30));

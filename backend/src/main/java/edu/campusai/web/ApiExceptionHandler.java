@@ -8,6 +8,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.authentication.CredentialsExpiredException;
 import org.springframework.web.ErrorResponse;
 import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.multipart.MaxUploadSizeExceededException;
@@ -25,6 +26,12 @@ public class ApiExceptionHandler {
             MissingServletRequestParameterException.class, MissingServletRequestPartException.class})
     public ApiResult invalidRequest(Exception exception) {
         return ApiResult.error(400, "请求参数或 JSON 格式有误");
+    }
+
+    @ExceptionHandler(CredentialsExpiredException.class)
+    public ResponseEntity<ApiResult> expiredSession(CredentialsExpiredException exception) {
+        return ResponseEntity.ok().contentType(MediaType.APPLICATION_JSON)
+                .body(ApiResult.error(401, exception.getMessage()));
     }
 
     @ExceptionHandler(RagException.class)
