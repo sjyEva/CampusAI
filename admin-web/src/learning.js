@@ -1,6 +1,7 @@
 import { listCourseMaterials } from './api/materials.js'
 import { listPracticeAttempts } from './api/practice.js'
 import { listQaRecords } from './api/qa.js'
+import { getCourseStatistics, listMaterialStatistics } from './api/statistics.js'
 
 const PAGE = 100
 const MAX_PAGES = 20
@@ -36,6 +37,34 @@ export function periodStart(period, now = Date.now()) {
   if (month >= 9) return Date.parse(`${year}-09-01T00:00:00+08:00`)
   if (month >= 2) return Date.parse(`${year}-02-01T00:00:00+08:00`)
   return Date.parse(`${year - 1}-09-01T00:00:00+08:00`)
+}
+
+export function beijingDateTime(ms) {
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone: 'Asia/Shanghai',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hourCycle: 'h23',
+  }).formatToParts(new Date(ms))
+  const pick = (type) => parts.find((part) => part.type === type).value
+  return `${pick('year')}-${pick('month')}-${pick('day')}T${pick('hour')}:${pick('minute')}:${pick('second')}`
+}
+
+export function periodRange(period, now = Date.now()) {
+  const start = periodStart(period, now)
+  return {
+    from: beijingDateTime(start == null ? Date.parse('2020-01-01T00:00:00+08:00') : start),
+    until: beijingDateTime(now),
+  }
+}
+
+export function accuracyText(percent) {
+  if (percent == null || Number.isNaN(Number(percent))) return '暂无数据'
+  return `${Number(percent).toFixed(1)}%`
 }
 
 export function formatWhen(value) {
@@ -99,17 +128,83 @@ async function listAllRecords(token, courseId, signal) {
   return items
 }
 
-export async function loadLearning(token, courses, signal) {
+const tones = ['#161513', '#7a7266', '#d4cbb8']
+
+export function presentOfficial(statistics, materials) {
+  let visitCount = 0
+  let submissionCount = 0
+  let answeredCount = 0
+  let correctCount = 0
+  const hotMap = new Map()
+  for (const row of statistics) {
+    visitCount += Number(row.visitCount) || 0
+    const practice = row.practice || {}
+    submissionCount += Number(practice.submissionCount) || 0
+    answeredCount += Number(practice.answeredCount) || 0
+    correctCount += Number(practice.correctCount) || 0
+    for (const item of row.hotQuestions || []) {
+      const question = normalizeQuestion(item.question)
+      if (!question) continue
+      hotMap.set(question, (hotMap.get(question) || 0) + (Number(item.count) || 0))
+    }
+  }
+  const hotTotal = [...hotMap.values()].reduce((sum, count) => sum + count, 0)
+  const hot = [...hotMap.entries()]
+    .map(([question, count]) => ({ question, count, share: percent(count, hotTotal) }))
+    .sort((a, b) => b.count - a.count || a.question.localeCompare(b.question, 'zh'))
+  const visitTotal = materials.reduce((sum, row) => sum + (Number(row.visitCount) || 0), 0)
+  const materialRows = [...materials]
+    .sort((a, b) => (Number(b.visitCount) || 0) - (Number(a.visitCount) || 0)
+      || String(a.filename).localeCompare(String(b.filename), 'zh'))
+    .map((row, index) => ({
+      ...row,
+      visitCount: Number(row.visitCount) || 0,
+      favoriteCount: Number(row.favoriteCount) || 0,
+      share: percent(Number(row.visitCount) || 0, visitTotal),
+      tone: tones[index % tones.length],
+    }))
+  return {
+    visitCount,
+    submissionCount,
+    answeredCount,
+    correctCount,
+    accuracyPercent: answeredCount === 0 ? null : (100 * correctCount) / answeredCount,
+    hot,
+    materials: materialRows,
+    materialVisits: visitTotal,
+    lead: materialRows[0] || null,
+  }
+}
+
+export function materialDonut(items) {
+  const parts = (items || []).filter((item) => item.share > 0)
+  if (!parts.length) return 'rgba(22, 21, 19, 0.06)'
+  let cursor = 0
+  const stops = parts.map((item) => {
+    const start = cursor
+    cursor += item.share
+    return `${item.tone} ${start}% ${cursor}%`
+  })
+  if (cursor < 100) stops.push(`rgba(22, 21, 19, 0.06) ${cursor}% 100%`)
+  return `conic-gradient(${stops.join(', ')})`
+}
+
+export async function loadLearning(token, courses, signal, period = '本学期') {
   const attempts = []
   const records = []
   const failedMaterials = []
+  const statistics = []
+  const materialUsage = []
   const failures = []
+  const range = periodRange(period)
   await Promise.all(courses.map(async (course) => {
     try {
-      const [practice, qa, materials] = await Promise.all([
+      const [practice, qa, materials, courseStats, usage] = await Promise.all([
         listPracticeAttempts(token, course.id, signal),
         listAllRecords(token, course.id, signal),
         listCourseMaterials(token, course.id, signal),
+        getCourseStatistics(token, course.id, range.from, range.until, signal),
+        listMaterialStatistics(token, course.id, signal),
       ])
       for (const attempt of Array.isArray(practice.data) ? practice.data : []) {
         attempts.push({ ...attempt, courseName: attempt.courseName || course.name })
@@ -122,12 +217,16 @@ export async function loadLearning(token, courses, signal) {
           failedMaterials.push({ ...material, courseId: course.id, courseName: course.name })
         }
       }
+      if (courseStats.data) statistics.push({ ...courseStats.data, courseId: course.id, courseName: course.name })
+      for (const row of Array.isArray(usage.data) ? usage.data : []) {
+        materialUsage.push({ ...row, courseName: course.name })
+      }
     } catch (error) {
       if (error.code === 401 || error.name === 'AbortError') throw error
       failures.push(error.message || '学习记录加载失败')
     }
   }))
-  return { attempts, records, failedMaterials, failures }
+  return { attempts, records, failedMaterials, statistics, materialUsage, failures, loadedPeriod: period }
 }
 
 export function summarizeLearning(bundle, period) {
@@ -220,5 +319,6 @@ export function summarizeLearning(bundle, period) {
     students: studentRows,
     weakStudent: studentRows.length ? studentRows[0] : null,
     failedMaterials: bundle.failedMaterials,
+    official: presentOfficial(bundle.statistics || [], bundle.materialUsage || []),
   }
 }

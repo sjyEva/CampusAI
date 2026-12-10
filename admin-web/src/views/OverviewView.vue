@@ -3,7 +3,7 @@ import { computed } from 'vue'
 import { useRouter } from 'vue-router'
 import PageHead from '../components/PageHead.vue'
 import { useLearningFeed } from '../composables/learningFeed.js'
-import { summarizeLearning } from '../learning.js'
+import { accuracyText, materialDonut, summarizeLearning } from '../learning.js'
 
 const router = useRouter()
 const {
@@ -21,6 +21,8 @@ const {
 
 const shownCourses = computed(() => (visibleCourses.value.length ? visibleCourses.value : courses.value))
 const picture = computed(() => summarizeLearning(bundle.value, '本学期'))
+const officialFresh = computed(() => bundle.value?.loadedPeriod === '本学期')
+const officialAccuracy = computed(() => accuracyText(picture.value?.official?.accuracyPercent))
 
 const pending = computed(() => {
   const items = []
@@ -63,22 +65,41 @@ const pending = computed(() => {
 
 const chapterCallout = computed(() => {
   const data = picture.value
-  if (!data?.accuracyKnown || !data.weak) return '本学期还没有已提交的练习，正确率暂无数据。'
+  if (!data?.accuracyKnown || !data.weak) return '本学期还没有已提交的练习，章节正确率暂无数据。'
   if (data.weak.delta < 0) {
-    return `${data.weak.chapter}只有 ${data.weak.rate}%，比课程正确率低 ${Math.abs(data.weak.delta)} 个百分点`
+    return `${data.weak.chapter}只有 ${data.weak.rate}%，比练习记录的均值低 ${Math.abs(data.weak.delta)} 个百分点`
   }
-  return `各章都不低于课程正确率 ${data.mean}%`
+  return `各章都不低于练习记录的均值 ${data.mean}%`
 })
 
-const questionCallout = computed(() => {
-  const data = picture.value
-  if (!data?.questions) return '本学期还没有学生提问。'
-  if (!data.ungroundedCount) return '本学期的提问都带回了依据。'
-  if (data.missingHot) {
-    return `${data.ungroundedCount} 问对不上资料。热门里的「${data.missingHot.question}」占 ${data.missingHot.share}%，还没有依据`
-  }
-  return `${data.ungroundedCount} 问对不上资料。`
+const visitCallout = computed(() => {
+  if (listError.value) return '课程进入次数没有读到。'
+  if (!officialFresh.value) return '正在读取本学期的进入次数。'
+  const count = picture.value?.official?.visitCount || 0
+  if (!count) return '本学期没有计入的课程进入。'
+  return `本学期学生进入课程 ${count} 次。`
 })
+
+const materialCallout = computed(() => {
+  const official = picture.value?.official
+  if (!official?.lead) return '这门课还没有资料。'
+  if (!official.materialVisits) return '这些资料还没有学生打开或下载。'
+  const lead = official.lead
+  return `${materialName(lead)} 被打开或下载 ${lead.visitCount} 次，当前 ${lead.favoriteCount} 人收藏。`
+})
+
+const hotCallout = computed(() => {
+  if (listError.value) return '热门问题没有读到。'
+  if (!officialFresh.value) return '正在读取本学期的热门问题。'
+  const hot = picture.value?.official?.hot || []
+  if (!hot.length) return '本学期没有计入的提问。'
+  return `「${hot[0].question}」被问到 ${hot[0].count} 次。`
+})
+
+function materialName(item) {
+  const names = new Set((picture.value?.official?.materials || []).map((row) => row.courseName).filter(Boolean))
+  return names.size > 1 && item.courseName ? `${item.courseName} · ${item.filename}` : item.filename
+}
 
 function signed(value) {
   return value > 0 ? `+${value}` : `${value}`
@@ -90,7 +111,7 @@ function signed(value) {
     <PageHead
       title="工作台"
       en="Overview"
-      description="看本学期里，哪一章没学会，哪些提问还没有依据，以及哪些资料还不能发布。"
+      description="看本学期的课程进入、热门问题和练习正确率，以及资料被打开和收藏的次数。"
     />
 
     <section class="pending-board">
@@ -123,16 +144,41 @@ function signed(value) {
       <div class="desk-grid desk-visit">
         <section class="block">
           <h3>课程到访</h3>
-          <div class="pad">
-            <p class="callout">访问次数还没有记录接口，到访比例暂时算不出来。</p>
-            <p class="quiet">这项要等进入课程的事件。练习正确率和提问依据已经按真实记录计算。</p>
+          <div class="pad visit-body">
+            <div class="visit-rate">
+              <strong>{{ officialFresh ? picture.official.visitCount : '—' }}</strong>
+              <span>进入次数</span>
+            </div>
+            <div>
+              <p class="callout">{{ visitCallout }}</p>
+              <p class="quiet">只计算学生进入课程页。同一进入事件重复提交只计一次。多门课把次数相加。</p>
+            </div>
           </div>
         </section>
         <section class="block">
           <h3>主要在看什么</h3>
-          <div class="pad">
-            <p class="callout">资料访问次数还没有记录，不能按文件名排占用。</p>
-            <p class="quiet">收藏只在学生自己的列表里，教师端看不到全班收藏次数。</p>
+          <div v-if="picture.official.materials.length" class="pad" :class="{ 'mix-body': picture.official.materialVisits }">
+            <div
+              v-if="picture.official.materialVisits"
+              class="donut"
+              :style="{ background: materialDonut(picture.official.materials) }"
+            >
+              <span>{{ picture.official.lead.share }}%</span>
+            </div>
+            <div>
+              <p class="callout">{{ materialCallout }}</p>
+              <ul class="mix-legend">
+                <li v-for="item in picture.official.materials" :key="`${item.courseId}-${item.materialId}`">
+                  <i class="swatch" :style="{ background: item.tone }" />
+                  <span>{{ materialName(item) }}</span>
+                  <b>{{ item.visitCount }} 次 · {{ item.favoriteCount }} 人收藏</b>
+                </li>
+              </ul>
+              <p class="quiet">列表包含尚未发布和已下架的资料。打开、下载和收藏从开始采集起累计，不随时间范围变化。</p>
+            </div>
+          </div>
+          <div v-else class="pad">
+            <p class="callout">这门课还没有资料。</p>
           </div>
         </section>
       </div>
@@ -152,35 +198,24 @@ function signed(value) {
                 <span class="gap-value" :class="{ low: row.chapter === picture.weak.chapter }">{{ signed(row.delta) }}</span>
               </div>
             </div>
-            <p v-if="picture.accuracyKnown" class="quiet">竖线是课程正确率 {{ picture.mean }}%。本学期提交 {{ picture.exercises }} 次。</p>
+            <p v-if="officialFresh" class="quiet">
+              统计接口的课程正确率是 {{ officialAccuracy }}<template v-if="picture.official.answeredCount">（正确 {{ picture.official.correctCount }} / 作答 {{ picture.official.answeredCount }}）</template>。
+              <template v-if="picture.accuracyKnown">竖线是练习记录里的章节均值 {{ picture.mean }}%，本学期提交 {{ picture.exercises }} 次。</template>
+            </p>
           </div>
         </section>
 
         <section class="block">
-          <h3>提问有没有依据</h3>
+          <h3>热门问题</h3>
           <div class="pad">
-            <p class="callout">{{ questionCallout }}</p>
-            <template v-if="picture.questions">
-              <div class="split-meter" aria-hidden="true">
-                <i class="yes" :style="{ width: `${picture.groundedRate}%` }" />
-                <i class="no" />
-              </div>
-              <div class="split-key">
-                <span>有依据 {{ picture.groundedRate }}%</span>
-                <span class="miss">没有依据 {{ picture.ungroundedRate }}%</span>
-              </div>
-              <p class="quiet">
-                已生成 {{ picture.counts.generated }}，仅原文 {{ picture.retrievalCount }}，未找到依据 {{ picture.counts.no_evidence }}，来源已变更 {{ picture.counts.sources_changed }}。
-                <template v-if="picture.hot.length">下面 {{ picture.hot.length }} 个问题占了全部提问的 {{ picture.hotShare }}%。</template>
-              </p>
-              <ul class="hot-share">
-                <li v-for="item in picture.hot" :key="item.question" :class="{ missing: item.missing }">
-                  <span>{{ item.question }}</span>
-                  <b>{{ item.share }}%</b>
-                  <em v-if="item.missing">没有依据</em>
-                </li>
-              </ul>
-            </template>
+            <p class="callout">{{ hotCallout }}</p>
+            <ul v-if="officialFresh && picture.official.hot.length" class="hot-share">
+              <li v-for="item in picture.official.hot" :key="item.question">
+                <span>{{ item.question }}</span>
+                <b>{{ item.count }} 次 · {{ item.share }}%</b>
+              </li>
+            </ul>
+            <p class="quiet">按学生已保存的提问原文计数，没有依据的提问也计入。接口不标记哪一条缺少依据。</p>
           </div>
         </section>
       </div>

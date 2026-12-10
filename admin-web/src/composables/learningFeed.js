@@ -4,7 +4,7 @@ import { getToken } from '../session.js'
 import { redirectIfUnauthorized } from '../utils/authError.js'
 import { useCourseLoader } from './courseLoader.js'
 
-export function useLearningFeed(router) {
+export function useLearningFeed(router, period = ref('本学期')) {
   const scope = useCourseLoader(router)
   const bundle = ref(null)
   const listError = ref('')
@@ -19,7 +19,7 @@ export function useLearningFeed(router) {
     const request = new AbortController()
     current = request
     if (courses.length === 0) {
-      bundle.value = { attempts: [], records: [], failedMaterials: [], failures: [] }
+      bundle.value = { attempts: [], records: [], failedMaterials: [], statistics: [], materialUsage: [], failures: [], loadedPeriod: period.value }
       listError.value = ''
       listing.value = false
       return
@@ -27,7 +27,7 @@ export function useLearningFeed(router) {
     listing.value = true
     listError.value = ''
     try {
-      const next = await loadLearning(token, courses, request.signal)
+      const next = await loadLearning(token, courses, request.signal, period.value)
       if (current !== request || token !== getToken()) return
       bundle.value = next
       listError.value = next.failures[0] || ''
@@ -35,7 +35,7 @@ export function useLearningFeed(router) {
       if (current !== request || token !== getToken()) return
       if (error.name === 'AbortError') return
       if (await redirectIfUnauthorized(error, router, token)) return
-      bundle.value = { attempts: [], records: [], failedMaterials: [], failures: [] }
+      bundle.value = { attempts: [], records: [], failedMaterials: [], statistics: [], materialUsage: [], failures: [] }
       listError.value = error.message || '学习记录加载失败'
     } finally {
       if (current === request) {
@@ -45,7 +45,7 @@ export function useLearningFeed(router) {
     }
   }
 
-  watch([scope.visibleCourses, scope.loading], () => {
+  watch([scope.visibleCourses, scope.loading, period], () => {
     if (!scope.loading.value) refresh()
   }, { deep: true })
 
