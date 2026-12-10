@@ -98,6 +98,8 @@ public class Bm25Engine {
         if (queryTerms.isEmpty() || documents.isEmpty()) {
             return List.of();
         }
+        var evidenceRequirement = CandidateEvidenceConstraints.forQuery(query,
+                text -> tokenize(text, analyzer));
 
         List<IndexedDocument> index = new ArrayList<>(documents.size());
         Map<String, Integer> documentFrequencies = new HashMap<>();
@@ -122,7 +124,8 @@ public class Bm25Engine {
                 }
             }
             index.add(new IndexedDocument(document.id(), frequencies, tokens.size(),
-                    identifiers.isEmpty() || identifierInventory(document.text()).containsAll(identifiers)));
+                    identifiers.isEmpty() || identifierInventory(document.text()).containsAll(identifiers),
+                    evidenceRequirement.evaluate(document.text()).accepted()));
             totalLength += tokens.size();
         }
         if (index.isEmpty()) {
@@ -131,7 +134,9 @@ public class Bm25Engine {
         double averageLength = (double) totalLength / index.size();
         List<Hit> hits = new ArrayList<>();
         for (IndexedDocument document : index) {
-            if (!document.containsRequiredIdentifiers()) continue;
+            // Apply the explicit evidence constraints before Top K, so an
+            // unsupported high-scoring definition cannot displace a usable value.
+            if (!document.containsRequiredIdentifiers() || !document.satisfiesEvidenceConstraint()) continue;
             double score = 0;
             int matched = 0;
             for (String term : queryTerms) {
@@ -255,6 +260,6 @@ public class Bm25Engine {
     }
 
     private record IndexedDocument(String id, Map<String, Integer> frequencies, int length,
-                                   boolean containsRequiredIdentifiers) {
+                                   boolean containsRequiredIdentifiers, boolean satisfiesEvidenceConstraint) {
     }
 }
