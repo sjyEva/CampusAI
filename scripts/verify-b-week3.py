@@ -92,6 +92,10 @@ def verify(base, passwords):
     rows = call("teacher", "GET", first + "/practice-attempts")["data"]
     rows += call("teacher2", "GET", second + "/practice-attempts")["data"]
     assert len(rows) == 3 and sum(r["correct"] for r in rows) == 7 and sum(r["total"] for r in rows) == 10
+    window = "/statistics?from=2000-01-01T00:00:00&until=2100-01-01T00:00:00"
+    for path, expected in [(first, (1, 3, 4)), (second, (2, 4, 6))]:
+        practice = call("admin", "GET", path + window)["data"]["practice"]
+        assert (practice["submissionCount"], practice["correctCount"], practice["answeredCount"]) == expected
     for user, expected, count in [("student", ["CS07", "SE03"], 2), ("student2", ["SE07"], 1)]:
         history = call(user, "GET", "/campusai/practice-attempts")["data"]
         assert len(history) == count and all(r["studentUsername"] == user for r in history)

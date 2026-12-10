@@ -12,4 +12,4 @@ spring:
       connection-init-sql: SET search_path TO campusai
   sql:
     init:
-      schema-locations: classpath:db/postgresql/schema.sql,classpath:db/migration/V20261209__course_practice.sql
+      schema-locations: classpath:db/postgresql/schema.sql,classpath:db/migration/V20261208__campus_account_management.sql,classpath:db/migration/V20261209__course_practice.sql,classpath:db/migration/V20261209__course_visit.sql,classpath:db/migration/V20261210__material_visit.sql

@@ -134,11 +134,13 @@ import MaterialList from '../../components/MaterialList.vue'
 import PracticePanel from '../../components/PracticePanel.vue'
 import { courseFavoriteState, refreshCourseFavorites, saveStudyFavorite, studyFavorites } from '../../api/favorites.js'
 import { studentSession } from '../../api/session.js'
+import { newId } from '../../utils/files.js'
 import { materialUrl, searchCourseMaterials, sourceLocation, studyChapters, studyCourse, studyMaterials } from '../../api/study.js'
 import { feedbackKinds, getWorkspace, localDate, readingProgress, sameReadingMaterial, submitFeedback } from '../../api/workspace.js'
 import { courseTabs as tabs, markUsageGuideSeen, navigate, needsUsageGuide, newEntry, queueUsageGuideHomeStep, readEntry, tell } from '../../utils/study-ui.js'
 
 const courseId = ref('')
+const visitId = newId()
 const course = ref(null)
 const session = shallowRef(null)
 const workspace = ref(null)
@@ -236,7 +238,7 @@ async function load() {
   try {
     session.value = await studentSession()
     workspace.value = getWorkspace(session.value)
-    course.value = await studyCourse(session.value, courseId.value)
+    course.value = await studyCourse(session.value, courseId.value, visitId)
     void refreshCourseFavorites(session.value)
     loadChapters()
     loadMaterials()
