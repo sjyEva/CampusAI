@@ -81,6 +81,8 @@ def verify(base, passwords):
         if label == "A2":
             call("student2", "POST", submit, body, 404)
         if label == "A1":
+            # An unenrolled student cannot submit even with a valid practice ID and answers.
+            call("student2", "POST", submit, body, 404)
             call("teacher", "PUT", first + "/questions/" + ids["CS01"], dict(forms["CS01"], correct=0))
             call("teacher", "DELETE", first + "/questions/" + ids["CS08"])
         with ThreadPoolExecutor(max_workers=4) as pool:
@@ -90,6 +92,9 @@ def verify(base, passwords):
         assert (result["correct"], result["total"]) == (expected, len(answers))
         assert result["score"] == round(100 * expected / len(answers))
     rows = call("teacher", "GET", first + "/practice-attempts")["data"]
+    assert call("admin", "GET", first + "/practice-attempts")["data"] == rows
+    call("teacher2", "GET", first + "/practice-attempts", code=404)
+    call("student", "GET", first + "/practice-attempts", code=403)
     rows += call("teacher2", "GET", second + "/practice-attempts")["data"]
     assert len(rows) == 3 and sum(r["correct"] for r in rows) == 7 and sum(r["total"] for r in rows) == 10
     window = "/statistics?from=2000-01-01T00:00:00&until=2100-01-01T00:00:00"
