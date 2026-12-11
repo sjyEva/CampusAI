@@ -29,12 +29,12 @@
 | Maven | 3.9.x |
 | Node.js | 22 LTS，至少 22.12.0 |
 | npm | 随 Node.js 安装 |
-| PowerShell | 7，RAG 演示启停脚本要求 7.4 或以上 |
+| PowerShell | 7，Supabase 统一启动和 RAG 演示启停脚本要求 7.4 或以上 |
 | 微信开发者工具 | 小程序调试使用，需要团队可用的 AppID 或测试账号 |
 
 首次安装需要能访问 Maven Central 和 npm registry。Windows 下若 `npm.ps1` 被执行策略拦截，可使用下文的 `npm.cmd`。macOS、Linux 使用 `npm` 执行同名命令。
 
-以下启动步骤分别在三个终端执行。每个终端先进入仓库根目录。
+在仓库根目录检查本机工具版本。
 
 ```powershell
 java -version
@@ -43,16 +43,39 @@ node --version
 npm.cmd --version
 ```
 
-### 启动入口与清理判断
+### 统一启动三端（本机 Windows PowerShell）
 
-连接共享 Supabase 时，先按 [Supabase 连接说明](supabase.md#连接已有联调库)在后端终端配置 JDBC 和 `postgresql` profile，再启动 Spring Boot。管理端与学生端连接的是 Java 的 HTTP 接口，各自沿用下方启动步骤。小程序用微信开发者工具预览时选择 `dev:mp-weixin`，浏览器联调选择 `dev:h5`。
+首次在仓库根目录安装两个前端的依赖，再创建本地配置。已有 `.env` 时直接编辑该文件。
+
+```powershell
+npm.cmd --prefix admin-web ci
+npm.cmd --prefix student-miniapp ci
+if (-not (Test-Path -LiteralPath .env)) {
+    Copy-Item -LiteralPath .env.example -Destination .env
+}
+```
+
+按 [Supabase 连接说明](supabase.md#连接已有联调库)填写 `.env` 中的 `CAMPUSAI_JDBC_URL` 和 `CAMPUSAI_JDBC_USERNAME`。JDBC 地址使用 Session Pooler 和 `sslmode=verify-full`，启动脚本默认使用仓库提供的根证书。`.env` 由 Git 忽略，后端数据库角色的密码在启动提示中隐藏输入。
+
+```powershell
+pwsh -File ./scripts/start-campusai.ps1
+```
+
+脚本打包并启动 Spring Boot，使用 `postgresql` profile 连接已初始化的 Supabase。后端就绪后，脚本启动管理端和微信小程序持续编译。
+
+- 后端就绪地址是 [http://127.0.0.1:8080/readyz](http://127.0.0.1:8080/readyz)，管理端地址是 [http://127.0.0.1:5173](http://127.0.0.1:5173)。
+- 按[学生端说明](student-miniapp.md#启动)配置团队 AppID。首次编译完成后，在微信开发者工具中导入 `student-miniapp/dist/dev/mp-weixin`。
+- 保持启动窗口打开。按 `Ctrl+C` 停止本次启动的三端。端口冲突、打包失败或就绪超时时，按终端提示检查 `backend/target/local-dev/` 下的对应日志。浏览器联调学生端可以使用下方的 H5 单端命令。
+
+### 启动入口与清理判断
 
 | 入口 | 实际用途 | 保留判断 |
 | --- | --- | --- |
+| `pwsh -File ./scripts/start-campusai.ps1` | 连接共享 Supabase，同时启动后端、管理端和微信小程序持续编译。 | Windows 本机三端联调入口。 |
 | `mvn.cmd -f backend/pom.xml spring-boot:run` | 启动 Java 后端，默认端口 8080。未指定 profile 和 JDBC 配置时使用 H2，`postgresql` profile 用于直连 Supabase。 | 日常开发及共享库联调入口。`backend/mvnw.cmd` 和 `backend/mvnw` 是对应平台的 Maven Wrapper，也供构建脚本使用。 |
 | `npm.cmd --prefix admin-web run dev` | 启动管理端 Web，默认端口 5173，`/api` 转发给 Java 后端。 | 保留，命令由管理端 `package.json` 定义。 |
 | `npm.cmd --prefix student-miniapp run dev:mp-weixin` 或 `npm.cmd --prefix student-miniapp run dev:h5` | 分别编译微信小程序开发产物或启动默认端口为 5174 的学生 H5。 | 保留，按联调平台选择。[学生端操作](student-miniapp.md#启动) |
-| `scripts/start-rag-demo.ps1` | 启动 RAG 后端和 `/rag-demo.html`，默认端口 18080，使用 `backend/data/` 中的 H2 文件库。`-Background` 让后端在后台运行，`-SkipBuild` 复用已有 JAR。 | 保留，供本机 RAG 演示使用。该脚本指定 H2，Supabase 联调使用本节开头的 Spring Boot 入口。 |
+| `scripts/start-rag-demo.ps1` | 启动 RAG 后端和 `/rag-demo.html`，默认端口 18080，使用 `backend/data/` 中的 H2 文件库。`-Background` 让后端在后台运行，`-SkipBuild` 复用已有 JAR。 | 保留，供本机 RAG 演示使用。 |
 | `scripts/stop-rag-demo.ps1` | 按记录的进程及端口停止 RAG 演示后端和配套隧道。自定义启动端口时，停止命令传同一个 `-Port`。 | 与 `start-rag-demo.ps1` 配套保留。 |
 | `scripts/rag-processes.ps1` | 为 RAG 启停脚本提供进程识别、状态写入和启动锁等公共函数。 | 启停脚本共同依赖，随调用方维护。 |
 | `scripts/start-rag-public.ps1` | 在已用 `start-rag-demo.ps1 -PublicAccess -Background` 启动演示后端后，接入临时公网入口。 | 仍需要临时公网演示时保留。确认退役后与看护脚本、部署文档一起处理。[公网联调说明](rag/deployment.md#启动与停止) |
@@ -61,13 +84,13 @@ npm.cmd --version
 | `backend/Dockerfile` | 构建并启动 Java 容器，供 Render 等 Docker 部署使用。运行环境通过 profile 选择数据库。 | 部署入口，保留。 |
 | `node prototypes/student-miniapp/serve.mjs` | 在默认端口 5180 提供学生端 HTML 原型，可转发到已运行的后端。 | 课程仍需展示或复核该原型时保留。 |
 
-历史三端脚本 `scripts/start-local-demo.ps1` 见维护者本机 Git 提交 `4f75aa2`。它一次启动 H2 内存库后端、管理端和学生 H5，占用 8080、5173、5174，支持 `-CheckOnly`、`-SkipBuild` 和 `-Stop`。这份脚本用于本地展示，可保留在本地 Git 历史中。日常共享库联调使用上表的三个入口。
+历史三端脚本 `scripts/start-local-demo.ps1` 见维护者本机 Git 提交 `4f75aa2`。它一次启动 H2 内存库后端、管理端和学生 H5，占用 8080、5173、5174，支持 `-CheckOnly`、`-SkipBuild` 和 `-Stop`。这份脚本用于本地展示，可保留在本地 Git 历史中。
 
 `backend/target/` 中的 JAR 是构建产物，`main-http-verification.ps1`、`office-preview-evidence/verify-container.ps1` 等属于本机验收。旧副本与日志可在确认相关进程已结束、验收结果已归档后清理。保留运行中的 JAR、RAG 的 PID 与状态文件，以及 `backend/data/` 中需要保留的 H2 数据。仓库中的 `verify-*.ps1`、`verify-postgres-runtime.py` 和 `rehearse-f-release.py` 分别用于接口验证、独立 PostgreSQL 验证和恢复演练，按对应复验用途保留。
 
 ## 3 启动后端
 
-共享数据库联调按 [本机 Java 直连 Supabase](supabase.md) 启动。以下命令用于 H2 本机样例和日常单机开发。
+需要单独启动后端连接共享数据库时，参考[本机 Java 直连 Supabase](supabase.md)。以下命令用于 H2 本机样例和日常单机开发。
 
 在第一个终端执行。
 
