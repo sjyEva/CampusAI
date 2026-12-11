@@ -18,7 +18,7 @@
 
 - [本地运行指南](docs/run-guide.md)覆盖后端、管理端和学生端的启动与验证。本机默认使用 H2 内存库。
 - [文档索引](docs/README.md)汇总各端接入说明、共享部署和历周交付。
-- [Office 预览接口](docs/rag/api.md#管理端-office-原版式预览)供有资料管理权限的教师及管理员读取 DOCX、PPT、PPTX 的 PDF 预览。管理端弹窗通过该接口接入，Docker 安装与中文字体配置见[部署说明](docs/supabase.md#部署共享-java-后端)。
+- 有资料管理权限的教师及管理员可通过后端获取 DOCX、PPT、PPTX 的 PDF 预览。管理端弹窗可按 [Office 预览接口](docs/rag/api.md#管理端-office-原版式预览)接入。Docker 安装及中文字体配置见[部署说明](docs/supabase.md#部署共享-java-后端)。
 - [RAG 模块](docs/rag/README.md)说明资料发布、检索、原文引用和模型配置。模型未配置时，服务端可返回课程检索原文。
 
 账号、模型及数据库的真实凭据通过本机环境或部署环境配置。账号与权限约定、任务分支和 PR 评审流程见 [AGENTS.md](AGENTS.md)。
