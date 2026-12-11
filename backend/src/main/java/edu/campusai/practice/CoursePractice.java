@@ -90,6 +90,7 @@ public class CoursePractice {
                 rs.getString(3), decode(rs.getString(4))), params);
     }
 
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public List<Question> bank(Account actor, long course) {
         management.managed(actor, course);
         return questions(course, null);
@@ -102,7 +103,7 @@ public class CoursePractice {
 
     @Transactional
     public Question save(Account actor, long course, String id, Form form) {
-        management.managed(actor, course);
+        management.managedForUpdate(actor, course);
         Chapter scope = chapter(course, form.chapterId());
         if (!"single".equals(form.type()) && !"boolean".equals(form.type()))
             throw new RagException(400, "请选择单选题或判断题");
@@ -132,7 +133,7 @@ public class CoursePractice {
 
     @Transactional
     public void remove(Account actor, long course, String id) {
-        management.managed(actor, course);
+        management.managedForUpdate(actor, course);
         if (db.update("DELETE FROM campus_question WHERE course_id=? AND id=?", course, id) == 0)
             throw new RagException(404, "本课程没有这道题");
     }

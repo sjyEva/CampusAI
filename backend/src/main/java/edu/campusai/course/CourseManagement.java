@@ -13,6 +13,7 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.security.core.userdetails.UsernameNotFoundException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 @Service
@@ -55,17 +56,27 @@ public class CourseManagement {
         return managed(actor, id);
     }
 
+    @Transactional(readOnly = true)
     public ManagedCourse managed(Account actor, long id) {
+        return findManagedCourse(actor, id, SELECT_COURSE);
+    }
+
+    @Transactional(propagation = Propagation.MANDATORY)
+    public ManagedCourse managedForUpdate(Account actor, long id) {
+        return findManagedCourse(actor, id, SELECT_COURSE + " FOR UPDATE");
+    }
+
+    private ManagedCourse findManagedCourse(Account actor, long id, String sql) {
         if (!actor.role().equals("teacher") && !actor.role().equals("admin"))
             throw new RagException(403, "需要课程管理权限");
-        return jdbc.sql(SELECT_COURSE + " FOR UPDATE").param(id).query(ManagedCourse.class).optional()
+        return jdbc.sql(sql).param(id).query(ManagedCourse.class).optional()
                 .filter(course -> actor.role().equals("admin") || course.teacherUsername().equals(actor.userName()))
                 .orElseThrow(() -> new RagException(404, "课程不存在或无管理权限"));
     }
 
     @Transactional(isolation = Isolation.READ_COMMITTED)
     public ManagedCourse edit(Account actor, long id, CourseForm form) {
-        var current = managed(actor, id);
+        var current = managedForUpdate(actor, id);
         String owner = current.teacherUsername();
         if (form.teacherUsername() != null && !owner.equals(form.teacherUsername())) {
             requireRole(actor, "admin");
@@ -86,7 +97,7 @@ public class CourseManagement {
     @Transactional(isolation = Isolation.READ_COMMITTED)
     public void delete(Account actor, long id) {
         try {
-            managed(actor, id);
+            managedForUpdate(actor, id);
             // Remove restrictive foreign keys before the course. Existing cascades remove
             // material content dependencies, practice items, invitations, Q&A and visits.
             jdbc.sql("DELETE FROM rag_material WHERE course_id=?").param(id).update();
@@ -103,7 +114,7 @@ public class CourseManagement {
     }
 
     public CourseRepository.ChapterSummary chapter(Account actor, long courseId, Long chapterId, ChapterForm form) {
-        managed(actor, courseId);
+        managedForUpdate(actor, courseId);
         if (chapterId == null) {
             long id = newId();
             var result = new CourseRepository.ChapterSummary(id, text(form.title(), 120), order(form.sortOrder()));
@@ -123,7 +134,7 @@ public class CourseManagement {
     }
 
     public Invitation rotate(Account actor, long courseId) {
-        managed(actor, courseId);
+        managedForUpdate(actor, courseId);
         String code = UUID.randomUUID().toString().replace("-", "").substring(0, 16).toUpperCase(Locale.ROOT);
         jdbc.sql("DELETE FROM campus_course_invitation WHERE course_id=?").param(courseId).update();
         jdbc.sql("INSERT INTO campus_course_invitation (course_id, join_code) VALUES (?,?)").params(courseId, code).update();
