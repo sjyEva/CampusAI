@@ -171,7 +171,10 @@ function signed(value) {
                 <li v-for="item in picture.official.materials" :key="`${item.courseId}-${item.materialId}`">
                   <i class="swatch" :style="{ background: item.tone }" />
                   <span>{{ materialName(item) }}</span>
-                  <b>{{ item.visitCount }} 次 · {{ item.favoriteCount }} 人收藏</b>
+                  <span class="mix-meta">
+                    <b>{{ item.visitCount }} 次</b>
+                    <b>{{ item.favoriteCount }} 人收藏</b>
+                  </span>
                 </li>
               </ul>
               <p class="quiet">列表包含尚未发布和已下架的资料。打开、下载和收藏从开始采集起累计，不随时间范围变化。</p>

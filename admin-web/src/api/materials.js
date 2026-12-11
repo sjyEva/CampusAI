@@ -71,13 +71,36 @@ export function deleteMaterial(token, courseId, material) {
   })
 }
 
-export async function downloadMaterial(token, courseId, material) {
+const imageTypes = {
+  png: 'image/png',
+  jpg: 'image/jpeg',
+  jpeg: 'image/jpeg',
+  gif: 'image/gif',
+  webp: 'image/webp',
+  bmp: 'image/bmp',
+}
+
+export function materialPreviewKind(filename) {
+  const ext = String(filename || '').split('.').pop().toLowerCase()
+  if (ext === 'txt') return { kind: 'text' }
+  if (ext === 'pdf') return { kind: 'pdf', type: 'application/pdf' }
+  if (imageTypes[ext]) return { kind: 'image', type: imageTypes[ext] }
+  if (['doc', 'docx', 'ppt', 'pptx', 'xls', 'xlsx'].includes(ext)) return { kind: 'office' }
+  return { kind: 'unknown' }
+}
+
+export function fetchMaterialFile(token, courseId, material) {
   const version = encodeURIComponent(material.version)
-  const blob = await request({
+  return request({
     url: coursePath(courseId, `/materials/${encodeURIComponent(material.id)}/file?version=${version}`),
     token,
     responseType: 'blob',
+    timeoutMs: 120000,
   })
+}
+
+export async function downloadMaterial(token, courseId, material) {
+  const blob = await fetchMaterialFile(token, courseId, material)
   const url = URL.createObjectURL(blob)
   const link = document.createElement('a')
   link.href = url
