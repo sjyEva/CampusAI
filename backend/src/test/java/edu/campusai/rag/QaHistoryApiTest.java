@@ -3,7 +3,7 @@ package edu.campusai.rag;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
-import edu.campusai.auth.DemoAccounts;
+import edu.campusai.auth.Accounts;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -50,7 +50,7 @@ class QaHistoryApiTest {
     @Autowired JdbcClient jdbc;
     @Autowired DataSource dataSource;
     @Autowired FeedbackRaceRepository records;
-    @Autowired DemoAccounts accounts;
+    @Autowired Accounts accounts;
     @Autowired RagMaterialService materials;
     private String student;
     private String student2;

@@ -3,6 +3,7 @@ package edu.campusai.auth;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.core.io.ClassPathResource;
@@ -15,6 +16,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.List;
 import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -43,6 +45,40 @@ class AccountApiTest {
     @Autowired private ObjectMapper json;
     @Autowired private JdbcClient jdbc;
     @Autowired private PasswordEncoder encoder;
+    @Autowired private DemoAccountInitializer fixtureInitializer;
+    @Value("${campusai.dev-password}") private String testFixturePassword;
+
+    @Test
+    void fixtureLoginUsesDatabasePasswordAndKeepsAdminIdentity() throws Exception {
+        jdbc.sql("UPDATE campus_account SET password_hash = ?, nickname = NULL WHERE user_id = 1")
+                .param(encoder.encode(PASSWORD)).update();
+
+        String token = login("admin", PASSWORD);
+        mvc.perform(get("/getInfo").header(HttpHeaders.AUTHORIZATION, token))
+                .andExpect(jsonPath("$.user.userId").value(1))
+                .andExpect(jsonPath("$.user.userName").value("admin"))
+                .andExpect(jsonPath("$.roles[0]").value("admin"));
+        fixtureInitializer.afterSingletonsInstantiated();
+        mvc.perform(get("/getInfo").header(HttpHeaders.AUTHORIZATION, login("admin", PASSWORD)))
+                .andExpect(jsonPath("$.user.nickName").value("系统管理员"));
+        mvc.perform(post("/login").contentType(APPLICATION_JSON)
+                        .content(json.writeValueAsString(Map.of("username", "admin", "password", testFixturePassword))))
+                .andExpect(jsonPath("$.code").value(401));
+    }
+
+    @Test
+    void allFixtureAccountsUseTheSameTestPasswordAndRetainTheirIdsAndRoles() throws Exception {
+        record Fixture(String username, int id, String role) {
+        }
+        for (var fixture : List.of(
+                new Fixture("admin", 1, "admin"), new Fixture("teacher", 2, "teacher"),
+                new Fixture("student", 3, "student"), new Fixture("student2", 4, "student"),
+                new Fixture("teacher2", 5, "teacher"))) {
+            mvc.perform(get("/getInfo").header(HttpHeaders.AUTHORIZATION, login(fixture.username(), testFixturePassword)))
+                    .andExpect(jsonPath("$.user.userId").value(fixture.id()))
+                    .andExpect(jsonPath("$.roles[0]").value(fixture.role()));
+        }
+    }
 
     @Test
     void registeredStudentCanLogInAndJoinACourseWithStudentPermissions() throws Exception {

@@ -1,8 +1,4 @@
 # Only for the dedicated week-two demonstration database.
-campusai:
-  public-demo: true
-  demo-passwords:
-    teacher2: ${CAMPUSAI_TEACHER2_PASSWORD:}
 spring:
   sql:
     init:

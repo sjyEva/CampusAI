@@ -53,14 +53,15 @@ try {
         }
         if ($PublicAccess) {
             $accounts = Read-RagAccountPasswords
-            foreach ($name in @('admin','teacher','student','student2')) {
+            foreach ($name in @('admin','teacher','student','student2','teacher2')) {
                 $childEnvironment['CAMPUSAI_' + $name.ToUpperInvariant() + '_PASSWORD'] = $accounts[$name]
                 $childEnvironment['CAMPUSAI_DEMO_PASSWORDS_' + $name.ToUpperInvariant()] = $accounts[$name]
             }
         }
     } elseif ($PublicAccess) { throw '此公网演示启动器使用 Windows 当前用户加密配置。' }
     $javaExecutable = (Get-Command java -ErrorAction Stop).Source
-    $javaArguments = @('-Dfile.encoding=UTF-8','-jar','target/campusai-backend-0.1.0-SNAPSHOT.jar',"--server.port=$Port",'--server.address=127.0.0.1','--spring.datasource.url=jdbc:h2:file:./data/rag-demo;MODE=MySQL','--logging.file.name=target/rag-demo.log')
+    $databaseName = if ($PublicAccess) { 'rag-demo-public' } else { 'rag-demo' }
+    $javaArguments = @('-Dfile.encoding=UTF-8','-jar','target/campusai-backend-0.1.0-SNAPSHOT.jar',"--server.port=$Port",'--server.address=127.0.0.1',"--spring.datasource.url=jdbc:h2:file:./data/$databaseName;MODE=MySQL",'--logging.file.name=target/rag-demo.log')
     if ($PublicAccess) {
         $javaArguments += @(
             '--server.forward-headers-strategy=native',
@@ -98,7 +99,7 @@ try {
     Set-Content -LiteralPath $pidPath -Value $service.Id
     $ready = $true
     Write-Host "演示地址：http://127.0.0.1:$Port/rag-demo.html"
-    Write-Host '资料保存在 backend/data/rag-demo；模型密钥未放入启动参数。'
+    Write-Host "资料保存在 backend/data/$databaseName"
     Write-Host "后端已就绪，实际监听进程：$($service.Id)"
 } finally {
     $childEnvironment.Clear()

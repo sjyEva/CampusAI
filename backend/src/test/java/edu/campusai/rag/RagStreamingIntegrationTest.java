@@ -3,7 +3,7 @@ package edu.campusai.rag;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.sun.net.httpserver.HttpServer;
-import edu.campusai.auth.DemoAccounts;
+import edu.campusai.auth.Accounts;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -53,7 +53,7 @@ class RagStreamingIntegrationTest {
     @LocalServerPort private int port;
     @Autowired private ObjectMapper json;
     @Autowired private RagMaterialService materials;
-    @Autowired private DemoAccounts accounts;
+    @Autowired private Accounts accounts;
     @Autowired private JdbcClient jdbc;
     @Value("${campusai.dev-password}") private String fixturePassword;
     private final HttpClient client = HttpClient.newHttpClient();

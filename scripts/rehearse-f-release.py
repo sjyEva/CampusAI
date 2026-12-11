@@ -203,6 +203,7 @@ def main():
             pg_version = cn.execute("SHOW server_version").fetchone()[0]
         env = {k: v for k, v in os.environ.items() if not k.startswith(("CAMPUSAI_", "SPRING_", "PG"))}
         env.update(SPRING_PROFILES_ACTIVE="postgresql,week2-qa", CAMPUSAI_ADDRESS="127.0.0.1",
+                   CAMPUSAI_PUBLIC_DEMO="true",
                    CAMPUSAI_PORT=str(port()), CAMPUSAI_JDBC_USERNAME="campusai_backend", CAMPUSAI_JDBC_PASSWORD=runtime_pw,
                    PGHOST="127.0.0.1", PGPORT=pgport, PGUSER="campusai_backend", PGPASSWORD=runtime_pw,
                    NO_PROXY="localhost,127.0.0.1", PYTHONUTF8="1")
