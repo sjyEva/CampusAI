@@ -161,14 +161,14 @@ export function presentOfficial(statistics, materials) {
     .sort((a, b) => b.visitCount - a.visitCount
       || String(a.filename).localeCompare(String(b.filename), 'zh'))
   const visitTotal = ranked.reduce((sum, row) => sum + row.visitCount, 0)
-  const materialRows = ranked
-    .filter((row) => row.visitCount > 0)
-    .slice(0, 5)
-    .map((row, index) => ({
-      ...row,
-      share: percent(row.visitCount, visitTotal),
-      tone: tones[index % tones.length],
-    }))
+  const decorate = (row, index) => ({
+    ...row,
+    share: percent(row.visitCount, visitTotal),
+    tone: tones[index % tones.length],
+  })
+  const viewed = ranked.filter((row) => row.visitCount > 0)
+  const materialRows = viewed.slice(0, 5).map(decorate)
+  const allMaterials = ranked.map(decorate)
   return {
     visitCount,
     submissionCount,
@@ -177,6 +177,7 @@ export function presentOfficial(statistics, materials) {
     accuracyPercent: answeredCount === 0 ? null : (100 * correctCount) / answeredCount,
     hot,
     materials: materialRows,
+    allMaterials,
     materialVisits: visitTotal,
     hasMaterials: ranked.length > 0,
     lead: materialRows[0] || null,

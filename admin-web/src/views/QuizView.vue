@@ -258,7 +258,7 @@ function optionText(item, index) {
     <p v-if="coursesLoading || listing" class="foot">正在读取题库…</p>
     <div v-else-if="coursesError || listError" class="foot">
       <p class="error" role="alert">{{ coursesError || listError }}</p>
-      <el-button class="btn-ghost" @click="coursesError ? load() : refresh()">重新加载</el-button>
+      <el-button class="btn-ghost" @click="coursesError ? load({ force: true }) : refresh()">重新加载</el-button>
     </div>
     <div class="sheet">
       <table class="data">

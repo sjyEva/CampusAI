@@ -175,7 +175,7 @@ async function submitCreate() {
     })
     creating.value = false
     toast('课程已创建')
-    await load()
+    await load({ force: true })
   } catch (err) {
     if (await redirectIfUnauthorized(err, router, token)) return
     toast(err.message || '创建失败')
@@ -218,7 +218,7 @@ async function submitEdit() {
     await updateCourse(token, form.value.id, body)
     editing.value = false
     toast('课程已保存')
-    await load()
+    await load({ force: true })
   } catch (err) {
     if (await redirectIfUnauthorized(err, router, token)) return
     toast(err.message || '保存失败')
@@ -247,7 +247,7 @@ async function confirmDelete() {
     deleteTarget.value = null
     delete invitations.value[course.id]
     toast('课程已删除')
-    await load()
+    await load({ force: true })
   } catch (err) {
     if (await redirectIfUnauthorized(err, router, token)) return
     deleteError.value = err.message || '删除课程失败'

@@ -679,7 +679,27 @@ tbody tr:hover { background: rgba(22, 21, 19, 0.04); }
   line-height: 1.45;
 }
 .quiet { margin: 0; color: #8a847c; font-size: 12px; }
-.mix-legend + .quiet { margin-top: 14px; }
+.mix-legend + .quiet,
+.mix-foot { margin-top: 14px; }
+.mix-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+}
+.mix-foot .quiet { margin: 0; }
+.mix-legend-dialog {
+  max-height: 56vh;
+  overflow: auto;
+  margin-top: 12px;
+  padding-right: 4px;
+}
+.desk-page.is-updating .desk-grid,
+.desk-page.is-updating .pending-board {
+  opacity: 0.72;
+  transition: opacity 0.2s ease;
+}
 .visit-body,
 .mix-body {
   display: grid;
