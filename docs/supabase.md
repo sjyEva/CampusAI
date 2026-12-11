@@ -12,7 +12,7 @@
 SPRING_PROFILES_ACTIVE=postgresql
 CAMPUSAI_JDBC_URL=jdbc:postgresql://<SESSION_POOLER_HOST>:5432/postgres?sslmode=verify-full&sslrootcert=C:/path/to/supabase-ca.crt
 CAMPUSAI_JDBC_USERNAME=campusai_backend.<PROJECT_REF>
-CAMPUSAI_JDBC_PASSWORD=<后端专用数据库角色的密码>
+CAMPUSAI_JDBC_PASSWORD=<后端专用数据库角色的密码>（在微信里公告拿）
 ~~~
 
 在本地 Windows PowerShell 的仓库根目录启动。
