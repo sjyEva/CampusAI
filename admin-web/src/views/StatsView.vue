@@ -1,9 +1,10 @@
 <script setup>
 import { computed, ref } from 'vue'
 import { useRouter } from 'vue-router'
+import MaterialWatchPanel from '../components/MaterialWatchPanel.vue'
 import PageHead from '../components/PageHead.vue'
 import { useLearningFeed } from '../composables/learningFeed.js'
-import { accuracyText, formatWhen, materialDonut, summarizeLearning } from '../learning.js'
+import { accuracyText, formatWhen, summarizeLearning } from '../learning.js'
 
 const router = useRouter()
 const period = ref('近 7 天')
@@ -25,6 +26,7 @@ const shownCourses = computed(() => (visibleCourses.value.length ? visibleCourse
 const picture = computed(() => summarizeLearning(bundle.value, period.value))
 const officialFresh = computed(() => bundle.value?.loadedPeriod === period.value)
 const officialAccuracy = computed(() => accuracyText(picture.value?.official?.accuracyPercent))
+const updating = computed(() => (loading.value || listing.value) && Boolean(picture.value))
 
 const chapterCallout = computed(() => {
   const data = picture.value
@@ -60,7 +62,8 @@ const hotCallout = computed(() => {
 })
 
 function materialName(item) {
-  const names = new Set((picture.value?.official?.materials || []).map((row) => row.courseName).filter(Boolean))
+  const rows = picture.value?.official?.allMaterials || picture.value?.official?.materials || []
+  const names = new Set(rows.map((row) => row.courseName).filter(Boolean))
   return names.size > 1 && item.courseName ? `${item.courseName} · ${item.filename}` : item.filename
 }
 
@@ -77,10 +80,15 @@ function signed(value) {
 function optionText(item, index) {
   return item.options?.[index] ?? '—'
 }
+
+function retry() {
+  if (error.value) load({ force: true })
+  else refresh()
+}
 </script>
 
 <template>
-  <div class="desk-page">
+  <div class="desk-page" :class="{ 'is-updating': updating }">
     <PageHead
       title="学习统计"
       en="Statistics"
@@ -94,9 +102,9 @@ function optionText(item, index) {
     </PageHead>
 
     <p v-if="error || listError" class="error" role="alert">{{ error || listError }}</p>
-    <button v-if="error || listError" class="text-btn" type="button" @click="error ? load() : refresh()">重新加载</button>
+    <button v-if="error || listError" class="text-btn" type="button" @click="retry">重新加载</button>
     <div v-else class="scope-pills">
-      <span>{{ loading || listing ? '正在读取课程' : `${scopeLabel} · ${period}` }}</span>
+      <span>{{ listing && !picture ? '正在读取课程' : updating ? `正在更新 · ${period}` : `${scopeLabel} · ${period}` }}</span>
       <em v-for="course in shownCourses" :key="course.id">{{ course.courseCode }} {{ course.name }}</em>
     </div>
 
@@ -117,32 +125,13 @@ function optionText(item, index) {
         </section>
         <section class="block">
           <h3>主要在看什么</h3>
-          <div v-if="picture.official.materials.length" class="pad" :class="{ 'mix-body': picture.official.materialVisits }">
-            <div
-              v-if="picture.official.materialVisits"
-              class="donut"
-              :style="{ background: materialDonut(picture.official.materials) }"
-            >
-              <span>{{ picture.official.lead.share }}%</span>
-            </div>
-            <div>
-              <p class="callout">{{ materialCallout }}</p>
-              <ul class="mix-legend">
-                <li v-for="item in picture.official.materials" :key="`${item.courseId}-${item.materialId}`">
-                  <i class="swatch" :style="{ background: item.tone }" />
-                  <span>{{ materialName(item) }}</span>
-                  <span class="mix-meta">
-                    <b>{{ item.visitCount }} 次</b>
-                    <b>{{ item.favoriteCount }} 人收藏</b>
-                  </span>
-                </li>
-              </ul>
-              <p class="quiet">只显示学生打开或下载过的资料，最多 5 条。次数从开始采集起累计，不随上面的时间范围变化。</p>
-            </div>
-          </div>
-          <div v-else class="pad">
-            <p class="callout">{{ materialCallout }}</p>
-          </div>
+          <MaterialWatchPanel
+            :materials="picture.official.materials"
+            :all-materials="picture.official.allMaterials"
+            :material-visits="picture.official.materialVisits"
+            :callout="materialCallout"
+            quiet="只显示学生打开或下载过的资料，最多 5 条。次数从开始采集起累计，不随上面的时间范围变化。"
+          />
         </section>
       </div>
 

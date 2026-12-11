@@ -35,7 +35,10 @@ export function useLearningFeed(router, period = ref('本学期')) {
       if (current !== request || token !== getToken()) return
       if (error.name === 'AbortError') return
       if (await redirectIfUnauthorized(error, router, token)) return
-      bundle.value = { attempts: [], records: [], failedMaterials: [], statistics: [], materialUsage: [], failures: [] }
+      // Keep the last successful board visible when a refresh fails.
+      if (!bundle.value) {
+        bundle.value = { attempts: [], records: [], failedMaterials: [], statistics: [], materialUsage: [], failures: [] }
+      }
       listError.value = error.message || '学习记录加载失败'
     } finally {
       if (current === request) {
@@ -47,9 +50,11 @@ export function useLearningFeed(router, period = ref('本学期')) {
 
   watch([scope.visibleCourses, scope.loading, period], () => {
     if (!scope.loading.value) refresh()
-  }, { deep: true })
+  }, { deep: true, immediate: true })
 
-  onMounted(scope.load)
+  onMounted(() => {
+    scope.load()
+  })
 
   return { ...scope, bundle, listError, listing, refresh }
 }

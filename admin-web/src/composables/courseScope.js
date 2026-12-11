@@ -28,12 +28,14 @@ export function useCourseScope() {
     return options.value.find((option) => option.value === selectedId.value)?.label || '全部负责课程'
   })
 
-  async function load() {
+  async function load({ force = false } = {}) {
     const token = getToken()
     if (!token) {
       resetCourseScope()
       return
     }
+    // Keep the last course list while navigating between pages.
+    if (!force && courses.value.length && !error.value) return
     cancelLoad()
     const request = { controller: new AbortController() }
     activeRequest = request
