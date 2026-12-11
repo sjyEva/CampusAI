@@ -346,7 +346,7 @@ function optionText(item, index) {
     </el-dialog>
 
     <el-dialog :model-value="Boolean(deleteRow)" title="删除题目" width="480px" class="glass-dialog" align-center @close="deleteRow = null">
-      <p class="dialog-note">确定删除「{{ deleteRow?.content?.prompt }}」？已经发出的练习仍按原题保留。</p>
+      <p class="dialog-note">确定删除题目「{{ deleteRow?.content?.prompt }}」？这道题会从题库移除。已经提交的练习仍按原题保留。</p>
       <template #footer>
         <el-button class="btn-ghost" @click="deleteRow = null">取消</el-button>
         <el-button type="primary" :disabled="busy" @click="confirmDelete">删除</el-button>
