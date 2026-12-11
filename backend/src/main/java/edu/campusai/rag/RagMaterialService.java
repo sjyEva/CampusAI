@@ -30,17 +30,19 @@ public class RagMaterialService {
     private final RagAccess access;
     private final RagRepository repository;
     private final DocumentParser parser;
+    private final PdfFirstPages firstPages;
     private final Bm25Engine engine;
     private final RagChapterLinks chapters;
     private final CourseManagement courses;
     private final TransactionTemplate writeTransaction;
 
     public RagMaterialService(RagAccess access, RagRepository repository, DocumentParser parser, Bm25Engine engine,
-                              RagChapterLinks chapters, CourseManagement courses,
+                              RagChapterLinks chapters, CourseManagement courses, PdfFirstPages firstPages,
                               PlatformTransactionManager transactionManager) {
         this.access = access;
         this.repository = repository;
         this.parser = parser;
+        this.firstPages = firstPages;
         this.engine = engine;
         this.chapters = chapters;
         this.courses = courses;
@@ -83,6 +85,7 @@ public class RagMaterialService {
         validateUpload(filename, content);
         String digest = sha(content);
         ParsedMaterial parsed = parse(filename, content);
+        byte[] image = firstPages.render(filename, content);
 
         String id = UUID.randomUUID().toString();
         int version = 1;
@@ -92,6 +95,7 @@ public class RagMaterialService {
             chapters.requireChapterForWrite(courseId, chapterId);
             repository.create(id, courseId, filename, content, digest, version, PARSER_VERSION,
                     parsed.status(), parsed.errorMessage());
+            firstPages.insert(id, version, image);
             chapters.assign(id, chapterId);
             insertChunks(id, version, parsed.chunks());
             return repository.material(courseId, id);
@@ -117,7 +121,7 @@ public class RagMaterialService {
         validateUpload(filename, content);
         MaterialState state = repository.materialState(courseId, id, false);
         checkVersion(state.version(), expectedVersion);
-        PreparedMaterial prepared = prepare(state, filename, content);
+        PreparedMaterial prepared = prepare(state, filename, content, null);
         try {
             return saveChange(account, courseId, id, expectedVersion, prepared, true);
         } catch (MaterialVersionChanged ex) {
@@ -125,7 +129,7 @@ public class RagMaterialService {
         }
         // The identical file was replaced before the no-op could commit. Parse the requested bytes once.
         access.manage(account, courseId);
-        PreparedMaterial replacement = new PreparedMaterial(filename, content, prepared.digest(), parse(filename, content));
+        PreparedMaterial replacement = prepareChange(filename, content, prepared.digest());
         return saveChange(account, courseId, id, null, replacement, true);
     }
 
@@ -142,7 +146,7 @@ public class RagMaterialService {
             checkVersion(state.version(), expectedVersion);
             try {
                 FileData source = readFile(account, courseId, id, state.version());
-                PreparedMaterial prepared = prepare(state, source.filename(), source.bytes());
+                PreparedMaterial prepared = prepare(state, source.filename(), source.bytes(), id);
                 return saveChange(account, courseId, id, source.version(), prepared, false);
             } catch (MaterialVersionChanged ex) {
                 if (attempt >= attempts) throw ex;
@@ -150,10 +154,18 @@ public class RagMaterialService {
         }
     }
 
-    private PreparedMaterial prepare(MaterialState state, String filename, byte[] content) {
+    private PreparedMaterial prepare(MaterialState state, String filename, byte[] content, String reprocessId) {
         String digest = sha(content);
-        ParsedMaterial parsed = matchesReadyFile(state, filename, digest) ? null : parse(filename, content);
-        return new PreparedMaterial(filename, content, digest, parsed);
+        if (!matchesReadyFile(state, filename, digest)) return prepareChange(filename, content, digest);
+        byte[] image = null;
+        if (reprocessId != null && PdfFirstPages.supports(filename) && !firstPages.exists(reprocessId, state.version())) {
+            image = firstPages.render(filename, content);
+        }
+        return new PreparedMaterial(filename, content, digest, null, image);
+    }
+
+    private PreparedMaterial prepareChange(String filename, byte[] content, String digest) {
+        return new PreparedMaterial(filename, content, digest, parse(filename, content), firstPages.render(filename, content));
     }
 
     private Material saveChange(Account account, long courseId, String id, Integer expectedVersion,
@@ -163,6 +175,10 @@ public class RagMaterialService {
             MaterialState current = repository.materialState(courseId, id, true);
             checkVersion(current.version(), expectedVersion);
             if (matchesReadyFile(current, prepared.filename(), prepared.digest())) {
+                // A historical READY file may lack a preview. Keep its version and publication on backfill.
+                if (!replacing && prepared.image() != null && !firstPages.exists(id, current.version())) {
+                    firstPages.replace(id, current.version(), prepared.image());
+                }
                 return repository.material(courseId, id);
             }
             if (prepared.parsed() == null) {
@@ -175,6 +191,7 @@ public class RagMaterialService {
                 repository.beginReprocessing(id, prepared.digest(), version, PARSER_VERSION);
             }
             repository.clearChunks(id);
+            firstPages.replace(id, version, prepared.image());
             ParsedMaterial parsed = prepared.parsed();
             insertChunks(id, version, parsed.chunks());
             repository.finish(id, parsed.status(), parsed.errorMessage());
@@ -194,7 +211,16 @@ public class RagMaterialService {
         }
     }
 
-    private record PreparedMaterial(String filename, byte[] content, String digest, ParsedMaterial parsed) {}
+    private record PreparedMaterial(String filename, byte[] content, String digest, ParsedMaterial parsed, byte[] image) {}
+
+    PdfFirstPages.FirstPage firstPage(Account actor, long courseId, String id, int version, boolean includeImage) {
+        access.read(actor, courseId);
+        boolean student = actor.role().equals("student");
+        var page = firstPages.find(courseId, id, version, student, includeImage);
+        checkVersion(page.version(), version);
+        if (page.image() != null) verifyFileCurrent(actor, courseId, id, student, version);
+        return page;
+    }
 
     private ParsedMaterial parse(String filename, byte[] content) {
         try {
@@ -254,6 +280,22 @@ public class RagMaterialService {
     public FileData file(Account account, long courseId, String id, Integer expectedVersion) {
         access.read(account, courseId);
         return readFile(account, courseId, id, expectedVersion);
+    }
+
+    RagRepository.FileInfo fileInfo(Account account, long courseId, String id, Integer expectedVersion) {
+        access.read(account, courseId);
+        var info = repository.fileInfo(courseId, id);
+        requireReadableFile(account.role().equals("student"), info.published(), info.parseStatus());
+        checkVersion(info.version(), expectedVersion);
+        return info;
+    }
+
+    byte[] fileRange(Account account, long courseId, String id, int version, FileByteRange range) {
+        boolean student = account.role().equals("student");
+        byte[] bytes = repository.filePart(courseId, id, version, student, range.start(), range.length()).orElse(null);
+        verifyFileCurrent(account, courseId, id, student, version);
+        if (bytes == null || bytes.length != range.length()) throw new MaterialVersionChanged();
+        return bytes;
     }
 
     private FileData readFile(Account account, long courseId, String id, Integer expectedVersion) {

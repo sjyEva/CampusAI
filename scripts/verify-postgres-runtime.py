@@ -145,7 +145,8 @@ def verify(jar, work, upload_concurrency=False):
         sql(f"GRANT USAGE ON SCHEMA campusai TO {READ_ONLY};"
             f"GRANT SELECT ON ALL TABLES IN SCHEMA campusai TO {READ_ONLY};")
         expect_start(jar, {**env, "SPRING_SQL_INIT_MODE": "never", "CAMPUSAI_JDBC_USERNAME": READ_ONLY},
-                     work / "read-only.log", ("campus_account requires INSERT", "campus_course requires INSERT"))
+                     work / "read-only.log", ("campus_account requires INSERT", "campus_course requires INSERT",
+                                               "rag_material_first_page requires INSERT"))
         unused_bootstrap_password = secrets.token_urlsafe(24)
         with java_backend(jar, {**env, "CAMPUSAI_DEV_PASSWORD": unused_bootstrap_password},
                           work / "runtime.log") as (process, url):

@@ -60,6 +60,15 @@ public class RagRepository {
                 .orElseThrow(() -> new RagException(404, "资料不存在或无访问权限"));
     }
 
+    public FileInfo fileInfo(long courseId, String id) {
+        return jdbc.sql("""
+                SELECT filename,parse_status,published,version,OCTET_LENGTH(content) AS size_bytes
+                FROM rag_material WHERE id=:id AND course_id=:course
+                """)
+                .param("id", id).param("course", courseId).query(FileInfo.class).optional()
+                .orElseThrow(() -> new RagException(404, "资料不存在或无访问权限"));
+    }
+
     public FileStart fileStart(long courseId, String id, Integer version, boolean student, int length) {
         return jdbc.sql("""
                 SELECT filename,parse_status,published,version,OCTET_LENGTH(content) AS size_bytes,
@@ -182,4 +191,6 @@ public class RagRepository {
 
     public record FileStart(String filename, String parseStatus, boolean published, int version, int sizeBytes,
                             byte[] firstPart) {}
+
+    public record FileInfo(String filename, String parseStatus, boolean published, int version, int sizeBytes) {}
 }

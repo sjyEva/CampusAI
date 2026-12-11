@@ -31,7 +31,8 @@ final class PostgresqlAccessCheck implements InitializingBean {
                     ('rag_chunk',                  'SELECT,INSERT,DELETE'),
                     ('rag_chunk_location',         'SELECT,INSERT'),
                     ('rag_material',               'SELECT,INSERT,UPDATE,DELETE'),
-                    ('rag_material_chapter',       'SELECT,INSERT,DELETE')
+                    ('rag_material_chapter',       'SELECT,INSERT,DELETE'),
+                    ('rag_material_first_page',    'SELECT,INSERT,DELETE')
             ), checks AS (
                 SELECT CASE
                     WHEN ns.oid IS NULL THEN 'schema campusai is missing'

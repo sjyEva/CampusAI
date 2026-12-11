@@ -18,6 +18,8 @@ import org.springframework.web.multipart.MultipartFile;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.util.Collections;
+import java.util.Locale;
 
 @RestController
 @RequestMapping("/campusai/courses/{courseId}/rag")
@@ -117,14 +119,61 @@ public class RagController {
         return ApiResult.success();
     }
 
+    @RequestMapping(value = "/materials/{id}/file", method = RequestMethod.HEAD)
+    public ResponseEntity<Void> fileHead(Authentication principal, @PathVariable long courseId, @PathVariable String id,
+                                         @RequestParam(required = false) Integer version) {
+        var info = materials.fileInfo(account(principal), courseId, id, version);
+        return originalHeaders(ResponseEntity.ok(), info.filename(), info.version(), false)
+                .contentLength(info.sizeBytes()).build();
+    }
+
     @GetMapping("/materials/{id}/file")
-    public ResponseEntity<byte[]> file(Authentication principal, @PathVariable long courseId, @PathVariable String id,
-                                       @RequestParam(required = false) Integer version,
-                                       @RequestParam(required = false) String eventId, HttpServletRequest request) {
+    public ResponseEntity<?> file(Authentication principal, @PathVariable long courseId, @PathVariable String id,
+                                  @RequestParam(required = false) Integer version,
+                                  @RequestParam(required = false) String eventId, HttpServletRequest request) {
         Account actor = account(principal);
+        String rangeHeader = String.join(",", Collections.list(request.getHeaders(HttpHeaders.RANGE))).trim();
+        if (rangeHeader.regionMatches(true, 0, "bytes=", 0, 6)) {
+            var info = materials.fileInfo(actor, courseId, id, version);
+            String validator = request.getHeader(HttpHeaders.IF_RANGE);
+            if (validator == null || validator.equals(fileTag(info.version()))) {
+                var selection = FileByteRange.resolve(rangeHeader, info.sizeBytes());
+                if (selection.isEmpty()) {
+                    return ResponseEntity.status(416).cacheControl(CacheControl.noStore())
+                            .header(HttpHeaders.ACCEPT_RANGES, "bytes")
+                            .header(HttpHeaders.CONTENT_RANGE, "bytes */" + info.sizeBytes())
+                            .contentType(MediaType.APPLICATION_JSON).body(ApiResult.error(416, "请请求一个有效的文件字节范围"));
+                }
+                // Multiple ranges can be ignored with a complete 200 response (RFC 9110 §14.2).
+                if (rangeHeader.indexOf(',') < 0) {
+                    FileByteRange range = selection.get(0);
+                    byte[] bytes = materials.fileRange(actor, courseId, id, info.version(), range);
+                    if (eventId != null) usage.record(actor, courseId, id, info.version(), "file", eventId);
+                    String contentRange = "bytes " + range.start() + "-" + range.end() + "/" + info.sizeBytes();
+                    return originalHeaders(ResponseEntity.status(206), info.filename(), info.version(), true)
+                            .header(HttpHeaders.CONTENT_RANGE, contentRange).contentLength(bytes.length).body(bytes);
+                }
+            }
+        }
         FileData file = materials.file(actor, courseId, id, version);
-        if ("GET".equals(request.getMethod())) usage.record(actor, courseId, id, file.version(), "file", eventId);
-        return fileResponse(file, MediaType.APPLICATION_OCTET_STREAM, ContentDisposition.attachment());
+        if (rangeHeader.isEmpty() || eventId != null) usage.record(actor, courseId, id, file.version(), "file", eventId);
+        return originalHeaders(ResponseEntity.ok(), file.filename(), file.version(), false)
+                .contentLength(file.bytes().length).body(file.bytes());
+    }
+
+    private static String fileTag(int version) {
+        return "\"v" + version + "\"";
+    }
+
+    private static ResponseEntity.BodyBuilder originalHeaders(ResponseEntity.BodyBuilder response, String filename,
+                                                               int version, boolean partial) {
+        boolean pdfPreview = partial && filename.toLowerCase(Locale.ROOT).endsWith(".pdf");
+        ContentDisposition.Builder disposition = pdfPreview ? ContentDisposition.inline() : ContentDisposition.attachment();
+        return response.header(HttpHeaders.ACCEPT_RANGES, "bytes").eTag(fileTag(version))
+                .contentType(pdfPreview ? MediaType.APPLICATION_PDF : MediaType.APPLICATION_OCTET_STREAM)
+                .header(HttpHeaders.CONTENT_DISPOSITION, disposition.filename(filename, StandardCharsets.UTF_8).build().toString())
+                .header("X-Material-Version", Integer.toString(version))
+                .header("X-Content-Type-Options", "nosniff").cacheControl(CacheControl.noStore());
     }
 
     @GetMapping("/materials/{id}/file-preview")
