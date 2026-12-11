@@ -56,12 +56,15 @@ public class RagRepository {
                 .orElseThrow(() -> new RagException(404, "资料不存在或无访问权限"));
     }
 
-    public void create(String id, long courseId, String filename, byte[] content, String sha) {
+    public void create(String id, long courseId, String filename, byte[] content, String sha,
+                       int version, String parserVersion, String status, String errorMessage) {
         jdbc.sql("""
-                INSERT INTO rag_material(id,course_id,filename,content,sha256,parse_status,published,version,parser_version)
-                VALUES(:id,:course,:filename,:content,:sha,'PROCESSING',FALSE,0,'')
+                INSERT INTO rag_material(id,course_id,filename,content,sha256,parse_status,published,version,
+                                         parser_version,error_message)
+                VALUES(:id,:course,:filename,:content,:sha,:status,FALSE,:version,:parser,:error)
                 """).param("id", id).param("course", courseId).param("filename", filename)
-                .param("content", content).param("sha", sha).update();
+                .param("content", content).param("sha", sha).param("status", status).param("version", version)
+                .param("parser", parserVersion).param("error", errorMessage).update();
     }
 
     public void begin(String id, String filename, byte[] content, String sha, int version, String parserVersion) {

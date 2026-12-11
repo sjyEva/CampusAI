@@ -5,7 +5,11 @@ import edu.campusai.course.CourseManagement;
 import edu.campusai.rag.RagRepository.StoredMaterial;
 import edu.campusai.rag.RagTypes.*;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.transaction.annotation.Isolation;
 
 import java.nio.charset.StandardCharsets;
@@ -14,6 +18,7 @@ import java.security.NoSuchAlgorithmException;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.UUID;
+import java.util.function.Supplier;
 
 @Service
 public class RagMaterialService {
@@ -24,15 +29,19 @@ public class RagMaterialService {
     private final Bm25Engine engine;
     private final RagChapterLinks chapters;
     private final CourseManagement courses;
+    private final TransactionTemplate uploadTransaction;
 
     public RagMaterialService(RagAccess access, RagRepository repository, DocumentParser parser, Bm25Engine engine,
-                              RagChapterLinks chapters, CourseManagement courses) {
+                              RagChapterLinks chapters, CourseManagement courses,
+                              PlatformTransactionManager transactionManager) {
         this.access = access;
         this.repository = repository;
         this.parser = parser;
         this.engine = engine;
         this.chapters = chapters;
         this.courses = courses;
+        this.uploadTransaction = new TransactionTemplate(transactionManager);
+        this.uploadTransaction.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
     }
 
     public List<Material> list(Account account, long courseId) {
@@ -54,21 +63,38 @@ public class RagMaterialService {
         return material;
     }
 
-    @Transactional(isolation = Isolation.READ_COMMITTED)
     public Material upload(Account account, long courseId, String filename, byte[] content) {
         return upload(account, courseId, filename, content, null);
     }
 
-    @Transactional(isolation = Isolation.READ_COMMITTED)
     public Material upload(Account account, long courseId, String filename, byte[] content, Long chapterId) {
-        // Match course deletion's locking order before locking the chapter.
-        courses.managedForUpdate(account, courseId);
-        chapters.requireChapterForWrite(courseId, chapterId);
+        return uploadFrom(account, courseId, filename, () -> content, chapterId);
+    }
+
+    Material uploadFrom(Account account, long courseId, String filename, Supplier<byte[]> readContent, Long chapterId) {
+        if (TransactionSynchronizationManager.isActualTransactionActive()
+                || TransactionSynchronizationManager.isSynchronizationActive()) {
+            throw new IllegalStateException("Material upload must start outside a database transaction");
+        }
+        access.manage(account, courseId);
+        byte[] content = readContent.get();
+        chapters.requireChapter(courseId, chapterId);
         validateUpload(filename, content);
+        String digest = sha(content);
+        ParsedMaterial parsed = parse(filename, content);
+
         String id = UUID.randomUUID().toString();
-        repository.create(id, courseId, filename, content, sha(content));
-        chapters.assign(id, chapterId);
-        return process(repository.stored(courseId, id, true), filename, content);
+        int version = 1;
+        return uploadTransaction.execute(transaction -> {
+            // The course lock orders this commit against concurrent course deletion.
+            courses.managedForUpdate(account, courseId);
+            chapters.requireChapterForWrite(courseId, chapterId);
+            repository.create(id, courseId, filename, content, digest, version, PARSER_VERSION,
+                    parsed.status(), parsed.errorMessage());
+            chapters.assign(id, chapterId);
+            insertChunks(id, version, parsed.chunks());
+            return repository.material(courseId, id);
+        });
     }
 
     @Transactional(isolation = Isolation.READ_COMMITTED)
@@ -115,23 +141,33 @@ public class RagMaterialService {
         }
         int version = previous.version() + 1;
         repository.begin(previous.id(), filename, bytes, digest, version, PARSER_VERSION);
-        List<DocumentParser.ParsedChunk> chunks;
+        ParsedMaterial parsed = parse(filename, bytes);
+        insertChunks(previous.id(), version, parsed.chunks());
+        repository.finish(previous.id(), parsed.status(), parsed.errorMessage());
+        return repository.material(previous.courseId(), previous.id());
+    }
+
+    private ParsedMaterial parse(String filename, byte[] content) {
         try {
-            chunks = parser.parse(filename, bytes);
+            List<DocumentParser.ParsedChunk> chunks = parser.parse(filename, content);
             if (chunks.stream().allMatch(chunk -> engine.tokenize(chunk.text()).isEmpty())) {
                 throw new DocumentParser.ParsingException("资料没有可用于检索的文本词项");
             }
+            return new ParsedMaterial("READY", chunks, null);
         } catch (DocumentParser.ParsingException ex) {
-            repository.finish(previous.id(), "FAILED", ex.getMessage());
-            return repository.material(previous.courseId(), previous.id());
+            return new ParsedMaterial("FAILED", List.of(), ex.getMessage());
         }
-        for (int i = 0; i < chunks.size(); i++) {
-            String chunkId = UUID.nameUUIDFromBytes((previous.id() + ":" + version + ":" + i).getBytes(StandardCharsets.UTF_8)).toString();
-            repository.insertChunk(chunkId, previous.id(), version, i + 1, chunks.get(i));
-        }
-        repository.finish(previous.id(), "READY", null);
-        return repository.material(previous.courseId(), previous.id());
     }
+
+    private void insertChunks(String materialId, int version, List<DocumentParser.ParsedChunk> chunks) {
+        for (int i = 0; i < chunks.size(); i++) {
+            String key = materialId + ":" + version + ":" + i;
+            String chunkId = UUID.nameUUIDFromBytes(key.getBytes(StandardCharsets.UTF_8)).toString();
+            repository.insertChunk(chunkId, materialId, version, i + 1, chunks.get(i));
+        }
+    }
+
+    private record ParsedMaterial(String status, List<DocumentParser.ParsedChunk> chunks, String errorMessage) {}
 
     @Transactional(isolation = Isolation.READ_COMMITTED)
     public Material publish(Account account, long courseId, String id, boolean published) {
