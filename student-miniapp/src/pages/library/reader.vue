@@ -39,7 +39,7 @@
         </view>
         <image class="document-page" :src="slides[page].image" mode="widthFix" />
       </view>
-      <view v-else-if="entry.origin === 'live'" class="study-section study-stack">
+      <view v-else-if="entry.origin === 'live'" v-show="showLivePreview" class="study-section study-stack">
         <view class="study-subtitle">内容预览</view>
         <button v-if="previewBatches[0]?.offset > 0" class="study-text-btn read-from-start" :disabled="previewPending"
           @tap="readFromStart">从头阅读</button>
@@ -51,7 +51,7 @@
         </view>
         <view v-if="previewError" class="study-error" role="alert">{{ previewError }}</view>
         <button v-if="nextOffset !== null" class="study-btn" :disabled="previewPending" @tap="loadMore">{{ previewPending ? '正在读取…' : previewError ? '重试预览' : '继续阅读' }}</button>
-        <view v-else-if="!previewBatches.some(batch => batch.sources.length)" class="study-note">暂无可展示的内容，可打开原文件。</view>
+        <view v-else-if="!citation && !previewPending && !hasPreviewText" class="study-note">暂无可展示的内容，可打开原文件。</view>
       </view>
       <view v-else-if="isTextFile(entry.filename)" class="study-section">
         <view class="study-text">{{ entry.text || '文件内容为空' }}</view>
@@ -103,6 +103,9 @@ const openEventId = newId()
 const previewError = ref('')
 const previewBatches = shallowRef([])
 const nextOffset = ref(0)
+const hasPreviewText = computed(() => previewBatches.value.some(batch => batch.sources.length))
+const showLivePreview = computed(() => !citation.value || hasPreviewText.value ||
+  previewError.value || nextOffset.value !== null || previewBatches.value[0]?.offset > 0)
 const guidedPreview = ref(false)
 let alive = true
 let route = {}

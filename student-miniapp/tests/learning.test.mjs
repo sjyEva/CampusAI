@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { beforeEach, test } from 'node:test'
 import {
-  getPractice, listAttempts, listQuestions, listWrongQuestions, practiceChapterOptions, practiceRecordMatchesChapter,
+  getPractice, listAttempts, listQuestions, listWrongQuestions, practiceChapterOptions, practiceRecordMatchesChapter, questionDetail,
   saveQuestion, saveQuestionFeedback, submitPractice
 } from '../src/api/learning.js'
 import { answerStatusLabel, searchCourseMaterials, studyAnswer, studyCourse, studySource } from '../src/api/study.js'
@@ -9,6 +9,7 @@ import {
   forgetReadingProgress, getWorkspace, isArchivedTodo, moveTodo, readingProgress, sameReadingMaterial, saveReadingProgress, saveTodo
 } from '../src/api/workspace.js'
 import { getToken, setToken } from '../src/utils/auth.js'
+import { newRequestId } from '../src/utils/files.js'
 import request from '../src/utils/request.js'
 import { courseFilterOptions, markUsageGuideSeen, needsUsageGuide, queueUsageGuideHomeStep, usageGuideHomeStep } from '../src/utils/study-ui.js'
 
@@ -35,19 +36,19 @@ test('chapter practice grades only complete submissions and stores a round once'
   assert.equal((await getPractice(demo, course, { id: 999, title: '新建章节' })).questions.length, 0)
 
   await assert.rejects(submitPractice(demo, course, practice, {}), /完成全部题目/)
-  assert.equal(listAttempts(demo).length, 0)
+  assert.equal((await listAttempts(demo)).length, 0)
 
   const first = await submitPractice(demo, course, practice, { 'cs-system': 0, 'cs-os': 0 })
   assert.equal(first.score, 50)
   assert.equal(first.correct, 1)
   assert.deepEqual(await submitPractice(demo, course, practice, { 'cs-system': 0, 'cs-os': 1 }), first)
-  assert.equal(listAttempts(demo).length, 1)
-  assert.equal(listWrongQuestions(demo, course.id)[0].item.id, 'cs-os')
+  assert.equal((await listAttempts(demo)).length, 1)
+  assert.equal((await listWrongQuestions(demo, course.id))[0].item.id, 'cs-os')
 
   const retry = await getPractice(demo, course, chapter)
   assert.equal((await submitPractice(demo, course, retry, { 'cs-system': 0, 'cs-os': 1 })).score, 100)
-  assert.equal(listAttempts(demo, course.id).length, 2)
-  assert.deepEqual(listWrongQuestions(demo), [])
+  assert.equal((await listAttempts(demo, course.id)).length, 2)
+  assert.deepEqual(await listWrongQuestions(demo), [])
 })
 
 test('chapter filters use practice coverage and isolate individual mistakes in older attempts', async () => {
@@ -64,38 +65,108 @@ test('chapter filters use practice coverage and isolate individual mistakes in o
   assert.deepEqual(practiceChapterOptions([], [legacy]).map(option => option.title), ['全部章节', '课程导论', '数据表示'])
   assert.equal(practiceRecordMatchesChapter(legacy, fundamentals), true)
   assert.equal(practiceRecordMatchesChapter(legacy, representation), true)
-  const mistakes = scope => listWrongQuestions(demo, course.id)
+  const mistakes = async scope => (await listWrongQuestions(demo, course.id))
     .filter(({ item, attempt }) => practiceRecordMatchesChapter(attempt, scope, item))
     .map(({ item }) => item.id)
-  assert.deepEqual(mistakes(fundamentals), ['cs-system'])
-  assert.deepEqual(mistakes(representation), ['cs-byte'])
+  assert.deepEqual(await mistakes(fundamentals), ['cs-system'])
+  assert.deepEqual(await mistakes(representation), ['cs-byte'])
 
   const retry = await getPractice(demo, course, fundamentals)
   const corrected = await submitPractice(demo, course, retry, { 'cs-system': 0, 'cs-os': 1 })
   assert.equal(corrected.chapterId, fundamentals.id)
   assert.equal(practiceRecordMatchesChapter(corrected, { id: '102', title: '计算机系统' }), true)
   assert.equal(practiceRecordMatchesChapter(corrected, representation), false)
-  assert.deepEqual(mistakes(fundamentals), [])
-  assert.deepEqual(mistakes(representation), ['cs-byte'])
+  assert.deepEqual(await mistakes(fundamentals), [])
+  assert.deepEqual(await mistakes(representation), ['cs-byte'])
 })
 
-test('question history and feedback are scoped to the active account and course', () => {
-  setToken('a')
-  const studentA = { mode: 'live', owner: 'student:1', token: 'a' }
+test('demo history preserves citations and keeps feedback inside its course', async () => {
   const result = {
     status: 'generated', answer: '示例回答',
     sources: [{ chunkId: 'chunk', materialId: 'material', version: 1, text: '原文片段' }]
   }
-  const record = saveQuestion(studentA, course, '例题', result)
+  const record = saveQuestion(demo, course, '例题', result)
   assert.deepEqual(record.sources, [{ chunkId: 'chunk', materialId: 'material', version: 1 }])
-  assert.equal(saveQuestionFeedback(studentA, record.id, 'helpful'), 'helpful')
-  assert.equal(saveQuestionFeedback(studentA, record.id, 'unhelpful'), 'unhelpful')
-  assert.equal(listQuestions(studentA, '1')[0].feedback, 'unhelpful')
-  assert.equal(listQuestions(studentA, 2).length, 0)
+  assert.equal(await saveQuestionFeedback(demo, course.id, record.id, 'helpful'), 'helpful')
+  assert.equal(await saveQuestionFeedback(demo, course.id, record.id, 'unhelpful'), 'unhelpful')
+  await assert.rejects(saveQuestionFeedback(demo, 2, record.id, 'helpful'), /该问答记录不可用/)
+  assert.equal((await listQuestions(demo, '1'))[0].feedback, 'unhelpful')
+  assert.equal((await listQuestions(demo, 2)).length, 0)
+})
 
-  setToken('b')
-  assert.throws(() => listQuestions(studentA), /登录状态已变化/)
-  assert.equal(listQuestions({ mode: 'live', owner: 'student:2', token: 'b' }).length, 0)
+test('live practice sends the issued ID and uses the server grade, history and wrong questions', async () => {
+  const live = { mode: 'live', owner: 'student:1', token: 'test-session' }
+  setToken(live.token)
+  const openRound = { id: 'issued', courseId: '1', chapter, questions: [{ id: 'q1', type: 'single', prompt: '一道题', options: ['a', 'b'] }] }
+  const item = { id: 'q1', isCorrect: false }
+  const grade = { id: 'issued', score: 0, items: [item] }
+  const mistakes = [{ key: '1:q1', item, attempt: grade }]
+  const requests = []
+  uni.request = options => {
+    requests.push(options)
+    const url = options.url
+    const data = url.endsWith('/practice?chapterId=102') ? openRound
+      : url.endsWith('/courses/1/practice-attempts') ? grade
+      : url.endsWith('/practice-attempts?courseId=1') ? [grade] : mistakes
+    options.success({ statusCode: 200, data: { code: 200, data } })
+  }
+  const practice = await getPractice(live, course, chapter)
+  assert.deepEqual(practice, openRound)
+  assert.deepEqual(await submitPractice(live, course, practice, { q1: 0 }), grade)
+  assert.deepEqual(await listAttempts(live, 1), [grade])
+  assert.deepEqual(await listWrongQuestions(live, 1), mistakes)
+  assert.ok(requests.every(call => call.header.Authorization === 'Bearer ' + live.token))
+  assert.ok(requests[1].url.endsWith('/courses/1/practice-attempts'))
+  assert.equal(requests[1].method, 'POST')
+  assert.deepEqual(requests[1].data, { practiceId: 'issued', answers: { q1: 0 } })
+  assert.ok(requests[3].url.endsWith('/wrong-questions?courseId=1'))
+  assert.deepEqual(await listAttempts(demo), [])
+
+  uni.request = options => options.success({ statusCode: 404, data: { code: 404, msg: '接口尚未部署' } })
+  await assert.rejects(getPractice(live, course, chapter), error => error.code === 404)
+})
+
+test('live question uses a stable request ID and course-scoped server history, detail and feedback', async () => {
+  const live = { mode: 'live', owner: 'student:1', token: 'test-session' }
+  setToken(live.token)
+  const requestId = newRequestId()
+  assert.match(requestId, /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/)
+  const answer = { status: 'retrieval_only', answer: '相关原文', reason: 'timeout', evidence: [{ source: { chunkId: 'c1' } }] }
+  const summary = { questionId: 'server-id', question: '课程问题', originalStatus: answer.status, feedback: null }
+  const calls = []
+  uni.request = options => {
+    calls.push(options)
+    const url = options.url
+    const data = url.endsWith('/capabilities') ? { answerTimeoutSeconds: 56 }
+      : url.endsWith('/ask') ? { ...answer, questionId: summary.questionId }
+      : url.endsWith('/feedback') ? { questionId: summary.questionId, feedback: 'helpful' }
+      : url.endsWith('/history/server-id') ? { ...summary, result: { status: 'sources_changed', answer: '资料已变更' } }
+      : { total: 101, items: url.includes('page=1&') ? [summary] : [{ ...summary, questionId: 'older-id' }] }
+    options.success({ statusCode: 200, data: { code: 200, data } })
+  }
+  const response = await studyAnswer(live, course, summary.question, requestId)
+  assert.equal(response.questionId, summary.questionId)
+  assert.deepEqual(response.sources, [{ chunkId: 'c1' }])
+  assert.equal(calls[1].timeout, 56000)
+  assert.deepEqual(calls[1].data, { question: summary.question, requestId })
+  const records = await listQuestions(live, course.id)
+  assert.deepEqual(records.map(record => record.id), [summary.questionId, 'older-id'])
+  assert.ok(calls[3].url.endsWith('/courses/1/qa/history?page=2&pageSize=100'))
+  const detail = await questionDetail(live, course.id, records[0])
+  assert.equal(detail.status, 'sources_changed')
+  assert.deepEqual(detail.sources, [])
+  assert.equal(await saveQuestionFeedback(live, course.id, response.questionId, 'helpful'), 'helpful')
+  assert.ok(calls[5].url.endsWith('/courses/1/qa/history/server-id/feedback'))
+  assert.equal(calls[5].method, 'PUT')
+  assert.deepEqual(calls[5].data, { feedback: 'helpful' })
+
+  let pending
+  uni.request = options => { pending = options }
+  const previous = listQuestions(live, course.id)
+  setToken('new-session')
+  pending.success({ statusCode: 200, data: { code: 200, data: { items: [summary], total: 1 } } })
+  await assert.rejects(previous, /登录状态已变化/)
+  await assert.rejects(listQuestions(live, course.id), /登录状态已变化/)
 })
 
 test('demo search opens its citation and separates no-evidence from model fallback', async () => {

@@ -10,7 +10,7 @@
     <template v-else-if="session">
       <view class="study-section learning-head record-context">
         <text class="study-subtitle record-course">{{ courseName }}</text>
-        <text class="study-tag">模拟练习记录</text>
+        <text v-if="session.mode === 'demo'" class="study-tag">模拟练习记录</text>
       </view>
       <view v-if="selected" class="study-section study-stack">
         <button class="study-text-btn study-back record-back" @tap="selected = null">
@@ -56,10 +56,10 @@
 
 <script setup>
 import { computed, ref, shallowRef } from 'vue'
-import { onLoad, onShow } from '@dcloudio/uni-app'
+import { onHide, onLoad, onShow, onUnload } from '@dcloudio/uni-app'
 import { listAttempts, listWrongQuestions, practiceChapterOptions, practiceRecordMatchesChapter } from '../../api/learning.js'
 import { studentSession } from '../../api/session.js'
-import { studyChapters } from '../../api/study.js'
+import { studyChapters, studyCourse } from '../../api/study.js'
 import { localDate } from '../../api/workspace.js'
 import PracticeReview from '../../components/PracticeReview.vue'
 import StudyHeader from '../../components/StudyHeader.vue'
@@ -76,14 +76,17 @@ const query = ref('')
 const attempts = ref([])
 const wrong = ref([])
 const chapters = ref([])
+const courseName = ref('')
 const selectedChapter = ref(null)
 const selected = ref(null)
 const loading = ref(false)
 const loadError = ref('')
-let chapterRequest = 0
+let loadSequence = 0
 
-const courseName = computed(() => attempts.value[0]?.courseName || '当前课程')
-const attempt = computed(() => selected.value ? attempts.value.find(item => item.id === selected.value.id) : null)
+const attempt = computed(() => selected.value ? (
+  attempts.value.find(item => item.id === selected.value.id) ||
+  wrong.value.find(item => item.attempt.id === selected.value.id)?.attempt
+) : null)
 const chapterOptions = computed(() => practiceChapterOptions(chapters.value, attempts.value))
 const chapterIndex = computed(() => {
   const current = selectedChapter.value
@@ -127,32 +130,48 @@ onLoad(options => {
   if (options?.tab === 'wrong') tab.value = 'wrong'
 })
 onShow(load)
+onHide(cancelLoad)
+onUnload(cancelLoad)
+
+function cancelLoad() {
+  loadSequence++
+  loading.value = false
+}
 
 async function load() {
   if (!courseId.value || loading.value) return
+  const sequence = ++loadSequence
   loading.value = true
   loadError.value = ''
   try {
     const active = await studentSession()
+    if (sequence !== loadSequence) return
     if (session.value?.owner !== active.owner || session.value?.token !== active.token) {
       selected.value = null
       selectedChapter.value = null
       chapters.value = []
       query.value = ''
     }
-    attempts.value = listAttempts(active, courseId.value)
-    wrong.value = listWrongQuestions(active, courseId.value)
+    const course = await studyCourse(active, courseId.value)
+    if (sequence !== loadSequence) return
+    const [history, mistakes] = await Promise.all([listAttempts(active, course.id), listWrongQuestions(active, course.id)])
+    if (sequence !== loadSequence) return
+    attempts.value = history
+    wrong.value = mistakes
+    courseName.value = course.name
     session.value = active
-    void loadChapters(active)
-  } catch (error) { loadError.value = error.message }
-  finally { loading.value = false }
+    void loadChapters(active, course, sequence)
+  } catch (error) {
+    if (sequence === loadSequence) loadError.value = error.message
+  } finally {
+    if (sequence === loadSequence) loading.value = false
+  }
 }
 
-async function loadChapters(active) {
-  const request = ++chapterRequest
+async function loadChapters(active, course, sequence) {
   try {
-    const result = await studyChapters(active, { id: courseId.value })
-    if (request === chapterRequest && session.value === active) chapters.value = result
+    const result = await studyChapters(active, course)
+    if (sequence === loadSequence) chapters.value = result
   } catch {
     // Saved practice records also provide chapter options when the catalogue is unavailable.
   }
