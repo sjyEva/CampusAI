@@ -61,7 +61,7 @@ PPT 与 Excel 可使用 [Office 演示样例](samples/README.md)。上传、发�
 
 B 可调用 `RagMaterialService` 接入资料业务。现有适配器返回 UUID `materialId`；若业务另有资料 ID，应显式建立映射。**发布状态必须只有一个权威来源**：现阶段是 `rag_material.published`，不应复制第二份不联动的状态。后续整合到 B 的主资料表时，将当前 SQL 的状态/版本判断一起迁移或在同一事务内同步，不能只异步删除索引。
 
-F 需复核新增表迁移及正式 MySQL 环境。当前脚本采用 H2 MySQL 模式和 MySQL 可用类型；实际验证数据库见验证记录。模块表为 `rag_material`、`rag_chunk` 和新增的 `rag_chunk_location`，不改变现有课程/选课表。位置扩展表通过 `chunk_id` 关联片段并随片段级联删除；旧资料无需回填，读取时新增位置字段为空。启动执行 `schema.sql` 的 `CREATE TABLE IF NOT EXISTS` 可补齐新表；正式环境若关闭自动建表，需先部署该表再升级后端。文件二进制暂存数据库，适合课程演示；团队接入 MinIO 等对象存储时保持授权下载入口，不能暴露未授权静态文件地址。
+H2/MySQL 本机库通过 [schema.sql](../../backend/src/main/resources/schema.sql) 初始化资料、片段和位置表。PostgreSQL 空库及共享库按 [Supabase 接入说明](../supabase.md#初始化和迁移)配置。资料原件保存在数据库中，统一通过授权下载接口读取。
 
 C/D 的上传控件增加 `.ppt,.pptx,.xls,.xlsx` 即可沿用单文件接口；来源展示按 [接口约定](api.md) 读取可选的 `slideNumber/sheetName/cellRange`，PDF 和段落字段保持不变。批量选择、菜单交互和管理后台的统一视觉样式由正式前端继续完成，本轮仅补演示页文件类型和定位展示。
 

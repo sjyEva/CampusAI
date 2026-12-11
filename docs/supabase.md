@@ -21,7 +21,7 @@ CAMPUSAI_JDBC_PASSWORD=<后端专用数据库角色的密码>（在微信里公�
 mvn -f backend/pom.xml spring-boot:run
 ~~~
 
-启动时会检查 campusai 的业务表和当前登录角色的必要权限。若日志显示 campus_account requires INSERT 或 campus_course requires INSERT，核对 CAMPUSAI_JDBC_USERNAME。若显示表或 schema 缺失，由数据库负责人执行对应迁移后重新启动。启动后可访问 /readyz 检查当前数据库连接。
+启动时会检查 campusai 的业务表和当前登录角色的必要权限。若日志显示 campus_account requires INSERT 或 campus_course requires INSERT，核对 CAMPUSAI_JDBC_USERNAME。若显示表或 schema 缺失，先核对连接的数据库和发布版本，由数据库负责人处理。启动后可访问 /readyz 检查当前数据库连接。
 
 五个预置测试账号和注册账号从同一张账号表读取 BCrypt 哈希。升级时，后端为这五条已有账号记录补齐缺失的哈希和角色，保留已有哈希、角色、账号 ID 与课程关系。开发和私有联调用同一个 `CAMPUSAI_DEV_PASSWORD` 初始化，默认沿用项目测试密码。首次初始化后，修改启动变量不会重置已入库的哈希。
 
@@ -34,7 +34,7 @@ CREATE SCHEMA campusai AUTHORIZATION campusai_backend;
 REVOKE ALL ON SCHEMA campusai FROM PUBLIC;
 ~~~
 
-仅在这次初始化启动中设置 SPRING_SQL_INIT_MODE=always，再用专用角色启动。应用会应用当前 PostgreSQL 建表与种子脚本。已有库由数据库负责人先备份，再按版本执行适用的 PostgreSQL 迁移。恢复演练和已有库启动使用默认设置。将 campusai 保持在 Data API 的公开 schema 列表之外。[Supabase Data API 权限说明](https://supabase.com/docs/guides/api/securing-your-api)
+空库首次启动时设置 SPRING_SQL_INIT_MODE=always，Spring Boot 会加载 [PostgreSQL 基线](../backend/src/main/resources/db/postgresql/schema.sql) 和 [样例数据](../backend/src/main/resources/data.sql)。已完成迁移的 Supabase 库和恢复后的库沿用默认的 SQL 初始化关闭配置，直接使用现有业务表。历史迁移脚本保存在[整理前的版本](https://github.com/sjyEva/CampusAI/tree/2a317395c925845302300c2dfb33131aeb780002/backend/src/main/resources/db/migration)。将 campusai 保持在 Data API 的公开 schema 列表之外。 [Supabase Data API 权限说明](https://supabase.com/docs/guides/api/securing-your-api)
 
 原始资料以二进制保存在 rag_material.content，下载时可对照 SHA-256。迁移已有库时应同时保留资料、选课、加入码和收藏。
 

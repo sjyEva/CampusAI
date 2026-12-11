@@ -65,4 +65,4 @@ python scripts/verify-b-week2.py --port 8080 --with-chapter-links
 | H2 旧库升级 | 从 F 的首周四张表和样例数据启动，额外保留一条历史选课。重复运行 B 版本初始化两次，旧选课仍在，已重置的加入码保持原值。B 分支共八张表，与 E 合并后九张 |
 | 本机加入码 | 两个版本均通过真实登录的 `student` 首次用 `SE101LOCAL` 加入课程 2 |
 
-两张新增表的建表语句位于 `backend/src/main/resources/schema.sql`，均可重复执行。F 的 `VerifyMigration.java` 仍按七张表检查，合并后需核对九张表及两张新表的主键、外键。共享 MySQL、C 的微信页面和 D 的管理页面由各负责人在使用同一部署版本后复验；本次 HTTP 验证使用本机 H2。注册与个人资料接口由 A 提供。
+加入码和收藏表已纳入 [H2/MySQL 基线](../backend/src/main/resources/schema.sql) 与 [PostgreSQL 基线](../backend/src/main/resources/db/postgresql/schema.sql)。第二周旧库的实测记录见 [F 的验收记录](week2-f/验收结果.md)。本节 HTTP 验证使用本机 H2。
