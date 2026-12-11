@@ -47,6 +47,8 @@ npm.cmd --version
 
 ## 3 启动后端
 
+共享数据库联调按 [本机 Java 直连 Supabase](supabase.md) 启动。以下命令用于 H2 本机样例和日常单机开发。
+
 在第一个终端执行。
 
 ```powershell
