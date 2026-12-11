@@ -11,7 +11,7 @@ python scripts/check-f-exercise-fixture.py
 python scripts/rehearse-f-release.py "$env:LOCALAPPDATA\CampusAI-F-rehearsal" --jar backend/target/campusai-backend-0.1.0-SNAPSHOT.jar
 ```
 
-3. 若从 ZIP 解压运行，请在演练命令末尾加 `--revision <交付清单中的提交号>`。核对输出 `recovery-result.json` 中的 `tables` 和 `restoredTables`，每张表的行数和摘要都应相等。六项 `filesVerifiedTwice` 应各含文件摘要和相同的首条引用。恢复后再次启动初始化不应改变业务行，旧收藏可读，解析器升级演练应命中新版本并清退旧片段。备份摘要在 `backup/manifest.json`。
+3. 若从 ZIP 解压运行，请在演练命令末尾加 `--revision <交付清单中的提交号>`。核对输出 `recovery-result.json` 中的 `tables` 和 `restoredTables`，每张表的行数和摘要都应相等。六项 `filesVerifiedTwice` 应各含文件摘要和相同的首条引用。恢复后以关闭 SQL 初始化的配置启动并核对业务行，旧收藏可读，解析器升级演练应命中新版本并清退旧片段。备份摘要在 `backup/manifest.json`。
 4. 在 `admin-web` 内执行 `npm ci`、`npm test`、`npm run build`；在 `student-miniapp` 内执行 `npm ci`、`npm run build:h5`、`npm run build:mp-weixin`。正式复验由另一位成员在其机器上执行，并记录提交、环境、命令和结果。实际教师端和微信端按[验收清单](cases.md)走查。
 
 ## 应用数据的日常备份
