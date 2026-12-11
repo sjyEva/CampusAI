@@ -201,10 +201,13 @@ export async function studyPreview(entry, offset = 0, eventId) {
 export function demoPreview(entry) {
   const format = extensionOf(entry.filename)
   if (!['pdf', 'ppt', 'pptx'].includes(format)) return []
-  return [1, 2].map(page => ({
-    image: '/static/study-preview/' + format + '-' + page + '.jpg',
-    label: '第 ' + page + (format === 'pdf' ? ' 页' : ' 张')
-  }))
+  return [1, 2].map(page => {
+    const imageFormat = format === 'pptx' && page === 1 ? 'ppt' : format
+    return {
+      image: '/static/study-preview/' + imageFormat + '-' + page + '.jpg',
+      label: '第 ' + page + (format === 'pdf' ? ' 页' : ' 张')
+    }
+  })
 }
 
 export function materialUrl(entry, chunkId) {

@@ -69,7 +69,7 @@
 | `done` | 裸 `Answer` 对象，不套 `{code,msg,data}` | 用最终结果替换全部草稿；仅 `generated` 的已校验引用可供核对 |
 | `error` | `{"code":409,"message":"资料状态已变化，请重新提问。"}` | 清空草稿并提示；401 时退出当前登录 |
 
-`delta` 只包含本次模型结构化输出中 `claims[].text` 的实际增量，不含内部证据 ID、引文 JSON 或思考内容，也没有本地打字延迟。完整输出仍进行结构、引用和资料版本校验：模型错误、超时或无效引用通过最终回退结果替换草稿；读取到 EOF 却未收到 `done`、解析失败、用户取消或课程切换时，客户端必须丢弃草稿。学生的最终结果由服务端先写入问答历史，再返回 `done`。客户端使用其中的 `questionId` 查询历史和写入反馈。同步问答也使用同一机制，重试时沿用首次的 `requestId`。详见 [问答历史接口](../a-qa-account-api.md#课程问答)。
+`delta` 只包含本次模型结构化输出中 `claims[].text` 的实际增量，不含内部证据 ID、引文 JSON 或思考内容，也没有本地打字延迟。完整输出仍进行结构、引用和资料版本校验：模型错误、超时或无效引用通过最终回退结果替换草稿；读取到 EOF 却未收到 `done`、解析失败、用户取消或课程切换时，客户端必须丢弃草稿。学生的最终结果由服务端先写入问答历史，再返回 `done`。客户端使用其中的 `questionId` 查询历史和写入反馈。同步问答也使用同一机制，重试时沿用首次的 `requestId`。详见 [问答历史接口](../accounts-qa-api.md#课程问答)。
 
 模型的总读取时间受配置的 1–60 秒上限约束，流字节上限 512 KiB，最终模型 JSON 最多 20,000 个 UTF-16 字符。客户端继续使用能力接口的 `answerTimeoutSeconds`。服务最多同时执行 4 个流请求，无等待队列，满载返回业务 code429。每次发送文字前及完成时重新核对课程权限和资料当前版本；客户端断开或取消时释放模型连接。已发送且已被用户看到的文本无法追溯撤回，因此最终核对失败后须明确清除草稿。
 
@@ -117,7 +117,7 @@ PDF 只有 `pageNumber`；DOCX/TXT 的 `pageNumber=null`，使用从 1 开始的
 
 PPT/PPTX 使用 `slideNumber`（原文件实际从 1 开始的幻灯片序号），例如 `slideNumber: 3` 显示“第 3 张幻灯片”。XLS/XLSX 使用 `sheetName` 与 `cellRange`，例如 `sheetName: "检索评估", cellRange: "B3:D8"` 显示“工作表「检索评估」· B3:D8”。Excel 正文含逐单元格地址，范围是包围范围而不是承诺区域中每个格子都有正文；长单元格拆分后的多个片段可有相同地址。PPT 与 Excel 的 `pageNumber/paragraphStart/paragraphEnd` 均为空。
 
-三个 Office 位置字段为可选扩展，旧资料和其他格式返回 `null`，旧字段未改义。前端建议依次判断幻灯片、工作表、PDF 页码、段落位置，均无值时显示“原文片段”；按纯文本插入工作表名和正文。`search`、`sources`、`ask.citations` 和 `ask.evidence.source` 共享此结构，逐字引文仍以 `Source.text` 为准。位置字段仅提供核对位置，Office 在线预览及跳转由正式前端另行集成，下载继续携带 `version`。
+三个 Office 位置字段为可选扩展，旧资料和其他格式返回 `null`，旧字段未改义。前端建议依次判断幻灯片、工作表、PDF 页码、段落位置，均无值时显示“原文片段”；按纯文本插入工作表名和正文。`search`、`sources`、`ask.citations` 和 `ask.evidence.source` 共享此结构，逐字引文仍以 `Source.text` 为准。位置字段用于核对引文。管理端 PDF 原版式预览见[预览接口](#管理端-office-原版式预览)，原件下载继续携带 `version`。
 
 `SearchResult` 为 `{"status":"ok","hits":[{"source":Source,"score":1.23,"coverage":0.75}]}`。`score` 是 BM25 分数，`coverage` 是问题词项覆盖比例。`status=no_evidence` 表示没有达到词面门槛的候选；`sources_changed` 表示候选在返回前失效，需要重新查询。这两个状态的 `hits` 为空。
 
