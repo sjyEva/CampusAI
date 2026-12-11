@@ -82,8 +82,8 @@ const visitCallout = computed(() => {
 
 const materialCallout = computed(() => {
   const official = picture.value?.official
-  if (!official?.lead) return '这门课还没有资料。'
-  if (!official.materialVisits) return '这些资料还没有学生打开或下载。'
+  if (!official?.hasMaterials) return '这门课还没有资料。'
+  if (!official.materialVisits || !official.lead) return '这些资料还没有学生打开或下载。'
   const lead = official.lead
   return `${materialName(lead)} 被打开或下载 ${lead.visitCount} 次，当前 ${lead.favoriteCount} 人收藏。`
 })
@@ -177,11 +177,11 @@ function signed(value) {
                   </span>
                 </li>
               </ul>
-              <p class="quiet">列表包含尚未发布和已下架的资料。打开、下载和收藏从开始采集起累计，不随时间范围变化。</p>
+              <p class="quiet">只显示学生打开或下载过的资料，最多 5 条。次数从开始采集起累计，不随时间范围变化。</p>
             </div>
           </div>
           <div v-else class="pad">
-            <p class="callout">这门课还没有资料。</p>
+            <p class="callout">{{ materialCallout }}</p>
           </div>
         </section>
       </div>

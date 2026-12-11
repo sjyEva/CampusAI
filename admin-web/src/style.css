@@ -338,7 +338,19 @@ table { width: 100%; border-collapse: separate; border-spacing: 0; background: t
   box-shadow: none;
 }
 table.data { width: 100%; min-width: 1080px; }
-table.data.materials { min-width: 920px; }
+table.data.materials { min-width: 1040px; table-layout: fixed; }
+table.data.materials .col-name { width: 16%; }
+table.data.materials .col-course { width: 112px; }
+table.data.materials .col-type { width: 72px; }
+table.data.materials .col-publish { width: 96px; }
+table.data.materials .col-actions { width: 400px; }
+table.data.materials td { overflow: hidden; text-overflow: ellipsis; }
+table.data.materials td.col-actions { overflow: visible; }
+table.data.materials .material-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 table.data th,
 table.data td { font-size: 15px; padding: 10px 14px; white-space: nowrap; }
 table.data { border: 0; border-radius: 0; background: transparent; box-shadow: none; }

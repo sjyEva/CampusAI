@@ -85,17 +85,30 @@ export function materialPreviewKind(filename) {
   if (ext === 'txt') return { kind: 'text' }
   if (ext === 'pdf') return { kind: 'pdf', type: 'application/pdf' }
   if (imageTypes[ext]) return { kind: 'image', type: imageTypes[ext] }
-  if (['doc', 'docx', 'ppt', 'pptx', 'xls', 'xlsx'].includes(ext)) return { kind: 'office' }
-  return { kind: 'unknown' }
+  if (['docx', 'ppt', 'pptx'].includes(ext)) return { kind: 'office-pdf', type: 'application/pdf', downloadable: true }
+  if (['doc', 'xls', 'xlsx'].includes(ext)) return { kind: 'office', downloadable: true }
+  return { kind: 'unknown', downloadable: true }
 }
 
-export function fetchMaterialFile(token, courseId, material) {
+export function fetchMaterialFile(token, courseId, material, signal) {
   const version = encodeURIComponent(material.version)
   return request({
     url: coursePath(courseId, `/materials/${encodeURIComponent(material.id)}/file?version=${version}`),
     token,
     responseType: 'blob',
     timeoutMs: 120000,
+    signal,
+  })
+}
+
+export function fetchOfficePreview(token, courseId, material, signal) {
+  const version = encodeURIComponent(material.version)
+  return request({
+    url: coursePath(courseId, `/materials/${encodeURIComponent(material.id)}/file-preview?version=${version}`),
+    token,
+    responseType: 'blob',
+    timeoutMs: 45000,
+    signal,
   })
 }
 

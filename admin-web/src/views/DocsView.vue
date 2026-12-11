@@ -1,5 +1,5 @@
 <script setup>
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { listChapters } from '../api/courses.js'
 import {
@@ -7,6 +7,7 @@ import {
   deleteMaterial,
   downloadMaterial,
   fetchMaterialFile,
+  fetchOfficePreview,
   listCourseMaterials,
   materialPreviewKind,
   replaceMaterial,
@@ -44,6 +45,7 @@ const chapterChoices = ref([])
 const chapterChoice = ref('')
 const preview = ref(null)
 let previewUrl = ''
+let previewRequest = null
 let listRequest
 
 onMounted(load)
@@ -277,19 +279,33 @@ function releasePreviewUrl() {
   previewUrl = ''
 }
 
+function stopPreviewRequest() {
+  previewRequest?.abort()
+  previewRequest = null
+}
+
 function closePreview() {
+  stopPreviewRequest()
   releasePreviewUrl()
   preview.value = null
 }
 
+onBeforeUnmount(closePreview)
+
 async function openPreview(row) {
+  stopPreviewRequest()
+  const controller = new AbortController()
+  previewRequest = controller
   releasePreviewUrl()
   const kind = materialPreviewKind(row.name)
-  preview.value = { ...kind, name: row.name, row, loading: kind.kind === 'text' || kind.kind === 'pdf' || kind.kind === 'image' }
-  if (kind.kind === 'office' || kind.kind === 'unknown') return
+  const loads = kind.kind === 'text' || kind.kind === 'pdf' || kind.kind === 'image' || kind.kind === 'office-pdf'
+  preview.value = { ...kind, name: row.name, row, loading: loads }
+  if (!loads) return
   try {
-    const blob = await fetchMaterialFile(getToken(), row.courseId, row)
-    if (preview.value?.row?.id !== row.id) return
+    const blob = kind.kind === 'office-pdf'
+      ? await fetchOfficePreview(getToken(), row.courseId, row, controller.signal)
+      : await fetchMaterialFile(getToken(), row.courseId, row, controller.signal)
+    if (controller.signal.aborted || preview.value?.row?.id !== row.id) return
     if (kind.kind === 'text') {
       const text = await blob.text()
       const shown = text.length > 100000 ? `${text.slice(0, 100000)}\n\n……后面的内容请下载完整文件查看。` : text
@@ -299,8 +315,10 @@ async function openPreview(row) {
     previewUrl = URL.createObjectURL(kind.type ? new Blob([blob], { type: kind.type }) : blob)
     preview.value = { ...preview.value, loading: false, url: previewUrl }
   } catch (error) {
+    if (controller.signal.aborted || error.name === 'AbortError') return
     if (await redirectIfUnauthorized(error, router, getToken())) return
     if (preview.value?.row?.id !== row.id) return
+    if (error.code === 409) refresh()
     preview.value = { ...preview.value, loading: false, kind: 'error', note: error.message || '无法打开这份资料' }
   }
 }
@@ -330,20 +348,20 @@ async function openPreview(row) {
   <div class="sheet">
   <table class="data materials">
     <thead>
-      <tr><th>资料名称</th><th>课程</th><th>章节</th><th>类型</th><th>发布</th><th>操作</th></tr>
+      <tr><th class="col-name">资料名称</th><th class="col-course">课程</th><th class="col-chapter">章节</th><th class="col-type">类型</th><th class="col-publish">发布</th><th class="col-actions">操作</th></tr>
     </thead>
     <tbody>
       <tr v-if="!listing && !listError && filtered.length === 0"><td colspan="6">没有符合条件的资料。</td></tr>
       <tr v-for="row in filtered" :key="row.id">
-        <td>
-          <div>{{ row.name }}</div>
+        <td class="col-name">
+          <div class="material-name" :title="row.name">{{ row.name }}</div>
           <button class="id-copy" type="button" @click="copyId(row)">复制资料 ID</button>
         </td>
-        <td>{{ row.courseName }}</td>
-        <td>{{ row.chapterTitle }}</td>
-        <td>{{ row.type }}</td>
-        <td :class="row.publishKind === 'ok' ? 'st-ok' : 'st'">{{ row.publish }}</td>
-        <td>
+        <td class="col-course">{{ row.courseName }}</td>
+        <td class="col-chapter" :title="row.chapterTitle"><div class="material-name">{{ row.chapterTitle }}</div></td>
+        <td class="col-type">{{ row.type }}</td>
+        <td class="col-publish" :class="row.publishKind === 'ok' ? 'st-ok' : 'st'">{{ row.publish }}</td>
+        <td class="col-actions">
           <button class="link" type="button" :disabled="busy" @click="openPreview(row)">预览</button>
           <button class="link" type="button" :disabled="busy" @click="openChapter(row)">章节</button>
           <template v-if="row.parse === '成功' && row.published">
@@ -365,7 +383,7 @@ async function openPreview(row) {
     </tbody>
   </table>
   </div>
-  <p class="foot">上传会带上所选章节。文本、图片和 PDF 可以在页面里预览。下载若发现版本已变，只提示错误，不会保存损坏文件。删除前会再确认一次。</p>
+  <p class="foot">上传会带上所选章节。文本、图片、PDF，以及 Word 和 PPT 可以在页面里预览。下载若发现版本已变，只提示错误，不会保存损坏文件。删除前会再确认一次。</p>
   <input ref="replaceInput" class="file-input" type="file" accept=".pdf,.docx,.txt,.ppt,.pptx,.xls,.xlsx" @change="onReplaceFile" />
 
   <el-dialog v-model="uploadOpen" title="上传资料" width="480px" class="glass-dialog" align-center>
@@ -416,14 +434,14 @@ async function openPreview(row) {
   </el-dialog>
 
   <el-dialog :model-value="Boolean(preview)" :title="`预览 · ${preview?.name || '资料'}`" width="860px" class="glass-dialog" align-center @close="closePreview">
-    <p v-if="preview?.loading" class="dialog-note">正在读取文件…</p>
+    <p v-if="preview?.loading" class="dialog-note">{{ preview.kind === 'office-pdf' ? '正在把 Word 或 PPT 转成 PDF…' : '正在读取文件…' }}</p>
     <pre v-else-if="preview?.kind === 'text'" class="preview-text">{{ preview.text }}</pre>
-    <iframe v-else-if="preview?.kind === 'pdf'" class="preview-frame" :src="preview.url" :title="preview.name" />
+    <iframe v-else-if="preview?.url && (preview?.kind === 'pdf' || preview?.kind === 'office-pdf')" class="preview-frame" :src="preview.url" :title="preview.name" />
     <img v-else-if="preview?.kind === 'image'" class="preview-image" :src="preview.url" :alt="preview.name" />
-    <p v-else-if="preview?.kind === 'office'" class="dialog-note">{{ preview.name }} 是 Word、PPT 或表格。页面还不能打开原件，可以下载后查看。</p>
+    <p v-else-if="preview?.kind === 'office'" class="dialog-note">{{ preview.name }} 是表格文件。页面里还不能直接看，可以下载后查看。</p>
     <p v-else-if="preview" class="dialog-note">{{ preview.note || '这种文件还不能在页面里直接看，可以下载后查看。' }}</p>
     <template #footer>
-      <el-button v-if="preview?.kind === 'office' || preview?.kind === 'unknown'" class="btn-ghost" :disabled="busy" @click="download(preview.row)">下载</el-button>
+      <el-button v-if="preview?.downloadable && !preview?.loading && !preview?.url" class="btn-ghost" :disabled="busy" @click="download(preview.row)">下载</el-button>
       <el-button class="btn-ghost" @click="closePreview">关闭</el-button>
     </template>
   </el-dialog>
