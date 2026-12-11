@@ -31,9 +31,12 @@ mvn.cmd -f backend/pom.xml spring-boot:run
 | `POST /campusai/courses` | `{"courseCode":"DB2026","name":"数据库系统","description":"数据库设计与查询","teacherUsername":"teacher"}`。响应含新课程 `id` 和教师账号。课程编号重复返回 409 |
 | `GET /{id}/management` | 读取管理表单所需的 `id/courseCode/name/description/teacherUsername` |
 | `PATCH /{id}` | 只传修改的字段，例如 `{"name":"数据库原理"}`。管理员可用 `teacherUsername` 转交给已有教师；转交后原教师随即失去管理权限 |
+| `DELETE /{id}` | 管理员可删除任意课程，教师仅可删除自己负责的课程。无需请求体。HTTP 200 响应的业务码为 `200`（成功）、`401`（未登录）、`403`（学生）、`404`（课程不存在或不归教师负责）或 `409`（关联数据或并发冲突） |
 | `POST /{id}/join-code` | 无需请求体。生成或重置后读取 `data.joinCode`，交给选课学生 |
 | `POST /{id}/chapters` | `{"title":"关系模型","sortOrder":1}`。返回 `id/title/sortOrder` |
 | `PATCH /{id}/chapters/{chapterId}` | 如 `{"sortOrder":0}`。重新查询章节，按 `sortOrder` 升序排列，同序按 `id` 升序。其他课程的章节编号返回 404 |
+
+在管理端「课程与章节」选择「删除」并确认后，课程以及章节、资料文件与索引、选课、收藏、题库、练习、问答和访问记录会在同一事务内删除，原加入码失效。联调时用独立数据库中的临时课程，确认取消后课程仍在，确认删除后课程列表不再显示该课程，原加入码返回业务码 `404`。
 
 资料使用 E 的 `/{id}/rag/materials` 接口。上传使用 multipart 字段 `file` 和可选 `chapterId`。读取详情检查 `parseStatus` 和 `errorMessage`。发布或下架调用 `PATCH /{id}/rag/materials/{mid}/publication`，传入 `{"published":true,"expectedVersion":1}` 或对应的 `false`。解析失败返回的资料仍有 UUID，可携带当前版本执行 `POST .../{mid}/reprocess?version=1`，也可 `PUT .../{mid}?version=1` 上传有效文件。遇到 409 时重新读取详情供教师确认。完整参数和返回值见 [RAG 接口说明](rag/api.md)。
 

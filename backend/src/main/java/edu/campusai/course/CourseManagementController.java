@@ -37,6 +37,12 @@ public class CourseManagementController {
         return data(courses.edit(actor(principal), id, form));
     }
 
+    @DeleteMapping("/courses/{id}")
+    public ApiResult delete(Authentication principal, @PathVariable long id) {
+        courses.delete(actor(principal), id);
+        return ApiResult.success();
+    }
+
     @PostMapping("/courses/{id}/join-code")
     public ApiResult rotate(Authentication principal, @PathVariable long id) {
         return data(courses.rotate(actor(principal), id));

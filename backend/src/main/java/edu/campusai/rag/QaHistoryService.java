@@ -7,6 +7,7 @@ import edu.campusai.auth.DemoAccounts.Account;
 import edu.campusai.rag.QaRecordRepository.Record;
 import edu.campusai.rag.QaTypes.*;
 import edu.campusai.rag.RagTypes.*;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
@@ -100,6 +101,9 @@ class QaHistoryService {
         } catch (DuplicateKeyException conflict) {
             checkAccess.run();
             return previous(account, courseId, request).orElseThrow(() -> conflict);
+        } catch (DataIntegrityViolationException conflict) {
+            checkAccess.run();
+            throw conflict;
         }
     }
 

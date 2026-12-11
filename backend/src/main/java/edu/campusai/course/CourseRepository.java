@@ -28,7 +28,15 @@ public class CourseRepository {
     }
 
     public Optional<CourseSummary> findVisibleById(Account account, long courseId) {
-        return visibleQuery(account, COURSE_SELECT, " AND c.id = :courseId")
+        return findVisibleById(account, courseId, "");
+    }
+
+    public Optional<CourseSummary> findVisibleByIdForUpdate(Account account, long courseId) {
+        return findVisibleById(account, courseId, " FOR UPDATE");
+    }
+
+    private Optional<CourseSummary> findVisibleById(Account account, long courseId, String lockClause) {
+        return visibleQuery(account, COURSE_SELECT, " AND c.id = :courseId" + lockClause)
                 .param("courseId", courseId)
                 .query(CourseSummary.class)
                 .optional();

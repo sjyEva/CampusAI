@@ -24,6 +24,10 @@ export function updateCourse(token, id, form) {
   return request({ url: `/campusai/courses/${encodeURIComponent(id)}`, method: 'patch', token, data: form })
 }
 
+export function deleteCourse(token, id) {
+  return request({ url: `/campusai/courses/${encodeURIComponent(id)}`, method: 'delete', token })
+}
+
 export function createChapter(token, courseId, form) {
   return request({
     url: `/campusai/courses/${encodeURIComponent(courseId)}/chapters`,
