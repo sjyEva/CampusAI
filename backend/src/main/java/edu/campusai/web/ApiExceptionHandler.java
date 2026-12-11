@@ -24,19 +24,18 @@ public class ApiExceptionHandler {
 
     @ExceptionHandler({HttpMessageNotReadableException.class, MethodArgumentTypeMismatchException.class,
             MissingServletRequestParameterException.class, MissingServletRequestPartException.class})
-    public ApiResult invalidRequest(Exception exception) {
-        return ApiResult.error(400, "请求参数或 JSON 格式有误");
+    public ResponseEntity<ApiResult> invalidRequest(Exception exception) {
+        return applicationError(400, "请求参数或 JSON 格式有误");
     }
 
     @ExceptionHandler(CredentialsExpiredException.class)
     public ResponseEntity<ApiResult> expiredSession(CredentialsExpiredException exception) {
-        return ResponseEntity.ok().contentType(MediaType.APPLICATION_JSON)
-                .body(ApiResult.error(401, exception.getMessage()));
+        return applicationError(401, exception.getMessage());
     }
 
     @ExceptionHandler(RagException.class)
-    public ApiResult ragError(RagException exception) {
-        return ApiResult.error(exception.code(), exception.getMessage());
+    public ResponseEntity<ApiResult> ragError(RagException exception) {
+        return applicationError(exception.code(), exception.getMessage());
     }
 
     @ExceptionHandler(MaxUploadSizeExceededException.class)
@@ -66,5 +65,9 @@ public class ApiExceptionHandler {
         }
         return ResponseEntity.status(status).headers(headers).contentType(MediaType.APPLICATION_JSON)
                 .body(ApiResult.error(status.value(), message));
+    }
+
+    private static ResponseEntity<ApiResult> applicationError(int code, String message) {
+        return ResponseEntity.ok().contentType(MediaType.APPLICATION_JSON).body(ApiResult.error(code, message));
     }
 }

@@ -16,6 +16,7 @@
 | `PATCH /materials/{id}/publication` | `{"published":true,"expectedVersion":1}`，严格布尔值和正整数 | 发布/下架后资料状态；仅管理者 |
 | `DELETE /materials/{id}` | query `version` | 删除资料与片段；仅管理者 |
 | `GET /materials/{id}/file` | query `version` | 授权下载，`Cache-Control: no-store`、`X-Material-Version`；学生只能下载当前已发布资料 |
+| `GET /materials/{id}/file-preview` | 必填 query `version` | 负责课程的教师或管理员预览 DOCX、PPT、PPTX，成功返回内联 PDF |
 | `GET /materials/{id}/preview` | 必填 `version`，可选 `offset=0&limit=12`；limit 1–30 | `{sources: Source[], nextOffset: number|null}`；所有角色均只读取当前已发布且 READY 版本；响应 `no-store` |
 | `GET /search?q=...&topK=3` | q 非空、最多 500 字符；topK 1–10 | `SearchResult` |
 | `GET /sources/{chunkId}` | 无 | 当前可见来源；失效、越权、旧版本均 code404 |
@@ -38,7 +39,22 @@
 
 预览请求示例：`GET /materials/{id}/preview?version=1&offset=0&limit=12`。`offset` 是已经读取到的片段序号，首次为 0；后续原样使用 `nextOffset`，不要自行累加。按资料内真实序号返回，`nextOffset=null` 表示结束。响应为 `{code:200,msg:"操作成功",data:{sources:[...],nextOffset:null}}`，Source 与检索和引用接口一致。`version` 必填，其他参数越界返回 400；未发布、失败、下架、删除、越权返回 404；已发布资料的内容版本不符返回 409。读取正文后再次检查权限和资料版本，成功响应禁止缓存。
 
-客户端重新打开资料、切换用户、收到 404/409 或退出登录时，应清除旧预览和来源正文，再从资料详情取当前状态；HTTP 200 的业务错误同样必须处理。预览展示解析文本及位置，并非 Office 原文件版式渲染。PDF 的 `pageNumber`、DOCX 的段落区间和 TXT 的物理行区间应按文件类型标注；不要把所有类型统一写成页码。
+客户端重新打开资料、切换用户、收到 404/409 或退出登录时，应清除旧预览和来源正文，再从资料详情取当前状态。HTTP 200 的业务错误同样必须处理。文字预览展示解析文本及位置，客户端分别显示 PDF 页码、DOCX 段落区间和 TXT 物理行区间。
+
+### 管理端 Office 原版式预览
+
+以当前资料版本发送 `GET /campusai/courses/{courseId}/rag/materials/{id}/file-preview?version=1`。管理端把该路径交给 `request({ url, token, responseType: 'blob', timeoutMs: 45000, signal })`，由请求封装添加 `/api` 前缀和 Bearer 令牌。成功响应为 HTTP 200 和 PDF 字节，携带 `Content-Type: application/pdf`、`Content-Disposition: inline`（UTF-8 `.pdf` 文件名）、`Cache-Control: no-store`、`X-Material-Version` 和 `X-Content-Type-Options: nosniff`。弹窗打开 Blob URL，关闭或切换资料时取消旧请求并释放 URL。原件下载继续请求 `/file`。
+
+可预览范围沿用资料管理权限，包含尚未发布和文字解析失败的资料。失败响应沿用 HTTP 200 的 JSON `{code, msg}`，由 Blob 请求封装转为 `ApiError`。
+
+| `code` | 情形 |
+| --- | --- |
+| 400 | `version` 不合法或文件格式超出 DOCX、PPT、PPTX |
+| 401 / 403 / 404 | 未登录或登录失效、学生访问、课程或资料不可访问 |
+| 409 | 资料版本已变更，需要刷新资料列表 |
+| 422 | LibreOffice 转换失败、输出无效或输出超过 32 MB |
+| 503 | 转换器不可用、转换中断或已达到并发上限 |
+| 504 | 转换超时 |
 
 可复跑脚本、三种自编样例、固定问题和迁移/PR #8 交接说明见 [第二周交接](week2/README.md)。
 

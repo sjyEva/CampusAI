@@ -178,8 +178,12 @@ public class RagMaterialService {
     }
 
     private static void checkVersion(StoredMaterial material, Integer expectedVersion) {
+        checkVersion(material.version(), expectedVersion);
+    }
+
+    static void checkVersion(int version, Integer expectedVersion) {
         if (expectedVersion != null && expectedVersion < 1) throw new RagException(400, "资料版本必须是正整数");
-        if (expectedVersion != null && material.version() != expectedVersion) {
+        if (expectedVersion != null && version != expectedVersion) {
             throw new RagException(409, "资料已更新，请刷新并核对新版本后重试");
         }
     }
