@@ -18,8 +18,8 @@ python scripts/rehearse-f-release.py "$env:LOCALAPPDATA\CampusAI-F-rehearsal" --
 
 ### 初始化、历史升级和检索复测入口
 
-- PostgreSQL 空库先由管理员给普通后端角色创建私有 `campusai` schema，再启用 `postgresql,week2-qa`。建表、课程初始化和双教师示例分别在 [PostgreSQL DDL](../../backend/src/main/resources/db/postgresql/schema.sql)、[共享课程样例](../../backend/src/main/resources/data.sql) 与[联调教师归属](../../backend/src/main/resources/week2-qa-course-owners.sql)。身份角色及数据库连接规则见[接入说明](../supabase.md)。
-- H2/MySQL 旧版的三项[增量 SQL](../../backend/src/main/resources/db/migration)分别维护章节与资料关联、加入码与收藏、账号注册。旧库先备份，确认已应用版本，再用副本升级；第二周的旧记录复测见[迁移报告](../week2-f/验收结果.md)。PostgreSQL 原生转储仅用于 PostgreSQL 之间复制。跨引擎迁移需要另行比对源端数据，不能直接向 MySQL 导入该转储。
+- PostgreSQL 空库由管理员先创建私有 campusai schema，再按[接入说明](../supabase.md#初始化和迁移)开启一次初始化。样例库可启用 postgresql,week2-qa，加载 [PostgreSQL DDL](../../backend/src/main/resources/db/postgresql/schema.sql)、[共享课程样例](../../backend/src/main/resources/data.sql)和[联调教师归属](../../backend/src/main/resources/week2-qa-course-owners.sql)。
+- H2/MySQL 空库使用 [建表基线](../../backend/src/main/resources/schema.sql)。第二周的旧库升级记录见 [迁移报告](../week2-f/验收结果.md)。PostgreSQL 原生转储用于 PostgreSQL 之间复制，跨引擎迁移需比对源端数据和目标库结构。
 - F 如需重跑 40 题，可从报告链接取得 E 评估程序的固定版本，原样保存为 `evaluate-rag-http.py`。在演练命令后附加 `--evaluation-tool <该脚本路径> --holdout <F私存的holdout-v1.json>`。每次使用新的输出目录；随机资料 ID 会改变，程序重新绑定课程、资料版本和原文位置。同一封存题的复测应标为复测。
 
 ### 制作数据库转储

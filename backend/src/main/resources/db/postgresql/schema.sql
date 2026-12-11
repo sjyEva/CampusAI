@@ -113,3 +113,62 @@ CREATE TABLE IF NOT EXISTS rag_material_chapter (
     FOREIGN KEY (material_id) REFERENCES rag_material(id) ON DELETE CASCADE,
     FOREIGN KEY (chapter_id) REFERENCES campus_course_chapter(id)
 );
+
+CREATE TABLE IF NOT EXISTS campus_account_access (
+    user_id BIGINT PRIMARY KEY,
+    account_role VARCHAR(10) NOT NULL CHECK (account_role IN ('student', 'teacher', 'admin')),
+    enabled BOOLEAN NOT NULL,
+    session_version BIGINT NOT NULL,
+    FOREIGN KEY (user_id) REFERENCES campus_account(user_id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS campus_question (
+    id VARCHAR(36) PRIMARY KEY,
+    course_id BIGINT NOT NULL,
+    chapter_id BIGINT,
+    content TEXT NOT NULL,
+    FOREIGN KEY (course_id) REFERENCES campus_course(id),
+    FOREIGN KEY (chapter_id) REFERENCES campus_course_chapter(id)
+);
+
+CREATE TABLE IF NOT EXISTS campus_practice (
+    id VARCHAR(36) PRIMARY KEY,
+    course_id BIGINT NOT NULL,
+    student_username VARCHAR(50) NOT NULL,
+    chapter_id BIGINT,
+    chapter_title VARCHAR(120) NOT NULL,
+    submitted_at BIGINT,
+    correct_count INT,
+    question_count INT NOT NULL,
+    FOREIGN KEY (course_id) REFERENCES campus_course(id)
+);
+
+CREATE TABLE IF NOT EXISTS campus_practice_item (
+    practice_id VARCHAR(36) NOT NULL,
+    question_id VARCHAR(36) NOT NULL,
+    chapter_title VARCHAR(120),
+    content TEXT NOT NULL,
+    correct_index INT NOT NULL,
+    selected_index INT,
+    PRIMARY KEY (practice_id, question_id),
+    FOREIGN KEY (practice_id) REFERENCES campus_practice(id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS campus_course_visit (
+    course_id BIGINT NOT NULL,
+    student_username VARCHAR(50) NOT NULL,
+    event_id VARCHAR(64) NOT NULL,
+    entered_at BIGINT NOT NULL,
+    PRIMARY KEY (event_id),
+    FOREIGN KEY (course_id) REFERENCES campus_course(id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS campus_material_visit (
+    material_id VARCHAR(36) NOT NULL,
+    student_username VARCHAR(50) NOT NULL,
+    action_type VARCHAR(10) NOT NULL,
+    event_id VARCHAR(64) NOT NULL,
+    visited_at BIGINT NOT NULL,
+    PRIMARY KEY (material_id, student_username, action_type, event_id),
+    FOREIGN KEY (material_id) REFERENCES rag_material(id) ON DELETE CASCADE
+);

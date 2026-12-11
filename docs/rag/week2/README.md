@@ -20,7 +20,7 @@
 
 ## 迁移与兼容
 
-新增 `rag_material_chapter(material_id,chapter_id)`，原资料表、文件字节、来源 ID 和内容版本均不改动。默认启动执行 `schema.sql` 会补建表；关闭自动初始化的环境，在升级后端前执行 `backend/src/main/resources/db/migration/V20261127__rag_material_chapter.sql`，前置表为 `rag_material` 和 `campus_course_chapter`。脚本可重复执行，旧资料保留 `chapterId:null`。
+章节关联表 rag_material_chapter 记录资料与章节的关系。原资料表、文件字节、来源 ID 和内容版本保持原值，旧资料未归入章节时返回 chapterId:null。建表定义已纳入 [H2/MySQL 基线](../../../backend/src/main/resources/schema.sql) 与 [PostgreSQL 基线](../../../backend/src/main/resources/db/postgresql/schema.sql)。
 
 应用层在事务中锁定资料及目标章节，检查课程归属后绑定；删除被关联章节会被外键阻止，应先重新分配资料。B 后续的章节写接口应保持章节所属课程不变，不能通过直接修改 `course_id` 绕过资料归属约束。`expectedVersion` 是内容版本保护；章节元数据的并发修改以后写为准。实际 MySQL 环境仍由 F 在共享部署时复验，本轮本机验证使用 H2 的 MySQL 模式。
 

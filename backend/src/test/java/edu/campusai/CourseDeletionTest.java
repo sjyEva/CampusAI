@@ -93,6 +93,29 @@ class CourseDeletionTest {
     }
 
     @Test
+    void managementAndQuestionBankCanReadWhileAnotherTransactionLocksTheCourse() throws Exception {
+        seed(306, "teacher");
+        String teacher = login("teacher");
+        try (var connection = dataSource.getConnection()) {
+            connection.setAutoCommit(false);
+            try (var lock = connection.prepareStatement("SELECT id FROM campus_course WHERE id=? FOR UPDATE")) {
+                lock.setLong(1, 306);
+                try (var rows = lock.executeQuery()) {
+                    assertThat(rows.next()).isTrue();
+                }
+                mvc.perform(get("/campusai/courses/306/management").header(HttpHeaders.AUTHORIZATION, teacher))
+                        .andExpect(status().isOk()).andExpect(jsonPath("$.code").value(200))
+                        .andExpect(jsonPath("$.data.id").value(306));
+                mvc.perform(get("/campusai/courses/306/questions").header(HttpHeaders.AUTHORIZATION, teacher))
+                        .andExpect(status().isOk()).andExpect(jsonPath("$.code").value(200))
+                        .andExpect(jsonPath("$.data[0].id").value("q306"));
+            } finally {
+                connection.rollback();
+            }
+        }
+    }
+
+    @Test
     void simultaneousRequestsDeleteTheCourseOnlyOnce() throws Exception {
         seed(305, "teacher");
         String teacher = login("teacher");

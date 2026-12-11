@@ -168,20 +168,20 @@ class AccountApiTest {
     }
 
     @Test
-    void manualMigrationPreservesExistingDataAndCanBeAppliedTwice() {
+    void schemaInitializationCompletesAndPreservesExistingDataOnRepeat() {
         var source = new DriverManagerDataSource("jdbc:h2:mem:campusai_account_upgrade;MODE=MySQL;DB_CLOSE_DELAY=-1", "sa", "");
         var database = JdbcClient.create(source);
         database.sql("CREATE TABLE campus_course (id BIGINT PRIMARY KEY)").update();
         database.sql("INSERT INTO campus_course VALUES (17)").update();
-        var migration = new ResourceDatabasePopulator(
-                new ClassPathResource("db/migration/V20261203__campus_account.sql"));
-        migration.execute(source);
+        var baseline = new ResourceDatabasePopulator(new ClassPathResource("schema.sql"));
+        baseline.execute(source);
         database.sql("UPDATE campus_account SET nickname = '已有昵称' WHERE username = 'student'").update();
-        migration.execute(source);
+        baseline.execute(source);
         assertThat(database.sql("SELECT id FROM campus_course").query(Long.class).single()).isEqualTo(17L);
         assertThat(database.sql("SELECT COUNT(*) FROM campus_account").query(Integer.class).single()).isEqualTo(5);
         assertThat(database.sql("SELECT nickname FROM campus_account WHERE username = 'student'")
                 .query(String.class).single()).isEqualTo("已有昵称");
+        assertThat(database.sql("SELECT COUNT(*) FROM campus_material_visit").query(Integer.class).single()).isZero();
     }
 
     private ResultActions register(String username, String password, String nickname) throws Exception {

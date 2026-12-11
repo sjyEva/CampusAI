@@ -1,5 +1,6 @@
 import { getInfo, getProfile, logout, updateProfile } from './login.js'
 import { getToken, removeToken } from '../utils/auth.js'
+import request from '../utils/request.js'
 
 const demoSession = { mode: 'demo', owner: 'demo', nickname: '同学' }
 export const initialDemoPassword = 'Demo12345'
@@ -27,6 +28,13 @@ export function studentSession() {
     })
   }
   return pending
+}
+
+export async function studentRequest(session, options) {
+  if (!session.token || session.token !== getToken()) throw new Error('登录状态已变化，请重新登录')
+  const result = await request(options)
+  if (session.token !== getToken()) throw new Error('登录状态已变化，请重新登录')
+  return result
 }
 
 export async function syncStudentNickname(session, nickname) {

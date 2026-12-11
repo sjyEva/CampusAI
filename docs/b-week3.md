@@ -64,7 +64,7 @@ $result.data
 
 ## 统计定义与数据
 
-`campus_question` 保存当前题库。`campus_practice` 每行对应一次取题，首次成功提交时填写 `submitted_at` 与 `correct_count`，该行即本次学习记录。`campus_practice_item` 保存各题副本、正确项和学生选项。数据库变更见 `backend/src/main/resources/db/migration/V20261209__course_practice.sql`，默认与 PostgreSQL 配置均在启动时执行。
+campus_question 保存当前题库。campus_practice 每行对应一次取题，首次成功提交时记录提交时间与正确数。campus_practice_item 保存各题副本、正确项和学生选项。表结构见 [H2/MySQL 基线](../backend/src/main/resources/schema.sql) 与 [PostgreSQL 基线](../backend/src/main/resources/db/postgresql/schema.sql)。
 
 B 采用 F 在 `docs/f-acceptance/gates.md` 中给出的统计定义。教师及管理员按课程查询的请求示例、字段和时间范围见[课程统计接口](course-statistics-api.md)。
 

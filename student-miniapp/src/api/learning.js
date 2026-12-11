@@ -1,18 +1,15 @@
-import config from '../config.js'
-import { getToken } from '../utils/auth.js'
 import { newId } from '../utils/files.js'
 import { demoQuestionChapterTitles, demoQuestions } from './demo-exercises.js'
+import { studentRequest } from './session.js'
+import { normalizeStudyAnswer } from './study.js'
 
 const allChaptersTitle = '全部章节'
+const coursePath = id => '/campusai/courses/' + encodeURIComponent(id)
+const historyPath = id => coursePath(id) + '/qa/history'
 
-// Local substitutes for the pending question, attempt, and feedback APIs.
 function keyFor(session, collection) {
-  if (!session?.owner) throw new Error('未确定学生身份')
-  if (session.mode === 'live' && (!session.token || session.token !== getToken())) {
-    throw new Error('登录状态已变化，请重新登录')
-  }
-  const environment = session.mode === 'live' ? config.baseUrl : 'demo'
-  return ['CampusAI-Learning-v1', environment, session.owner, collection].join(':')
+  if (session?.mode !== 'demo' || !session.owner) throw new Error('仅演示模式使用本机练习和问答记录')
+  return ['CampusAI-Learning-v1', 'demo', session.owner, collection].join(':')
 }
 
 function read(session, collection) {
@@ -34,15 +31,31 @@ function inCourse(rows, courseId) {
 }
 
 export async function getPractice(session, course, chapter) {
-  keyFor(session, 'attempts')
+  if (session.mode === 'live') {
+    const query = chapter?.id == null ? '' : '?chapterId=' + encodeURIComponent(chapter.id)
+    const { data } = await studentRequest(session, { url: coursePath(course.id) + '/practice' + query })
+    if (!Array.isArray(data?.questions) || (data.questions.length && (!data.id || !data.chapter?.title))) {
+      throw new Error('后端返回的练习格式有误，请重新取题')
+    }
+    return data
+  }
   const questions = demoQuestions(course, chapter).map(({ id, type, prompt, options }) =>
     ({ id, type, prompt, options: [...options] }))
   return { id: newId(), courseId: String(course.id), chapter, questions }
 }
 
 export async function submitPractice(session, course, practice, answers) {
+  if (!practice?.id || String(practice.courseId) !== String(course.id)) throw new Error('练习已失效，请重新取题')
+  if (session.mode === 'live') {
+    const { data } = await studentRequest(session, {
+      url: coursePath(course.id) + '/practice-attempts',
+      method: 'POST',
+      data: { practiceId: practice.id, answers }
+    })
+    if (!Array.isArray(data?.items) || !Number.isFinite(data.score)) throw new Error('后端返回的练习成绩格式有误')
+    return data
+  }
   const attempts = read(session, 'attempts')
-  if (!practice?.id || practice.courseId !== String(course.id)) throw new Error('练习已失效，请重新取题')
   const saved = attempts.find(item => item.id === practice.id && item.courseId === practice.courseId)
   if (saved) return saved
 
@@ -72,14 +85,23 @@ export async function submitPractice(session, course, practice, answers) {
   return result
 }
 
-export function listAttempts(session, courseId) {
+async function readLearningList(session, path, courseId) {
+  const query = courseId == null ? '' : '?courseId=' + encodeURIComponent(courseId)
+  const { data } = await studentRequest(session, { url: '/campusai/' + path + query })
+  if (!Array.isArray(data)) throw new Error('后端返回的练习记录格式有误')
+  return data
+}
+
+export async function listAttempts(session, courseId) {
+  if (session.mode === 'live') return readLearningList(session, 'practice-attempts', courseId)
   return inCourse(read(session, 'attempts'), courseId)
 }
 
-export function listWrongQuestions(session, courseId) {
+export async function listWrongQuestions(session, courseId) {
+  if (session.mode === 'live') return readLearningList(session, 'wrong-questions', courseId)
   const seen = new Set()
   const wrong = []
-  for (const attempt of listAttempts(session, courseId)) {
+  for (const attempt of inCourse(read(session, 'attempts'), courseId)) {
     for (const item of attempt.items) {
       const key = attempt.courseId + ':' + item.id
       if (seen.has(key)) continue
@@ -144,14 +166,44 @@ export function saveQuestion(session, course, question, result) {
   return saved
 }
 
-export function listQuestions(session, courseId) {
-  return inCourse(read(session, 'questions'), courseId)
+export async function listQuestions(session, courseId) {
+  if (session.mode === 'demo') return inCourse(read(session, 'questions'), courseId)
+  const pageSize = 100
+  const records = new Map()
+  let pages = 1
+  for (let page = 1; page <= pages; page++) {
+    const { data } = await studentRequest(session, { url: historyPath(courseId) + '?page=' + page + '&pageSize=' + pageSize })
+    if (!Array.isArray(data?.items) || !Number.isSafeInteger(data.total) || data.total < 0) {
+      throw new Error('后端返回的问答历史格式有误')
+    }
+    if (page === 1) pages = Math.ceil(data.total / pageSize)
+    for (const record of data.items) {
+      if (!records.has(record.questionId)) {
+        records.set(record.questionId, { ...record, id: record.questionId, status: record.originalStatus })
+      }
+    }
+  }
+  return [...records.values()]
 }
 
-export function saveQuestionFeedback(session, id, feedback) {
+export async function questionDetail(session, courseId, record) {
+  if (session.mode === 'demo') return record
+  const { data } = await studentRequest(session, { url: historyPath(courseId) + '/' + encodeURIComponent(record.id) })
+  if (data?.questionId !== record.id) throw new Error('后端返回的问答详情格式有误')
+  return { ...normalizeStudyAnswer(data.result), feedback: data.feedback || '' }
+}
+
+export async function saveQuestionFeedback(session, courseId, id, feedback) {
   if (!['helpful', 'unhelpful'].includes(feedback)) throw new Error('请选择有效的反馈')
+  if (session.mode === 'live') {
+    const { data } = await studentRequest(session, {
+      url: historyPath(courseId) + '/' + encodeURIComponent(id) + '/feedback', method: 'PUT', data: { feedback }
+    })
+    if (data?.questionId !== id || data.feedback !== feedback) throw new Error('后端返回的回答反馈格式有误')
+    return data.feedback
+  }
   const records = read(session, 'questions')
-  const record = records.find(item => item.id === id)
+  const record = records.find(item => item.id === id && item.courseId === String(courseId))
   if (!record) throw new Error('该问答记录不可用')
   write(session, 'questions', records.map(item => item.id === id ? { ...item, feedback } : item))
   return feedback

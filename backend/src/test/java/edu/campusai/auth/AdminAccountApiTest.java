@@ -217,26 +217,24 @@ class AdminAccountApiTest {
     }
 
     @Test
-    void additiveMigrationPreservesLegacyIdentityCredentialsAndSubsequentAccountStatus() {
+    void schemaInitializationPreservesLegacyIdentityCredentialsAndSubsequentAccountStatus() {
         var source = new DriverManagerDataSource(
                 "jdbc:h2:mem:campusai_admin_upgrade;MODE=MySQL;DB_CLOSE_DELAY=-1", "sa", "");
         var database = JdbcClient.create(source);
-        new ResourceDatabasePopulator(new ClassPathResource("db/migration/V20261203__campus_account.sql"))
-                .execute(source);
+        var baseline = new ResourceDatabasePopulator(new ClassPathResource("schema.sql"));
+        baseline.execute(source);
+        database.sql("DROP TABLE campus_account_access").update();
         database.sql("""
                 INSERT INTO campus_account (user_id, username, nickname, password_hash)
                 VALUES (51, 'legacy_account', '已有昵称', 'legacy-test-hash')
                 """).update();
 
-        var migration = new ResourceDatabasePopulator(
-                new ClassPathResource("db/migration/V20261208__campus_account_management.sql"));
-        migration.execute(source);
+        baseline.execute(source);
         database.sql("""
                 INSERT INTO campus_account_access (user_id, account_role, enabled, session_version)
                 VALUES (51, 'teacher', FALSE, 7)
                 """).update();
-        migration.execute(source);
-        new ResourceDatabasePopulator(new ClassPathResource("schema.sql")).execute(source);
+        baseline.execute(source);
 
         assertThat(database.sql("SELECT COUNT(*) FROM campus_account").query(Integer.class).single()).isEqualTo(6);
         assertThat(database.sql("""

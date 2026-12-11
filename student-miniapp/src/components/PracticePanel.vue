@@ -1,7 +1,8 @@
 <template>
   <view class="study-section detail-panel-alone study-stack practice-panel">
     <view class="learning-head">
-      <text class="study-heading">课后练习</text><text class="study-tag">模拟题库 · 本机判分</text>
+      <text class="study-heading">课后练习</text>
+      <text v-if="session.mode === 'demo'" class="study-caption">模拟题库 · 本机判分</text>
     </view>
     <view v-if="!practice" class="study-small">单选和判断。提交后可查看成绩和解析。</view>
     <template v-if="result">
@@ -20,14 +21,15 @@
           <label v-for="(option, choice) in question.options" :key="option" class="practice-option"
             :class="{ 'is-selected': answers[question.id] === choice }">
             <radio class="practice-radio" :value="String(choice)" :checked="answers[question.id] === choice"
-              :disabled="submitting" color="#161513" />
+              :disabled="submitting || !!submittedAnswers" color="#161513" />
             <text>{{ option }}</text>
           </label>
         </radio-group>
       </view>
+      <view v-if="submittedAnswers && !submitting" class="study-note" role="status">重试会继续提交同一份答案。</view>
       <view class="study-actions">
         <button class="study-btn is-primary" :loading="submitting" :disabled="submitting || answered !== practice.questions.length"
-          @tap="submit">提交答案</button>
+          @tap="submit">{{ submittedAnswers && !submitting ? '重试提交' : '提交答案' }}</button>
         <button class="study-text-btn" :disabled="submitting" @tap="reset">重选范围</button>
       </view>
     </template>
@@ -35,6 +37,7 @@
       <picker :range="scopes" range-key="title" :value="scopeIndex" :disabled="loading" @change="selectScope">
         <view class="study-field study-picker"><text>章节范围</text><text>{{ scopes[scopeIndex].title }} ›</text></view>
       </picker>
+      <view v-if="loading" class="study-note" role="status">正在取题…</view>
       <view v-if="notice" class="study-note" role="status">{{ notice }}</view>
       <view class="study-actions">
         <button class="study-btn is-primary" :loading="loading" :disabled="loading" @tap="start">开始练习</button>
@@ -64,6 +67,7 @@ const submitting = ref(false)
 const practice = ref(null)
 const result = ref(null)
 const answers = ref({})
+const submittedAnswers = ref(null)
 const notice = ref('')
 const error = ref('')
 const answered = computed(() => practice.value?.questions.filter(question => Number.isInteger(answers.value[question.id])).length || 0)
@@ -78,6 +82,7 @@ function reset() {
   practice.value = null
   result.value = null
   answers.value = {}
+  submittedAnswers.value = null
   notice.value = ''
   error.value = ''
 }
@@ -89,22 +94,28 @@ async function start() {
   try {
     const round = await getPractice(props.session, props.course, scopes.value[scopeIndex.value])
     if (round.questions.length) practice.value = round
-    else notice.value = '该范围暂无模拟题，请试试其他章节或全部章节。'
+    else notice.value = props.session.mode === 'demo'
+      ? '该范围暂无模拟题，请试试其他章节或全部章节。'
+      : '该范围暂无题目，可以切换章节或联系老师。'
   } catch (failure) { error.value = failure.message }
   finally { loading.value = false }
 }
 
 function selectAnswer(id, value) {
-  if (!submitting.value) answers.value[id] = Number(value)
+  if (!submitting.value && !submittedAnswers.value) answers.value[id] = Number(value)
 }
 
 async function submit() {
   if (submitting.value || !practice.value || answered.value !== practice.value.questions.length) return
   submitting.value = true
   error.value = ''
+  const snapshot = submittedAnswers.value || { ...answers.value }
   try {
-    result.value = await submitPractice(props.session, props.course, practice.value, answers.value)
-  } catch (failure) { error.value = failure.message }
+    result.value = await submitPractice(props.session, props.course, practice.value, snapshot)
+  } catch (failure) {
+    submittedAnswers.value = failure.retryable ? snapshot : null
+    error.value = failure.message
+  }
   finally { submitting.value = false }
 }
 

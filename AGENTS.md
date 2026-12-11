@@ -42,6 +42,12 @@ gh pr view 23 --repo sjyEva/CampusAI --json reviewRequests,reviews
 
 Spring Boot 后端位于 `backend/`。课程可见范围由 `CourseRepository` 查询；资料的 UUID、解析状态、发布状态和文件版本由 `RagMaterialService` 管理。修改业务时，同时核对相关成员尚待合并的分支，沿用已经约定的接口和数据库字段。数据库变更需要兼容已有样例和历史资料。
 
+启动测试时复用[运行指南](docs/run-guide.md)中的现有入口。执行前向用户说明所用脚本或命令、数据库、启动的服务和本次验证范围。
+
+- 长期三端联调使用共享 Supabase 时，在本地 Windows PowerShell 7.4 或以上从仓库根目录运行 `pwsh -File ./scripts/start-campusai.ps1`。脚本从本地 `.env` 读取连接配置，隐藏输入数据库角色密码，启动后端、管理端和微信小程序持续编译。
+- 临时验证完整三端时，在独立的本机 PowerShell 会话用默认 H2 环境运行 `mvn.cmd -f backend/pom.xml spring-boot:run`，再分别运行 `npm.cmd --prefix admin-web run dev` 和 `npm.cmd --prefix student-miniapp run dev:mp-weixin`。这三个入口分别启动 H2 内存库后端、管理端和微信小程序持续编译。
+- 单独验证 RAG 时，用 `scripts/start-rag-demo.ps1` 启动 H2 文件库后端及 RAG 演示页，默认端口为 18080。结束时用 `scripts/stop-rag-demo.ps1` 停止该演示实例。
+
 在仓库根目录执行 `mvn -f backend/pom.xml test`。按运行指南启动真实后端后，可在独立本机测试库执行 `python scripts/verify-b-week2.py`。涉及章节资料时，核对 E 的第二周接口是否已进入所测版本，再加 `--with-chapter-links`。前端操作、共享环境和本机 HTTP 测试分别记录版本与结果。
 
 提交接口变更时提供请求方法、路径、身份、参数、响应和异常情形，说明接口使用方及验证步骤。检查 HTTP 状态及 JSON 的 `code`。账号密码、令牌、个人 AppID、数据库文件和构建目录保留在本机。

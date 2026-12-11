@@ -62,7 +62,7 @@ public class RagMaterialService {
     @Transactional(isolation = Isolation.READ_COMMITTED)
     public Material upload(Account account, long courseId, String filename, byte[] content, Long chapterId) {
         // Match course deletion's locking order before locking the chapter.
-        courses.managed(account, courseId);
+        courses.managedForUpdate(account, courseId);
         chapters.requireChapterForWrite(courseId, chapterId);
         validateUpload(filename, content);
         String id = UUID.randomUUID().toString();

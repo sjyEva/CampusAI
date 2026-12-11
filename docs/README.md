@@ -4,7 +4,7 @@
 
 | 阅读目的 | 文档 |
 | --- | --- |
-| 启动三端、配置开发账号和运行测试 | [本地运行与验证](run-guide.md) |
+| 启动三端、选择数据库和判断旧脚本能否清理 | [启动入口与清理判断](run-guide.md#启动入口与清理判断) · [本地运行与验证](run-guide.md) |
 | 使用微信小程序或 H5，核对学生端接口及演示流程 | [学生端运行与接口](student-miniapp.md) |
 | 接入共享 PostgreSQL 或构建 Render 后端镜像 | [Supabase 与共享部署](supabase.md) |
 | 配置问答模型及本机公网联调 | [RAG 模型部署](rag/deployment.md) |
