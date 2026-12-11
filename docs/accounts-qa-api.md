@@ -42,7 +42,7 @@ C 的真实模式从返回值取 `questionId`，历史和投票请求使用同�
 
 ## 迁移与验收
 
-启用 Spring SQL 初始化时由 `schema.sql` 补建结构。使用 `spring.sql.init.mode=never` 的既有 H2/MySQL 库，先具备已有账号和课程结构，再依次执行 [账号管理迁移](../backend/src/main/resources/db/migration/V20261208__campus_account_management.sql) 和 [问答历史迁移](../backend/src/main/resources/db/migration/V20261208__campus_qa_record.sql)。用隔离库核对升级前后的账号 ID、昵称、课程和资料，并重复执行增量 SQL。
+账号权限表和问答历史表已纳入 [H2/MySQL 基线](../backend/src/main/resources/schema.sql) 与 [PostgreSQL 基线](../backend/src/main/resources/db/postgresql/schema.sql)。已部署的联调库沿用现有数据库结构。重复初始化的账号保留检查见后端账户测试。
 
 在本地 Windows PowerShell 的仓库根目录运行 `mvn.cmd -f backend/pom.xml test`。联调记录提交 ID、环境、课程 ID、资料 ID、版本与预期业务码。C、D、E、F 使用同一提交验收以下操作。
 
