@@ -1,96 +1,81 @@
 <script setup>
-import { computed, onMounted, ref } from 'vue'
-import { getLearningStats } from '../api/content.js'
+import { computed, ref } from 'vue'
+import { useRouter } from 'vue-router'
 import PageHead from '../components/PageHead.vue'
-import { useCourseScope } from '../composables/courseScope.js'
-import { toast } from '../utils/toast.js'
+import { useLearningFeed } from '../composables/learningFeed.js'
+import { accuracyText, formatWhen, materialDonut, summarizeLearning } from '../learning.js'
 
-const { courses, visibleCourses, loading, error, scopeLabel } = useCourseScope()
-const stats = ref(null)
+const router = useRouter()
 const period = ref('近 7 天')
-const tones = ['#161513', '#7a7266', '#d4cbb8']
-
-onMounted(async () => {
-  stats.value = (await getLearningStats()).data
-})
+const student = ref(null)
+const {
+  courses,
+  visibleCourses,
+  loading,
+  error,
+  scopeLabel,
+  bundle,
+  listError,
+  listing,
+  load,
+  refresh,
+} = useLearningFeed(router, period)
 
 const shownCourses = computed(() => (visibleCourses.value.length ? visibleCourses.value : courses.value))
+const picture = computed(() => summarizeLearning(bundle.value, period.value))
+const officialFresh = computed(() => bundle.value?.loadedPeriod === period.value)
+const officialAccuracy = computed(() => accuracyText(picture.value?.official?.accuracyPercent))
 
-const picture = computed(() => {
-  const data = stats.value
-  if (!data) return null
-  const frequency = data.visitFrequency.map((item, index) => ({
-    ...item,
-    tone: tones[index],
-    peopleShare: percent(item.people, data.visitors),
-    visitShare: percent(item.visits, data.courseVisits),
-  }))
-  const materialTotal = data.materialRows.reduce((sum, row) => sum + row.visits, 0)
-  const materials = data.materialRows.map((row, index) => ({
-    name: row.name.replace(/\.(pdf|docx|txt)$/i, ''),
-    share: percent(row.visits, materialTotal),
-    saves: row.saves,
-    tone: tones[index],
-  }))
-  const mean = Number.parseInt(data.accuracy, 10)
-  const chapters = data.chapterAccuracy.map((row) => {
-    const rate = Number.parseInt(row.rate, 10)
-    return { chapter: row.chapter, rate, attempts: row.attempts, delta: rate - mean, low: rate < mean }
-  })
-  const weak = chapters.reduce((lowest, row) => (row.delta < lowest.delta ? row : lowest))
-  const groundedCount = Math.round((data.questions * Number.parseInt(data.groundedRate, 10)) / 100)
-  const ungroundedCount = data.questions - groundedCount
-  const hot = data.hotQuestions.map((item) => ({
-    question: item.question,
-    share: percent(item.count, data.questions),
-    missing: item.question.includes('梯度消失'),
-  }))
-  const students = data.studentRecords.map((row) => ({
-    ...row,
-    rateValue: Number.parseInt(row.rate, 10),
-  }))
-  const weakStudent = students.reduce((lowest, row) => (row.rateValue < lowest.rateValue ? row : lowest))
-  return {
-    visitRate: percent(data.visitors, data.enrolled),
-    enrolled: data.enrolled,
-    visitors: data.visitors,
-    frequency,
-    frequent: frequency[0],
-    materials,
-    leadMaterial: materials[0],
-    mean,
-    chapters,
-    weak,
-    exercises: data.exercises,
-    groundedRate: data.groundedRate,
-    ungroundedCount,
-    ungroundedRate: percent(ungroundedCount, data.questions),
-    hot,
-    hotShare: percent(data.hotQuestions.reduce((sum, item) => sum + item.count, 0), data.questions),
-    missingHot: hot.find((item) => item.missing),
-    students,
-    weakStudent,
+const chapterCallout = computed(() => {
+  const data = picture.value
+  if (!data?.accuracyKnown || !data.weak) return '这段时间还没有已提交的练习，章节正确率暂无数据。'
+  if (data.weak.delta < 0) {
+    return `${data.weak.chapter}只有 ${data.weak.rate}%，比练习记录的均值低 ${Math.abs(data.weak.delta)} 个百分点`
   }
+  return `各章都不低于练习记录的均值 ${data.mean}%`
 })
 
-const donut = computed(() => {
-  if (!picture.value) return ''
-  let cursor = 0
-  const stops = picture.value.materials.map((item) => {
-    const start = cursor
-    cursor += item.share
-    return `${item.tone} ${start}% ${cursor}%`
-  })
-  return `conic-gradient(${stops.join(', ')})`
+const visitCallout = computed(() => {
+  if (listError.value) return '课程进入次数没有读到。'
+  if (!officialFresh.value) return '正在按所选时间读取进入次数。'
+  const count = picture.value?.official?.visitCount || 0
+  if (!count) return '这段时间没有计入的课程进入。'
+  return `这段时间学生进入课程 ${count} 次。`
 })
 
-function percent(part, total) {
-  if (!total) return 0
-  return Math.round((part / total) * 100)
+const materialCallout = computed(() => {
+  const official = picture.value?.official
+  if (!official?.lead) return '这门课还没有资料。'
+  if (!official.materialVisits) return '这些资料还没有学生打开或下载。'
+  const lead = official.lead
+  return `${materialName(lead)} 被打开或下载 ${lead.visitCount} 次，当前 ${lead.favoriteCount} 人收藏。`
+})
+
+const hotCallout = computed(() => {
+  if (listError.value) return '热门问题没有读到。'
+  if (!officialFresh.value) return '正在按所选时间读取热门问题。'
+  const hot = picture.value?.official?.hot || []
+  if (!hot.length) return '这段时间没有计入的提问。'
+  return `「${hot[0].question}」被问到 ${hot[0].count} 次。`
+})
+
+function materialName(item) {
+  const names = new Set((picture.value?.official?.materials || []).map((row) => row.courseName).filter(Boolean))
+  return names.size > 1 && item.courseName ? `${item.courseName} · ${item.filename}` : item.filename
 }
+
+const studentCallout = computed(() => {
+  const row = picture.value?.weakStudent
+  if (!row) return '这段时间还没有学生交练习。'
+  return `${row.name} 正确率 ${row.rate}，最近在看${row.recent}`
+})
 
 function signed(value) {
   return value > 0 ? `+${value}` : `${value}`
+}
+
+function optionText(item, index) {
+  return item.options?.[index] ?? '—'
 }
 </script>
 
@@ -99,18 +84,19 @@ function signed(value) {
     <PageHead
       title="学习统计"
       en="Statistics"
-      description="看这段时间里，学生有没有来、主要在看什么、哪一章没学会，以及谁需要跟进。"
+      description="课程进入、热门问题和正确率按所选北京时间读取。资料的打开和收藏次数从开始采集起累计。"
     >
-      <el-select v-model="period" class="tool-period" @change="toast('已切换统计范围：' + period)">
+      <el-select v-model="period" class="tool-period">
         <el-option label="近 7 天" value="近 7 天" />
         <el-option label="近 30 天" value="近 30 天" />
         <el-option label="本学期" value="本学期" />
       </el-select>
     </PageHead>
 
-    <p v-if="error" class="error" role="alert">{{ error }}</p>
+    <p v-if="error || listError" class="error" role="alert">{{ error || listError }}</p>
+    <button v-if="error || listError" class="text-btn" type="button" @click="error ? load() : refresh()">重新加载</button>
     <div v-else class="scope-pills">
-      <span>{{ loading ? '正在读取课程' : `${scopeLabel} · ${period}` }}</span>
+      <span>{{ loading || listing ? '正在读取课程' : `${scopeLabel} · ${period}` }}</span>
       <em v-for="course in shownCourses" :key="course.id">{{ course.courseCode }} {{ course.name }}</em>
     </div>
 
@@ -120,61 +106,39 @@ function signed(value) {
           <h3>课程到访</h3>
           <div class="pad visit-body">
             <div class="visit-rate">
-              <strong>{{ picture.visitRate }}%</strong>
-              <span>到访比例</span>
-              <p>{{ picture.enrolled }} 名学生里，{{ picture.visitors }} 人来过</p>
+              <strong>{{ officialFresh ? picture.official.visitCount : '—' }}</strong>
+              <span>进入次数</span>
             </div>
-            <div class="visit-freq">
-              <p class="callout">
-                {{ picture.frequent.people }} 人{{ picture.frequent.label }}，贡献了 {{ picture.frequent.visitShare }}% 的访问
-              </p>
-              <div class="stack-line">
-                <span>人数</span>
-                <div class="stack-bar">
-                  <i
-                    v-for="item in picture.frequency"
-                    :key="`people-${item.label}`"
-                    :style="{ width: `${item.peopleShare}%`, background: item.tone }"
-                  />
-                </div>
-              </div>
-              <div class="stack-line">
-                <span>访问</span>
-                <div class="stack-bar">
-                  <i
-                    v-for="item in picture.frequency"
-                    :key="`visits-${item.label}`"
-                    :style="{ width: `${item.visitShare}%`, background: item.tone }"
-                  />
-                </div>
-              </div>
-              <ul class="mix-legend">
-                <li v-for="item in picture.frequency" :key="item.label">
-                  <i class="swatch" :style="{ background: item.tone }" />
-                  <span>{{ item.label }}</span>
-                  <b>{{ item.people }} 人 · {{ item.visitShare }}% 访问</b>
-                </li>
-              </ul>
+            <div>
+              <p class="callout">{{ visitCallout }}</p>
+              <p class="quiet">只计算学生进入课程页。同一进入事件重复提交只计一次。多门课把次数相加。</p>
             </div>
           </div>
         </section>
-
         <section class="block">
           <h3>主要在看什么</h3>
-          <div class="pad mix-body">
-            <div class="donut" :style="{ background: donut }">
-              <span>{{ picture.leadMaterial.share }}%</span>
+          <div v-if="picture.official.materials.length" class="pad" :class="{ 'mix-body': picture.official.materialVisits }">
+            <div
+              v-if="picture.official.materialVisits"
+              class="donut"
+              :style="{ background: materialDonut(picture.official.materials) }"
+            >
+              <span>{{ picture.official.lead.share }}%</span>
             </div>
             <div>
-              <p class="callout">{{ picture.leadMaterial.name }}占 {{ picture.leadMaterial.share }}%，收藏 {{ picture.leadMaterial.saves }} 次</p>
+              <p class="callout">{{ materialCallout }}</p>
               <ul class="mix-legend">
-                <li v-for="item in picture.materials" :key="item.name">
+                <li v-for="item in picture.official.materials" :key="`${item.courseId}-${item.materialId}`">
                   <i class="swatch" :style="{ background: item.tone }" />
-                  <span>{{ item.name }}</span>
-                  <b>{{ item.share }}% · {{ item.saves }} 收藏</b>
+                  <span>{{ materialName(item) }}</span>
+                  <b>{{ item.visitCount }} 次 · {{ item.favoriteCount }} 人收藏</b>
                 </li>
               </ul>
+              <p class="quiet">列表包含尚未发布和已下架的资料。打开、下载和收藏从开始采集起累计，不随上面的时间范围变化。</p>
             </div>
+          </div>
+          <div v-else class="pad">
+            <p class="callout">这门课还没有资料。</p>
           </div>
         </section>
       </div>
@@ -183,10 +147,8 @@ function signed(value) {
         <section class="block">
           <h3>哪里没学会</h3>
           <div class="pad">
-            <p class="callout">
-              {{ picture.weak.chapter }}只有 {{ picture.weak.rate }}%，比课程正确率低 {{ Math.abs(picture.weak.delta) }} 个百分点
-            </p>
-            <div class="gap-chart">
+            <p class="callout">{{ chapterCallout }}</p>
+            <div v-if="picture.accuracyKnown" class="gap-chart">
               <div v-for="row in picture.chapters" :key="row.chapter" class="gap-row">
                 <span class="bar-name">{{ row.chapter }}</span>
                 <span class="gap-track">
@@ -196,32 +158,24 @@ function signed(value) {
                 <span class="gap-value" :class="{ low: row.chapter === picture.weak.chapter }">{{ signed(row.delta) }}</span>
               </div>
             </div>
-            <p class="quiet">竖线是课程正确率 {{ picture.mean }}%。这几章一共作答 {{ picture.exercises }} 次。</p>
+            <p v-if="officialFresh" class="quiet">
+              统计接口的课程正确率是 {{ officialAccuracy }}<template v-if="picture.official.answeredCount">（正确 {{ picture.official.correctCount }} / 作答 {{ picture.official.answeredCount }}）</template>。
+              <template v-if="picture.accuracyKnown">竖线是练习记录里的章节均值 {{ picture.mean }}%，这段时间提交 {{ picture.exercises }} 次。</template>
+            </p>
           </div>
         </section>
 
         <section class="block">
-          <h3>提问有没有依据</h3>
+          <h3>热门问题</h3>
           <div class="pad">
-            <p class="callout">
-              {{ picture.ungroundedCount }} 问对不上资料。热门里的「{{ picture.missingHot.question }}」占 {{ picture.missingHot.share }}%，还没有依据
-            </p>
-            <div class="split-meter" aria-hidden="true">
-              <i class="yes" :style="{ width: picture.groundedRate }" />
-              <i class="no" />
-            </div>
-            <div class="split-key">
-              <span>有依据 {{ picture.groundedRate }}</span>
-              <span class="miss">没有依据 {{ picture.ungroundedRate }}%</span>
-            </div>
-            <p class="quiet">下面四个问题占了全部提问的 {{ picture.hotShare }}%</p>
-            <ul class="hot-share">
-              <li v-for="item in picture.hot" :key="item.question" :class="{ missing: item.missing }">
+            <p class="callout">{{ hotCallout }}</p>
+            <ul v-if="officialFresh && picture.official.hot.length" class="hot-share">
+              <li v-for="item in picture.official.hot" :key="item.question">
                 <span>{{ item.question }}</span>
-                <b>{{ item.share }}%</b>
-                <em v-if="item.missing">没有依据</em>
+                <b>{{ item.count }} 次 · {{ item.share }}%</b>
               </li>
             </ul>
+            <p class="quiet">按学生已保存的提问原文计数，没有依据的提问也计入。接口不标记哪一条缺少依据。</p>
           </div>
         </section>
       </div>
@@ -229,23 +183,38 @@ function signed(value) {
       <section class="block">
         <h3>谁需要跟进</h3>
         <div class="pad">
-          <p class="callout">
-            {{ picture.weakStudent.name }}正确率 {{ picture.weakStudent.rate }}，最近在看{{ picture.weakStudent.recent }}
-          </p>
-          <ul class="record-list">
+          <p class="callout">{{ studentCallout }}</p>
+          <ul v-if="picture.students.length" class="record-list">
             <li v-for="row in picture.students" :key="row.name" :class="{ low: row.name === picture.weakStudent.name }">
               <div>
                 <b>{{ row.name }}</b>
-                <span>{{ row.recent }} · 提问 {{ row.asks }} 次</span>
+                <span>{{ row.recent }}</span>
               </div>
               <em>{{ row.rate }}</em>
-              <button class="link" type="button" @click="toast('打开该学生的练习与问答记录')">记录</button>
+              <button class="link" type="button" @click="student = row">记录</button>
             </li>
           </ul>
         </div>
       </section>
     </template>
 
-    <p class="foot">以上数字仍是示例，不依赖真实埋点。第 3 章正确率明显偏低，需要和练习记录核对。</p>
+    <p class="foot">课程正确率按统计接口的正确题数和作答题数相除，多门课先把分子分母相加，作答为零时显示暂无数据。热门问题按接口返回的原文计数。资料列表原样展示，包含尚未发布和已下架。章节图和跟进名单仍来自练习记录。</p>
+
+    <el-dialog :model-value="Boolean(student)" title="练习记录" width="560px" class="glass-dialog" align-center @close="student = null">
+      <template v-if="student">
+        <p class="dialog-note">{{ student.name }} · 正确率 {{ student.rate }}</p>
+        <div v-for="row in student.attempts" :key="row.id" class="attempt-item">
+          <p><b>{{ row.courseName }} · {{ row.chapterTitle || '全部章节' }} · {{ row.score }} 分</b></p>
+          <p class="dialog-note">{{ formatWhen(row.createdAt) }} · {{ row.correct }}/{{ row.total }}</p>
+          <p v-for="item in row.items" :key="item.id" :class="item.isCorrect ? 'st-ok' : 'st bad'">
+            {{ item.prompt }}：选择 {{ optionText(item, item.selected) }}
+          </p>
+        </div>
+      </template>
+      <template #footer>
+        <el-button class="btn-ghost" @click="student = null">关闭</el-button>
+        <el-button type="primary" @click="router.push({ name: 'quiz' })">去题库</el-button>
+      </template>
+    </el-dialog>
   </div>
 </template>

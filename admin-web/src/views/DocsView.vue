@@ -25,6 +25,7 @@ const listError = ref('')
 const listing = ref(false)
 const keyword = ref('')
 const status = ref('全部状态')
+const chapter = ref('全部章节')
 const uploadOpen = ref(false)
 const failRow = ref(null)
 const deleteRow = ref(null)
@@ -82,7 +83,13 @@ function matchesStatus(row) {
   return row.parse === '解析中'
 }
 
-const filtered = computed(() => rows.value.filter((row) => row.name.includes(keyword.value.trim()) && matchesStatus(row)))
+const chapterOptions = computed(() => ['全部章节', ...new Set(rows.value.map((row) => row.chapterTitle))])
+
+const filtered = computed(() => rows.value.filter((row) => {
+  const nameOk = row.name.includes(keyword.value.trim())
+  const chapterOk = chapter.value === '全部章节' || row.chapterTitle === chapter.value
+  return nameOk && chapterOk && matchesStatus(row)
+}))
 
 async function refresh() {
   const token = getToken()
@@ -268,6 +275,9 @@ function download(row) {
   <div class="desk-page">
   <PageHead title="资料管理" en="Materials" description="上传时绑定章节。只有解析成功的资料可以发布，失败时显示原因。">
     <el-input v-model="keyword" class="tool-search" placeholder="按名称查找" clearable />
+    <el-select v-model="chapter" class="tool-chapter">
+      <el-option v-for="item in chapterOptions" :key="item" :label="item" :value="item" />
+    </el-select>
     <el-select v-model="status" class="tool-status">
       <el-option label="全部状态" value="全部状态" />
       <el-option label="解析中" value="解析中" />
