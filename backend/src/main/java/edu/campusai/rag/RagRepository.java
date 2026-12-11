@@ -5,6 +5,7 @@ import edu.campusai.rag.RagTypes.Source;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
+import java.sql.Types;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
@@ -50,10 +51,36 @@ public class RagRepository {
                 .orElseThrow(() -> new RagException(404, "资料不存在或无访问权限"));
     }
 
-    public StoredMaterial stored(long courseId, String id, boolean lock) {
-        return jdbc.sql("SELECT id,course_id,filename,content,sha256,parse_status,published,version,parser_version FROM rag_material WHERE id=:id AND course_id=:course" + (lock ? " FOR UPDATE" : ""))
-                .param("id", id).param("course", courseId).query(StoredMaterial.class).optional()
+    public MaterialState materialState(long courseId, String id, boolean lock) {
+        return jdbc.sql("""
+                SELECT filename,sha256,parse_status,published,version,parser_version
+                FROM rag_material WHERE id=:id AND course_id=:course
+                """ + (lock ? " FOR UPDATE" : ""))
+                .param("id", id).param("course", courseId).query(MaterialState.class).optional()
                 .orElseThrow(() -> new RagException(404, "资料不存在或无访问权限"));
+    }
+
+    public FileStart fileStart(long courseId, String id, Integer version, boolean student, int length) {
+        return jdbc.sql("""
+                SELECT filename,parse_status,published,version,OCTET_LENGTH(content) AS size_bytes,
+                  CASE WHEN (:version IS NULL OR version=:version)
+                    AND (:student=FALSE OR (published=TRUE AND parse_status='READY'))
+                    THEN SUBSTRING(content,1,:length) END AS first_part
+                FROM rag_material WHERE id=:id AND course_id=:course
+                """)
+                .param("id", id).param("course", courseId).param("version", version, Types.INTEGER)
+                .param("student", student).param("length", length).query(FileStart.class).optional()
+                .orElseThrow(() -> new RagException(404, "资料不存在或无访问权限"));
+    }
+
+    public Optional<byte[]> filePart(long courseId, String id, int version, boolean student, int offset, int length) {
+        return jdbc.sql("""
+                SELECT SUBSTRING(content,:start,:length) FROM rag_material
+                WHERE id=:id AND course_id=:course AND version=:version
+                  AND (:student=FALSE OR (published=TRUE AND parse_status='READY'))
+                """)
+                .param("id", id).param("course", courseId).param("version", version).param("student", student)
+                .param("start", offset + 1).param("length", length).query(byte[].class).optional();
     }
 
     public void create(String id, long courseId, String filename, byte[] content, String sha,
@@ -67,13 +94,23 @@ public class RagRepository {
                 .param("parser", parserVersion).param("error", errorMessage).update();
     }
 
-    public void begin(String id, String filename, byte[] content, String sha, int version, String parserVersion) {
+    public void beginReplacement(String id, String filename, byte[] content, String sha, int version, String parserVersion) {
         jdbc.sql("""
                 UPDATE rag_material SET filename=:filename,content=:content,sha256=:sha,
                 parse_status='PROCESSING',published=FALSE,version=:version,parser_version=:parser,
                 error_message=NULL,updated_at=CURRENT_TIMESTAMP WHERE id=:id
                 """).param("id", id).param("filename", filename).param("content", content)
                 .param("sha", sha).param("version", version).param("parser", parserVersion).update();
+    }
+
+    public void beginReprocessing(String id, String sha, int version, String parserVersion) {
+        jdbc.sql("""
+                UPDATE rag_material SET sha256=:sha,parse_status='PROCESSING',published=FALSE,version=:version,
+                parser_version=:parser,error_message=NULL,updated_at=CURRENT_TIMESTAMP WHERE id=:id
+                """).param("id", id).param("sha", sha).param("version", version).param("parser", parserVersion).update();
+    }
+
+    public void clearChunks(String id) {
         jdbc.sql("DELETE FROM rag_chunk WHERE material_id=:id").param("id", id).update();
     }
 
@@ -102,6 +139,12 @@ public class RagRepository {
     public void publish(String id, boolean published) {
         jdbc.sql("UPDATE rag_material SET published=:published,updated_at=CURRENT_TIMESTAMP WHERE id=:id")
                 .param("id", id).param("published", published).update();
+    }
+
+    public int lockVersion(long courseId, String id) {
+        return jdbc.sql("SELECT version FROM rag_material WHERE id=:id AND course_id=:course FOR UPDATE")
+                .param("id", id).param("course", courseId).query(Integer.class).optional()
+                .orElseThrow(() -> new RagException(404, "资料不存在或无访问权限"));
     }
 
     public void delete(String id) {
@@ -134,6 +177,9 @@ public class RagRepository {
 
     private record SourceVersion(String chunkId, String materialId, long courseId, int version) {}
 
-    public record StoredMaterial(String id, long courseId, String filename, byte[] content, String sha256,
-                                 String parseStatus, boolean published, int version, String parserVersion) {}
+    public record MaterialState(String filename, String sha256, String parseStatus, boolean published,
+                                int version, String parserVersion) {}
+
+    public record FileStart(String filename, String parseStatus, boolean published, int version, int sizeBytes,
+                            byte[] firstPart) {}
 }

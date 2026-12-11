@@ -5,12 +5,14 @@ import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicReference;
 import javax.sql.DataSource;
 import com.zaxxer.hikari.HikariDataSource;
 import org.junit.jupiter.api.AfterEach;
@@ -30,6 +32,7 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
+import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
@@ -63,6 +66,7 @@ class RagUploadPostgresConcurrencyTest {
     void releaseTestHooks() throws InterruptedException {
         if (parser.gate != null) parser.gate.release.countDown();
         if (writes.gate != null) writes.gate.release.countDown();
+        if (writes.fileReadGate != null) writes.fileReadGate.release.countDown();
         workers.shutdown();
         try {
             assertThat(workers.awaitTermination(10, TimeUnit.SECONDS))
@@ -71,6 +75,7 @@ class RagUploadPostgresConcurrencyTest {
             workers.shutdownNow();
             parser.gate = null;
             writes.gate = null;
+            writes.fileReadGate = null;
             writes.failChunkWrite = false;
         }
     }
@@ -204,6 +209,171 @@ class RagUploadPostgresConcurrencyTest {
         assertThat(recovered.path("data").path("parseStatus").asText()).isEqualTo("READY");
     }
 
+    @Test
+    void managementChecksVersionsWithoutReadingExistingFileContent() {
+        long course = 26121105;
+        seed(course);
+        long newChapter = course + 100;
+        jdbc.sql("INSERT INTO campus_course_chapter(id, course_id, title, sort_order) VALUES(?,?,?,?)")
+                .params(newChapter, course, "New chapter", 2).update();
+        String teacher = login("teacher");
+        JsonNode uploaded = upload(course, teacher, "management-metadata.txt", TEXT);
+        assertCode(uploaded, 200);
+        String material = uploaded.path("data").path("id").asText();
+        String path = coursePath(course) + "/rag/materials/" + material;
+        http.getRestTemplate().setRequestFactory(new JdkClientHttpRequestFactory());
+
+        String metadataColumns = "(id, course_id, filename, sha256, parse_status, published, version, parser_version, "
+                + "error_message, created_at, updated_at)";
+        jdbc.sql("REVOKE SELECT ON rag_material FROM campusai_backend").update();
+        try {
+            jdbc.sql("GRANT SELECT " + metadataColumns + " ON rag_material TO campusai_backend").update();
+            assertThat(jdbc.sql("SELECT has_column_privilege(current_user, 'rag_material', 'content', 'SELECT')")
+                    .query(Boolean.class).single()).as("the application role cannot read the file column").isFalse();
+
+            var published = request(HttpMethod.PATCH, path + "/publication", teacher,
+                    Map.of("published", true, "expectedVersion", 1));
+            assertCode(published, 200);
+            assertThat(published.path("data").path("published").asBoolean()).isTrue();
+
+            var unpublished = request(HttpMethod.PATCH, path + "/publication", teacher,
+                    Map.of("published", false, "expectedVersion", 1));
+            assertCode(unpublished, 200);
+            assertThat(unpublished.path("data").path("published").asBoolean()).isFalse();
+
+            var assigned = request(HttpMethod.PATCH, path + "/chapter", teacher,
+                    Map.of("chapterId", newChapter, "expectedVersion", 1));
+            assertCode(assigned, 200);
+            assertThat(assigned.path("data").path("chapterId").asLong()).isEqualTo(newChapter);
+
+            var replaced = writeMaterialFile(HttpMethod.PUT, path + "?version=1", teacher, "replacement.txt",
+                    "Replaced using the new file bytes.".getBytes(StandardCharsets.UTF_8), null);
+            assertCode(replaced, 200);
+            assertThat(replaced.path("data").path("parseStatus").asText()).isEqualTo("READY");
+            assertThat(replaced.path("data").path("version").asInt()).isEqualTo(2);
+            assertThat(replaced.path("data").path("chapterId").asLong()).isEqualTo(newChapter);
+
+            assertCode(request(HttpMethod.PATCH, path + "/publication", teacher,
+                    Map.of("published", true, "expectedVersion", 1)), 409);
+            assertCode(request(HttpMethod.DELETE, path + "?version=1", teacher, null), 409);
+            assertThat(count("SELECT count(id) FROM rag_material WHERE id = ?", material)).isOne();
+            assertCode(request(HttpMethod.DELETE, path + "?version=2", teacher, null), 200);
+            assertCode(request(HttpMethod.DELETE, path + "?version=2", teacher, null), 404);
+            assertThat(count("SELECT count(*) FROM rag_material_chapter WHERE material_id = ?", material)).isZero();
+            assertThat(count("SELECT count(*) FROM rag_chunk WHERE material_id = ?", material)).isZero();
+        } finally {
+            jdbc.sql("GRANT SELECT ON rag_material TO campusai_backend").update();
+            jdbc.sql("REVOKE SELECT " + metadataColumns + " ON rag_material FROM campusai_backend").update();
+        }
+    }
+
+    @Test
+    void largeFileDownloadPreservesBytesAndRejectsReplacementDuringRead() throws Exception {
+        long course = 26121106;
+        seed(course);
+        String teacher = login("teacher");
+        byte[] original = ("PostgreSQL stores the original file bytes.\n" + " ".repeat(550 * 1024)
+                + "\nEnd of the original file.").getBytes(StandardCharsets.UTF_8);
+        JsonNode uploaded = upload(course, teacher, "large.txt", original);
+        assertCode(uploaded, 200);
+        String material = uploaded.path("data").path("id").asText();
+        String path = coursePath(course) + "/rag/materials/" + material;
+        String filePath = path + "/file";
+        var headers = new HttpHeaders();
+        headers.setBearerAuth(teacher);
+
+        var downloaded = http.exchange(filePath + "?version=1", HttpMethod.GET, new HttpEntity<>(headers), byte[].class);
+        assertThat(downloaded.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(downloaded.getHeaders().getFirst("X-Material-Version")).isEqualTo("1");
+        assertThat(downloaded.getBody()).containsExactly(original);
+        assertCode(request(HttpMethod.GET, filePath + "?version=2", teacher, null), 409);
+
+        Gate reading = new Gate();
+        writes.fileReadMaterial = material;
+        writes.fileReadGate = reading;
+        var oldFile = CompletableFuture.supplyAsync(
+                () -> request(HttpMethod.GET, filePath + "?version=1", teacher, null), workers);
+        try {
+            reading.awaitEntry();
+            assertThat(reading.transactionActive).isFalse();
+            var replacement = CompletableFuture.supplyAsync(() -> writeMaterialFile(HttpMethod.PUT, path + "?version=1",
+                    teacher, "new.txt", "A new file version.".getBytes(StandardCharsets.UTF_8), null), workers);
+            JsonNode replaced = replacement.get(HTTP_DEADLINE.toMillis(), TimeUnit.MILLISECONDS);
+            assertCode(replaced, 200);
+            assertThat(replaced.path("data").path("version").asInt()).isEqualTo(2);
+        } finally {
+            reading.release.countDown();
+        }
+        assertCode(oldFile.get(HTTP_DEADLINE.toMillis(), TimeUnit.MILLISECONDS), 409);
+    }
+
+    @Test
+    void unversionedReplacementUsesSubmittedBytesEvenIfInitiallyIdentical() throws Exception {
+        long course = 26121107;
+        seed(course);
+        String teacher = login("teacher");
+        JsonNode uploaded = upload(course, teacher, "original.txt", TEXT);
+        assertCode(uploaded, 200);
+        String material = uploaded.path("data").path("id").asText();
+        String path = coursePath(course) + "/rag/materials/" + material;
+
+        Gate locking = new Gate();
+        writes.nextMaterialLock.set(locking);
+        var legacy = CompletableFuture.supplyAsync(
+                () -> writeMaterialFile(HttpMethod.PUT, path, teacher, "original.txt", TEXT, null), workers);
+        try {
+            locking.awaitEntry();
+            JsonNode other = writeMaterialFile(HttpMethod.PUT, path + "?version=1", teacher,
+                    "other.txt", "A competing edit.".getBytes(StandardCharsets.UTF_8), null);
+            assertCode(other, 200);
+            assertThat(other.path("data").path("version").asInt()).isEqualTo(2);
+        } finally {
+            locking.release.countDown();
+            writes.nextMaterialLock.set(null);
+        }
+        JsonNode result = legacy.get(HTTP_DEADLINE.toMillis(), TimeUnit.MILLISECONDS);
+        assertCode(result, 200);
+        assertThat(result.path("data").path("version").asInt()).isEqualTo(3);
+        assertThat(jdbc.sql("SELECT content FROM rag_material WHERE id=?").param(material)
+                .query(byte[].class).single()).containsExactly(TEXT);
+    }
+
+    @Test
+    void unversionedReprocessingDiscardsParsedChunksWhenSourceChanges() throws Exception {
+        long course = 26121108;
+        seed(course);
+        String teacher = login("teacher");
+        JsonNode uploaded = upload(course, teacher, "original.txt", TEXT);
+        assertCode(uploaded, 200);
+        String material = uploaded.path("data").path("id").asText();
+        String path = coursePath(course) + "/rag/materials/" + material;
+        String replacement = "A different text to index.";
+        jdbc.sql("UPDATE rag_material SET parser_version='old-parser' WHERE id=?").param(material).update();
+
+        Gate parsing = new Gate();
+        parser.gate = parsing;
+        var legacy = CompletableFuture.supplyAsync(
+                () -> request(HttpMethod.POST, path + "/reprocess", teacher, null), workers);
+        try {
+            parsing.awaitEntry();
+            assertThat(parsing.transactionActive).isFalse();
+            parser.gate = null;
+            JsonNode other = writeMaterialFile(HttpMethod.PUT, path + "?version=1", teacher, "new.txt",
+                    replacement.getBytes(StandardCharsets.UTF_8), null);
+            assertCode(other, 200);
+            assertThat(other.path("data").path("version").asInt()).isEqualTo(2);
+            jdbc.sql("UPDATE rag_material SET parser_version='old-parser' WHERE id=?").param(material).update();
+        } finally {
+            parsing.release.countDown();
+        }
+        JsonNode result = legacy.get(HTTP_DEADLINE.toMillis(), TimeUnit.MILLISECONDS);
+        assertCode(result, 200);
+        assertThat(result.path("data").path("version").asInt()).isEqualTo(3);
+        assertThat(jdbc.sql("SELECT text FROM rag_chunk WHERE material_id=? AND version=3").param(material)
+                .query(String.class).single()).isEqualTo(replacement);
+        assertCode(request(HttpMethod.POST, path + "/reprocess?version=1", teacher, null), 409);
+    }
+
     private void seed(long course) {
         jdbc.sql("INSERT INTO campus_course(id, course_code, name, description, teacher_username) VALUES(?,?,?,?,?)")
                 .params(course, "PG-" + course, "PostgreSQL concurrency", "", "teacher").update();
@@ -246,16 +416,20 @@ class RagUploadPostgresConcurrencyTest {
     }
 
     private JsonNode upload(long course, String teacher, String filename, byte[] content) {
+        return writeMaterialFile(HttpMethod.POST, coursePath(course) + "/rag/materials", teacher, filename, content, course);
+    }
+
+    private JsonNode writeMaterialFile(HttpMethod method, String path, String teacher, String filename, byte[] content,
+                                       Long chapterId) {
         var body = new LinkedMultiValueMap<String, Object>();
         body.add("file", new ByteArrayResource(content) {
             @Override public String getFilename() { return filename; }
         });
-        body.add("chapterId", Long.toString(course));
+        if (chapterId != null) body.add("chapterId", chapterId.toString());
         var headers = new HttpHeaders();
         headers.setContentType(MediaType.MULTIPART_FORM_DATA);
         headers.setBearerAuth(teacher);
-        return http.exchange(coursePath(course) + "/rag/materials", HttpMethod.POST, new HttpEntity<>(body, headers),
-                JsonNode.class).getBody();
+        return http.exchange(path, method, new HttpEntity<>(body, headers), JsonNode.class).getBody();
     }
 
     private JsonNode request(HttpMethod method, String path, String token, Object body) {
@@ -319,11 +493,14 @@ class RagUploadPostgresConcurrencyTest {
     }
 
     static class WriteHooks {
+        final AtomicReference<Gate> nextMaterialLock = new AtomicReference<>();
         volatile Gate gate;
+        volatile Gate fileReadGate;
         volatile boolean failChunkWrite;
         volatile String firstLocationChunk;
         volatile String failedMaterial;
         volatile String failedChunk;
+        volatile String fileReadMaterial;
     }
 
     static class GatedRepository extends RagRepository {
@@ -332,6 +509,23 @@ class RagUploadPostgresConcurrencyTest {
         GatedRepository(JdbcClient jdbc, WriteHooks writes) {
             super(jdbc);
             this.writes = writes;
+        }
+
+        @Override
+        public MaterialState materialState(long courseId, String id, boolean lock) {
+            if (lock) {
+                Gate beforeLock = writes.nextMaterialLock.getAndSet(null);
+                if (beforeLock != null) beforeLock.pause();
+            }
+            return super.materialState(courseId, id, lock);
+        }
+
+        @Override
+        public Optional<byte[]> filePart(long courseId, String id, int version, boolean student, int offset, int length) {
+            var part = super.filePart(courseId, id, version, student, offset, length);
+            var current = writes.fileReadGate;
+            if (current != null && id.equals(writes.fileReadMaterial) && offset == 256 * 1024) current.pause();
+            return part;
         }
 
         @Override
