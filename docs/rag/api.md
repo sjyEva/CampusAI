@@ -105,6 +105,8 @@ PPT/PPTX 使用 `slideNumber`（原文件实际从 1 开始的幻灯片序号）
 
 `SearchResult` 为 `{"status":"ok","hits":[{"source":Source,"score":1.23,"coverage":0.75}]}`。`score` 是 BM25 分数，`coverage` 是问题词项覆盖比例。`status=no_evidence` 表示没有达到词面门槛的候选；`sources_changed` 表示候选在返回前失效，需要重新查询。这两个状态的 `hits` 为空。
 
+词项覆盖率与标识检查使用同一份已审核术语别名，目前包含 `CPU` ↔ “中央处理器”。这允许查询和资料使用不同写法，不影响返回的原文、来源 ID、位置或版本；其他显式标识仍需匹配。默认设置和实测比例的已识别约束也会过滤候选，`no_evidence` 不表示已经证明整份课程资料无法回答问题。
+
 `Answer`：
 
 ```json

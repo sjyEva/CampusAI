@@ -1,0 +1,87 @@
+{
+  "baselineRevision": "cd71dde2ca695222c751b81da1e3fbb1a5ff0003",
+  "caseId": "F-A02",
+  "disclosedForDevelopment": true,
+  "backendTests": {
+    "tests": 212,
+    "failures": 0,
+    "errors": 0,
+    "skipped": 0
+  },
+  "newAliasTests": 8,
+  "http": {
+    "scope": "same disclosed question and one identified source file in isolated H2; not the full sealed set",
+    "sourceSha256": "bb43e8d92774ba1b6be07f93f9bef8a364b7bab1467dc2aae1f4b863f503f841",
+    "before": {
+      "status": "no_evidence",
+      "hits": 0,
+      "checks": 13,
+      "jarSha256": "394febf68f3a7a0e8f14aec06caf037123fe64a167c162f109ddef7f8daf084f"
+    },
+    "after": {
+      "status": "ok",
+      "hits": 1,
+      "goldRank": 1,
+      "coverage": 0.7142857142857143,
+      "paragraphStart": 1,
+      "paragraphEnd": 5,
+      "checks": 22,
+      "jarSha256": "676125a05b60bc13b70cc310df29789265cb5888bd25979720e33549eb2a04b4"
+    },
+    "modelRequests": 0
+  },
+  "frozenDeveloperRegression": {
+    "questions": 40,
+    "questionsSha256": "db2a6a4c442d2098683d68290e97483720d581ac361c2aabe04665ee5863e616",
+    "corpusSha256": {
+      "course-1-evaluation.txt": "bb43e8d92774ba1b6be07f93f9bef8a364b7bab1467dc2aae1f4b863f503f841",
+      "course-2-evaluation.txt": "c774bd4220a1f7036c3773cea4a62f0492efe5215105eadc6932b5b064b2a9b2"
+    },
+    "changedRows": {
+      "ranking": [],
+      "score": [
+        "C1-S01",
+        "C1-S02",
+        "C1-S03",
+        "C1-S04",
+        "C1-S05",
+        "C1-S06",
+        "C1-S07",
+        "C1-S08",
+        "C1-S09",
+        "C1-S10",
+        "C1-S11",
+        "C1-S12",
+        "C1-S13",
+        "C1-S14",
+        "C1-S15",
+        "U02",
+        "U05"
+      ],
+      "coverage": [
+        "C1-S03"
+      ],
+      "outcome": []
+    },
+    "summary": {
+      "development": {
+        "hitAt3": 1.0,
+        "hitAt3Count": 15,
+        "unsupportedEmptyCount": 2,
+        "unsupportedQuestions": 5,
+        "unsupportedFalsePositiveCount": 3,
+        "supportedQuestions": 15
+      },
+      "acceptance": {
+        "hitAt3": 1.0,
+        "hitAt3Count": 15,
+        "unsupportedEmptyCount": 5,
+        "unsupportedQuestions": 5,
+        "unsupportedFalsePositiveCount": 0,
+        "supportedQuestions": 15
+      }
+    }
+  },
+  "originalAcceptanceResultsModified": false,
+  "fullSealedAcceptanceRerun": false
+}

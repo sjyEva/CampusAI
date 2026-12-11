@@ -1,0 +1,51 @@
+{
+  "baselineRevision": "3c4f64d2fb5674d4344e923c84717d41401d01bf",
+  "backendTests": {
+    "tests": 204,
+    "failures": 0,
+    "errors": 0,
+    "skipped": 0
+  },
+  "newRegressionTests": 15,
+  "http": {
+    "selfAuthoredScenarios": 7,
+    "checks": 76,
+    "failed": 0,
+    "modelRequests": 0,
+    "jarSha256": "394febf68f3a7a0e8f14aec06caf037123fe64a167c162f109ddef7f8daf084f",
+    "recordSha256": "a2f6f27c4aa40af6e5beb686293e69a073308981e7f582c05d70ddce5409b8b0"
+  },
+  "frozenDeveloperRegression": {
+    "questions": 40,
+    "questionsSha256": "db2a6a4c442d2098683d68290e97483720d581ac361c2aabe04665ee5863e616",
+    "corpusSha256": {
+      "course-1-evaluation.txt": "bb43e8d92774ba1b6be07f93f9bef8a364b7bab1467dc2aae1f4b863f503f841",
+      "course-2-evaluation.txt": "c774bd4220a1f7036c3773cea4a62f0492efe5215105eadc6932b5b064b2a9b2"
+    },
+    "changedResultIds": [],
+    "summary": {
+      "development": {
+        "supportedQuestions": 15,
+        "hitAt3": 1.0,
+        "hitAt3Count": 15,
+        "unsupportedEmptyCount": 2,
+        "unsupportedQuestions": 5,
+        "unsupportedFalsePositiveCount": 3
+      },
+      "acceptance": {
+        "supportedQuestions": 15,
+        "hitAt3": 1.0,
+        "hitAt3Count": 15,
+        "unsupportedEmptyCount": 5,
+        "unsupportedQuestions": 5,
+        "unsupportedFalsePositiveCount": 0
+      }
+    }
+  },
+  "sealedAcceptanceRetested": false,
+  "openItems": [
+    "F-A01 annotation ambiguity",
+    "F-A02 exact question/source unavailable",
+    "F-A17 and F-A20 require F rerun on new build"
+  ]
+}
