@@ -38,6 +38,10 @@ REVOKE ALL ON SCHEMA campusai FROM PUBLIC;
 
 原始资料以二进制保存在 rag_material.content，下载时可对照 SHA-256。迁移已有库时应同时保留资料、选课、加入码和收藏。
 
+部署支持 PDF 首页图的后端前，已有 PostgreSQL 库由数据库负责人使用表所有者执行[首页图增量 SQL](../backend/deploy/postgresql-pdf-first-page.sql)。脚本只建一张衍生图表，可重复执行。空白库的 PostgreSQL 基线已包含该表。采用单独运行角色的环境需授予该角色对 `campusai.rag_material_first_page` 的 `SELECT`、`INSERT` 和 `DELETE` 权限，启动检查会核对这三项。保持已有库的 Spring SQL 初始化关闭。
+
+已有 PDF 可直接按范围阅读。需要补首页图时，具备课程管理权限的用户对指定资料调用 `POST /campusai/courses/{courseId}/rag/materials/{id}/reprocess?version=N`。对当前解析器已经成功解析的同一份原件，补图保留资料版本与发布状态；旧解析器或解析失败的资料仍遵循原来的重处理规则。文件读取和渲染在写事务外进行，完成后可用 `GET .../first-page?version=N` 验证。历史资料补图不在数据库迁移或应用启动时自动触发。
+
 支持删除课程的版本还会检查运行角色对 `campus_course`、`campus_course_chapter`、`campus_course_enrollment` 和 `campus_practice` 的 `DELETE` 权限。若角色已有表所有权即可使用。按表授权的数据库由管理员在部署前对后端角色补齐这四项权限。
 
 ## 在独立 PostgreSQL 验证写入

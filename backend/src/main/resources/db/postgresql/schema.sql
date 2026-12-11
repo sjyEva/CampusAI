@@ -67,6 +67,13 @@ CREATE TABLE IF NOT EXISTS rag_material (
     FOREIGN KEY (course_id) REFERENCES campus_course(id)
 );
 
+CREATE TABLE IF NOT EXISTS rag_material_first_page (
+    material_id VARCHAR(36) PRIMARY KEY,
+    version INT NOT NULL,
+    jpeg BYTEA NOT NULL,
+    FOREIGN KEY (material_id) REFERENCES rag_material(id) ON DELETE CASCADE
+);
+
 CREATE TABLE IF NOT EXISTS campus_course_invitation (
     course_id BIGINT PRIMARY KEY,
     join_code VARCHAR(32) NOT NULL UNIQUE,

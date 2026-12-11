@@ -308,6 +308,48 @@ class RagUploadPostgresConcurrencyTest {
     }
 
     @Test
+    void studentRangeReadRechecksPublicationBeforeReturningBytes() throws Exception {
+        long course = 26121201;
+        seed(course);
+        String teacher = login("teacher");
+        String student = login("student");
+        byte[] source = ("Course reading.\n" + " ".repeat(300 * 1024)).getBytes(StandardCharsets.UTF_8);
+        JsonNode uploaded = upload(course, teacher, "ranges.txt", source);
+        assertCode(uploaded, 200);
+        String material = uploaded.path("data").path("id").asText();
+        String path = coursePath(course) + "/rag/materials/" + material;
+        http.getRestTemplate().setRequestFactory(new JdkClientHttpRequestFactory());
+        assertCode(request(HttpMethod.PATCH, path + "/publication", teacher,
+                Map.of("published", true, "expectedVersion", 1)), 200);
+
+        var headers = new HttpHeaders();
+        headers.setBearerAuth(student);
+        headers.set(HttpHeaders.RANGE, "bytes=262144-262159");
+        var fileRequest = new HttpEntity<Void>(headers);
+        String filePath = path + "/file?version=1";
+        var first = http.exchange(filePath, HttpMethod.GET, fileRequest, byte[].class);
+        assertThat(first.getStatusCode()).isEqualTo(HttpStatus.PARTIAL_CONTENT);
+        assertThat(first.getBody()).isEqualTo(java.util.Arrays.copyOfRange(source, 262144, 262160));
+
+        Gate reading = new Gate();
+        writes.fileReadMaterial = material;
+        writes.fileReadGate = reading;
+        var pending = CompletableFuture.supplyAsync(
+                () -> http.exchange(filePath, HttpMethod.GET, fileRequest, JsonNode.class), workers);
+        try {
+            reading.awaitEntry();
+            assertThat(reading.transactionActive).isFalse();
+            assertCode(request(HttpMethod.PATCH, path + "/publication", teacher,
+                    Map.of("published", false, "expectedVersion", 1)), 200);
+        } finally {
+            reading.release.countDown();
+        }
+        var refused = pending.get(HTTP_DEADLINE.toMillis(), TimeUnit.MILLISECONDS);
+        assertThat(refused.getHeaders().getFirst(HttpHeaders.CONTENT_RANGE)).isNull();
+        assertCode(refused.getBody(), 404);
+    }
+
+    @Test
     void unversionedReplacementUsesSubmittedBytesEvenIfInitiallyIdentical() throws Exception {
         long course = 26121107;
         seed(course);

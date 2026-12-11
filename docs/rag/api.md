@@ -15,7 +15,9 @@
 | `POST /materials/{id}/reprocess` | query `version` | 重处理保存的文件；同内容成功状态幂等；仅管理者 |
 | `PATCH /materials/{id}/publication` | `{"published":true,"expectedVersion":1}`，严格布尔值和正整数 | 发布/下架后资料状态；仅管理者 |
 | `DELETE /materials/{id}` | query `version` | 删除资料与片段；仅管理者 |
-| `GET /materials/{id}/file` | query `version` | 授权下载，`Cache-Control: no-store`、`X-Material-Version`；学生只能下载当前已发布资料 |
+| `GET /materials/{id}/file` | query `version`，可选请求头 `Range` | 完整附件返回 200，单字节范围返回 206。学生只能访问当前已发布且 READY 的资料 |
+| `HEAD /materials/{id}/file` | query `version` | 查询原件总大小、版本与范围读取能力，无正文，不计访问 |
+| `GET /materials/{id}/first-page` | 必填 query `version`，可选 `eventId` | 返回该版本的 PDF 首页 JPEG，已授权但无首页图时返回 204。学生只能访问当前已发布且 READY 的资料 |
 | `GET /materials/{id}/file-preview` | 必填 query `version` | 负责课程的教师或管理员预览 DOCX、PPT、PPTX，成功返回内联 PDF |
 | `GET /materials/{id}/preview` | 必填 `version`，可选 `offset=0&limit=12`；limit 1–30 | `{sources: Source[], nextOffset: number|null}`；所有角色均只读取当前已发布且 READY 版本；响应 `no-store` |
 | `GET /search?q=...&topK=3` | q 非空、最多 500 字符；topK 1–10 | `SearchResult` |
@@ -24,6 +26,8 @@
 | `POST /ask/stream` | 同 `/ask`；`Accept: text/event-stream` | SSE：状态、实时文本增量、最终 `Answer` 或错误。学生的 `done` 含 `questionId` |
 
 `courseId` 使用当前课程表的数值 ID；`materialId/chunkId` 是不透明 UUID 字符串，不能猜测文件路径。即使 UUID 正确，也不能通过另一课程入口读取。
+
+管理端接入 PDF 首页图、按需阅读和完整下载时，参见[PDF 预览前端交接](pdf-preview-frontend.md)，内含分段响应示例、错误处理、统计和联调步骤。
 
 上传和替换仍是单文件 multipart `file`，支持 `.pdf/.docx/.txt/.ppt/.pptx/.xls/.xlsx`，大小上限 10 MB。后端按文件实际类型校验，不能只改扩展名；具体文本提取范围、公式缓存和容量限制见 [模块说明](README.md#解析索引与状态)。
 
