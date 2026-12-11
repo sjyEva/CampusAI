@@ -7,8 +7,7 @@ CREATE TABLE IF NOT EXISTS campus_account (
     password_hash VARCHAR(60)
 );
 
--- Reserve the existing fixture identities, including the QA-only teacher.
--- Fixture passwords still come from the environment. An existing nickname survives startup.
+-- Reserve the fixture identities before account initialization fills missing credentials.
 INSERT INTO campus_account (user_id, username)
 VALUES (1, 'admin'), (2, 'teacher'), (3, 'student'), (4, 'student2'), (5, 'teacher2') ON CONFLICT DO NOTHING;
 

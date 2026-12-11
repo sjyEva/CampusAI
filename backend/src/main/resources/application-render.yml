@@ -1,3 +1,6 @@
+campusai:
+  public-demo: true
+
 server:
   forward-headers-strategy: native
   tomcat:

@@ -34,11 +34,11 @@ try {
     $defaultPasswords = @('CampusAI-Dev-2026')
     if ($env:CAMPUSAI_DEV_PASSWORD) { $defaultPasswords += $env:CAMPUSAI_DEV_PASSWORD }
     $studentLogin = $null
-    foreach ($name in @('admin','teacher','student','student2')) {
+    foreach ($name in @('admin','teacher','student','student2','teacher2')) {
         foreach ($defaultPassword in $defaultPasswords) {
             if ((Test-Login $name $defaultPassword).code -eq 200) { throw "拒绝开放公网：$name 仍接受开发模式密码。" }
         }
-        foreach ($passwordOwner in @('admin','teacher','student','student2')) {
+        foreach ($passwordOwner in @('admin','teacher','student','student2','teacher2')) {
             $login = Test-Login $name $passwords[$passwordOwner]
             if ($name -eq $passwordOwner) {
                 if ($login.code -ne 200 -or -not $login.token) { throw "拒绝开放公网：$name 的独立密码与当前后端不一致。" }

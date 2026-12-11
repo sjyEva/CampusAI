@@ -96,6 +96,17 @@ def exercise_writes(url, admin_password):
     return {"studentRegisteredAndLoggedIn": True, "adminCreatedAndReadCourse": True}
 
 
+def exercise_fixture_logins(url, password, unused_bootstrap_password):
+    for username, user_id, role in [
+        ("admin", 1, "admin"), ("teacher", 2, "teacher"), ("student", 3, "student"),
+        ("student2", 4, "student"), ("teacher2", 5, "teacher"),
+    ]:
+        session = token(url, username, password)
+        profile = http(url, "/getInfo", token=session)
+        assert profile["user"]["userId"] == user_id and profile["roles"] == [role]
+        assert http(url, "/login", {"username": username, "password": unused_bootstrap_password})["code"] == 401
+
+
 def verify(jar, work):
     # A disposable, loopback-only cluster. No connection to an existing database.
     pg_port = free_port()
@@ -118,12 +129,12 @@ def verify(jar, work):
                            env=tool_env, check=True)
 
         sql(f"CREATE ROLE {OWNER} LOGIN; CREATE ROLE {READ_ONLY} LOGIN;")
-        admin_password = secrets.token_urlsafe(24)
+        fixture_password = secrets.token_urlsafe(24)
         env = {
             **tool_env, "SPRING_PROFILES_ACTIVE": "postgresql", "CAMPUSAI_ADDRESS": "127.0.0.1",
             "CAMPUSAI_JDBC_URL": f"jdbc:postgresql://127.0.0.1:{pg_port}/postgres",
             "CAMPUSAI_JDBC_USERNAME": OWNER, "CAMPUSAI_JDBC_PASSWORD": "",
-            "CAMPUSAI_ADMIN_PASSWORD": admin_password,
+            "CAMPUSAI_DEV_PASSWORD": fixture_password,
         }
         sql(f"CREATE SCHEMA campusai AUTHORIZATION {OWNER};")
         expect_start(jar, env, work / "missing-tables.log", ("campus_account is missing", "campus_course is missing"))
@@ -132,11 +143,15 @@ def verify(jar, work):
             f"GRANT SELECT ON ALL TABLES IN SCHEMA campusai TO {READ_ONLY};")
         expect_start(jar, {**env, "SPRING_SQL_INIT_MODE": "never", "CAMPUSAI_JDBC_USERNAME": READ_ONLY},
                      work / "read-only.log", ("campus_account requires INSERT", "campus_course requires INSERT"))
-        with java_backend(jar, env, work / "runtime.log") as (process, url):
+        unused_bootstrap_password = secrets.token_urlsafe(24)
+        with java_backend(jar, {**env, "CAMPUSAI_DEV_PASSWORD": unused_bootstrap_password},
+                          work / "runtime.log") as (process, url):
             if outcome(process, url) != "ready":
                 raise RuntimeError("Writable PostgreSQL runtime did not start. See runtime.log.")
-            checks = exercise_writes(url, admin_password)
-        print(json.dumps({"missingTablesRejected": True, "readOnlyStartupRejected": True, **checks}, indent=2))
+            exercise_fixture_logins(url, fixture_password, unused_bootstrap_password)
+            checks = exercise_writes(url, fixture_password)
+        print(json.dumps({"missingTablesRejected": True, "readOnlyStartupRejected": True,
+                          "fixtureLoginsPreservedAfterRestart": 5, **checks}, indent=2))
     finally:
         subprocess.run(ctl + ["-m", "fast", "stop"], env=tool_env, check=True, stdout=subprocess.DEVNULL)
 

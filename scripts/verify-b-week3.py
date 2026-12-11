@@ -123,9 +123,10 @@ def main():
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         port = sock.getsockname()[1]
-    passwords = {u: secrets.token_urlsafe(24) for u in ("admin", "teacher", "teacher2", "student", "student2")}
+    password = secrets.token_urlsafe(24)
+    passwords = dict.fromkeys(("admin", "teacher", "teacher2", "student", "student2"), password)
     env = {k: v for k, v in os.environ.items() if not k.startswith(("SPRING_", "CAMPUSAI_"))}
-    env.update({f"CAMPUSAI_{u.upper()}_PASSWORD": pw for u, pw in passwords.items()})
+    env["CAMPUSAI_DEV_PASSWORD"] = password
     base = f"http://127.0.0.1:{port}"
     log = TARGET / "b-week3-http.log"
     with log.open("wb") as output:

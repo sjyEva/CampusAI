@@ -19,32 +19,25 @@ class DemoAccountsTest {
             "admin", "Admin-Unique-Password-1",
             "teacher", "Teacher-Unique-Password-2",
             "student", "Student-Unique-Password-3",
-            "student2", "Student2-Unique-Password-4");
+            "student2", "Student2-Unique-Password-4",
+            "teacher2", "TeacherTwo-Fixture-Only-5");
 
     private final PasswordEncoder encoder = new BCryptPasswordEncoder(4);
 
     @Test
-    void secondTeacherRequiresWeekTwoProfileAndAnIndependentPassword() {
-        MockEnvironment env = publicEnvironment();
-        assertThatThrownBy(() -> new DemoAccounts(encoder, DEV_PASSWORD, env).find("teacher2"))
-                .isInstanceOf(org.springframework.security.core.userdetails.UsernameNotFoundException.class);
+    void privateQaKeepsTheSecondTeacherAndSupportsTheCommonTestPassword() {
+        MockEnvironment env = new MockEnvironment();
         env.setActiveProfiles("week2-qa");
-        env.setProperty("campusai.public-demo", "false");
-        assertThatThrownBy(() -> new DemoAccounts(encoder, DEV_PASSWORD, env))
-                .isInstanceOf(IllegalStateException.class).hasMessageContaining("teacher2");
-        env.setProperty("campusai.demo-passwords.teacher2", "Separate-Teacher-Pass-5");
-        DemoAccounts enabled = new DemoAccounts(encoder, DEV_PASSWORD, env);
-        assertThat(enabled.find("teacher2").role()).isEqualTo("teacher");
-        assertThat(encoder.matches("Separate-Teacher-Pass-5",
-                enabled.loadUserByUsername("teacher2").getPassword())).isTrue();
+        DemoAccounts accounts = new DemoAccounts(encoder, DEV_PASSWORD, env);
+        assertThat(accounts.configuredAccounts()).contains(new DemoAccounts.Account(5, "teacher2", "第二位演示教师", "teacher"));
+        assertThat(encoder.matches(DEV_PASSWORD, accounts.initialPasswordHash("teacher2"))).isTrue();
     }
-
     @Test
     void independentPasswordsOnlyMatchTheirOwnAccount() {
         DemoAccounts accounts = new DemoAccounts(encoder, DEV_PASSWORD, publicEnvironment());
 
         PASSWORDS.forEach((username, ownPassword) -> {
-            String encoded = accounts.loadUserByUsername(username).getPassword();
+            String encoded = accounts.initialPasswordHash(username);
             assertThat(encoder.matches(ownPassword, encoded)).isTrue();
             assertThat(encoder.matches(DEV_PASSWORD, encoded)).isFalse();
             PASSWORDS.forEach((otherUsername, otherPassword) -> {
@@ -56,36 +49,30 @@ class DemoAccountsTest {
     }
 
     @Test
-    void defaultDevelopmentModeAndOriginalConstructorKeepSharedPasswordCompatibility() {
+    void developmentSeedsAllFiveWithTheCommonTestPassword() {
         DemoAccounts environmentAccounts = new DemoAccounts(encoder, DEV_PASSWORD, new MockEnvironment());
-        DemoAccounts originalConstructorAccounts = new DemoAccounts(encoder, DEV_PASSWORD);
 
         for (String username : PASSWORDS.keySet()) {
             assertThat(encoder.matches(DEV_PASSWORD,
-                    environmentAccounts.loadUserByUsername(username).getPassword())).isTrue();
-            assertThat(encoder.matches(DEV_PASSWORD,
-                    originalConstructorAccounts.loadUserByUsername(username).getPassword())).isTrue();
+                    environmentAccounts.initialPasswordHash(username))).isTrue();
         }
     }
 
     @Test
-    void developmentModeSupportsOneOverrideWhileOtherAccountsUseFallback() {
+    void developmentModeIgnoresPublicPasswordOverrides() {
         MockEnvironment environment = new MockEnvironment()
                 .withProperty("campusai.demo-passwords.teacher", PASSWORDS.get("teacher"));
         DemoAccounts accounts = new DemoAccounts(encoder, DEV_PASSWORD, environment);
 
-        assertThat(encoder.matches(PASSWORDS.get("teacher"),
-                accounts.loadUserByUsername("teacher").getPassword())).isTrue();
-        assertThat(encoder.matches(DEV_PASSWORD,
-                accounts.loadUserByUsername("teacher").getPassword())).isFalse();
-        for (String username : new String[] {"admin", "student", "student2"}) {
+        assertThat(encoder.matches(PASSWORDS.get("teacher"), accounts.initialPasswordHash("teacher"))).isFalse();
+        for (String username : PASSWORDS.keySet()) {
             assertThat(encoder.matches(DEV_PASSWORD,
-                    accounts.loadUserByUsername(username).getPassword())).isTrue();
+                    accounts.initialPasswordHash(username))).isTrue();
         }
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"admin", "teacher", "student", "student2"})
+    @ValueSource(strings = {"admin", "teacher", "student", "student2", "teacher2"})
     void publicDemoRejectsEachMissingAccountPassword(String username) {
         MockEnvironment environment = new MockEnvironment().withProperty("campusai.public-demo", "true");
         PASSWORDS.forEach((account, password) -> {
@@ -143,7 +130,7 @@ class DemoAccountsTest {
                 publicEnvironment().withProperty("campusai.demo-passwords.student2", minimumPassword));
 
         assertThat(encoder.matches(minimumPassword,
-                accounts.loadUserByUsername("student2").getPassword())).isTrue();
+                accounts.initialPasswordHash("student2"))).isTrue();
     }
 
     @Test
@@ -173,7 +160,7 @@ class DemoAccountsTest {
 
             DemoAccounts accounts = context.getBean(DemoAccounts.class);
             assertThat(encoder.matches(PASSWORDS.get("admin"),
-                    accounts.loadUserByUsername("admin").getPassword())).isTrue();
+                    accounts.initialPasswordHash("admin"))).isTrue();
         }
     }
 

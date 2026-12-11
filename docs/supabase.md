@@ -6,7 +6,7 @@
 
 在项目的 **Connect → Session pooler** 获取主机、端口和项目标识，在 **Database Settings → SSL Configuration** 下载根证书。Windows 可使用绝对路径。证书路径包含空格时，在 JDBC 地址里将空格编码为 %20。共享业务表位于私有的 campusai schema，后端使用专用数据库登录角色 campusai_backend。[Supabase 连接说明](https://supabase.com/docs/guides/database/connecting-to-postgres) · [证书校验说明](https://supabase.com/docs/guides/platform/ssl-enforcement)
 
-将以下配置注入启动 Java 的进程。密码由启动者从私有配置加载或在本机隐藏输入。启用 week2-qa 时，还需配置后端现有的分角色演示账号密码。
+将以下配置注入启动 Java 的进程。数据库连接密码由启动者从私有配置加载或在本机隐藏输入。
 
 ~~~
 SPRING_PROFILES_ACTIVE=postgresql
@@ -22,6 +22,8 @@ mvn -f backend/pom.xml spring-boot:run
 ~~~
 
 启动时会检查 campusai 的业务表和当前登录角色的必要权限。若日志显示 campus_account requires INSERT 或 campus_course requires INSERT，核对 CAMPUSAI_JDBC_USERNAME。若显示表或 schema 缺失，由数据库负责人执行对应迁移后重新启动。启动后可访问 /readyz 检查当前数据库连接。
+
+五个预置测试账号和注册账号从同一张账号表读取 BCrypt 哈希。升级时，后端为这五条已有账号记录补齐缺失的哈希和角色，保留已有哈希、角色、账号 ID 与课程关系。开发和私有联调用同一个 `CAMPUSAI_DEV_PASSWORD` 初始化，默认沿用项目测试密码。首次初始化后，修改启动变量不会重置已入库的哈希。
 
 ## 初始化和迁移
 
@@ -40,7 +42,7 @@ REVOKE ALL ON SCHEMA campusai FROM PUBLIC;
 
 ## 在独立 PostgreSQL 验证写入
 
-在本地 Windows PowerShell 中启动验证脚本。需要 JDK、Maven、Python 3.9 以上和 PostgreSQL 工具 initdb、pg_ctl、psql。脚本会创建独立的本地 PostgreSQL 集群，验证只读角色启动失败、student3 注册登录和管理员创建 DB2026。证据目录会保留本地数据库与日志。
+在本地 Windows PowerShell 中启动验证脚本。需要 JDK、Maven、Python 3.9 以上和 PostgreSQL 工具 initdb、pg_ctl、psql。脚本会创建独立的本地 PostgreSQL 集群，验证只读角色启动失败、五个预置账号重启后仍用原哈希登录、student3 注册登录和管理员创建 DB2026。证据目录会保留本地数据库与日志。
 
 ~~~powershell
 mvn -f backend/pom.xml -DskipTests package
@@ -54,6 +56,6 @@ python scripts/verify-postgres-runtime.py $evidence --jar backend/target/campusa
 
 真机或组员需要共享入口时，可在选定的主机上运行 Spring Boot JAR 或使用 backend/Dockerfile。部署服务加载自己的私有数据库配置，并向客户端提供可访问的 HTTPS 根地址。使用 JAR 时可用 PORT 设置监听端口；使用容器时，根证书位于 /app/supabase-ca.crt。应用监听地址按部署网络设置。共享演示使用项目的分角色密码配置。
 
-已有 Render 服务可以继续使用 postgresql,week2-qa,render 配置，其中 render 为经过 Cloudflare 入口的部署配置。使用其他平台时，按实际反向代理拓扑配置客户端地址与注册限流。
+已有 Render 服务可以继续使用 postgresql,week2-qa,render 配置。其他公开部署需设置 `CAMPUSAI_PUBLIC_DEMO=true`，并按实际反向代理拓扑配置客户端地址与注册限流。公开演示要求五个互异的分账号密码，且这些密码必须与数据库里已初始化的哈希一致。公开入口使用独立的演示库，联调测试库使用统一测试密码。
 
 切换共享后端前，先用备用进程验证学生登录、课程可见性和资料下载。正式切换时暂停旧后端写入，备份源库并核对资料字节，启用新版后再从外部入口重新验证。回退前先处理切换后新增的业务记录。
