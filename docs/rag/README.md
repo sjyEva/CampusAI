@@ -1,4 +1,4 @@
-# 杨宇轩：解析、BM25 与引用问答模块
+# 资料解析、检索与引用问答
 
 本模块对应六周计划中的 E 职责，基于现有 Spring Boot 后端、账号认证和课程权限运行。包含 PDF、DOCX、TXT、PPT/PPTX、XLS/XLSX 解析、带位置的片段、中文 BM25、可配置的模型适配、引用校验、故障回退、固定题集和独立演示页。上传、发布等入口供 A/B 业务及 C/D 页面复用。
 
@@ -33,7 +33,9 @@ Set-Location backend
 4. 当前未配置实际模型时显示“仅返回课程原文”。这是实际检索回退，不是假造的模型回答。英文 PDF 可询问 `How does BM25 rank text?`。
 5. 用 `teacher` 下架资料，再次查询/打开旧来源应失败；替换文件后必须重新发布，旧引用失效。用 `student2` 登录只能访问软件工程课程，不能读取计算机导论资料。
 
-PPT 与 Excel 可使用 [Office 演示样例](samples/README.md)。上传、发布和提问流程相同，来源分别显示幻灯片序号、工作表名和单元格范围；Excel 片段还保留逐单元格地址。当前支持定位说明及授权下载，不承诺在浏览器中直接打开 Office 文件并跳转。
+PPT 与 Excel 可使用 [Office 演示样例](samples/README.md)。上传、发布和提问流程相同，来源分别显示幻灯片序号、工作表名和单元格范围。Excel 片段还保留逐单元格地址。
+
+负责课程的教师和管理员可通过后端接口获取 DOCX、PPT、PPTX 的原版式 PDF。管理端弹窗可按[预览契约](api.md#管理端-office-原版式预览)接入。文字预览、引用定位和原件下载各自沿用现有入口。LibreOffice、字体和 Docker 构建见[部署说明](../supabase.md#部署共享-java-后端)。
 
 `scripts/verify-rag.ps1` 会通过实际 HTTP 上传自编文本并检查发布、检索、来源、课程隔离、替换和删除。脚本只清理自己创建的资料，密码可从同一环境变量读取。
 
@@ -47,6 +49,7 @@ PPT 与 Excel 可使用 [Office 演示样例](samples/README.md)。上传、发�
 | --- | --- |
 | `DocumentParser` | 文件解析、文本规范化、700 字符分片和来源位置 |
 | `RagMaterialService` | 最小入库适配；事务内替换片段、失败状态、重处理、发布及失效 |
+| `OfficePdfConverter` | 使用独立工作目录及 LibreOffice 配置生成原版式 PDF，限制并发与转换时间 |
 | `RagRepository` | `rag_material` / `rag_chunk` / `rag_chunk_location` 持久化及当前可检索片段查询 |
 | `Bm25Engine` | SmartChineseAnalyzer 中文分词、BM25 打分、词项覆盖率过滤 |
 | `RagService` | 课程权限、搜索、模型编排、调用后再次核对来源资格 |
@@ -54,7 +57,7 @@ PPT 与 Excel 可使用 [Office 演示样例](samples/README.md)。上传、发�
 | `RagController` | `/campusai/courses/{courseId}/rag` 下的真实接口 |
 | `static/rag-demo.*` | 独立模块演示页，直接调用上述接口 |
 
-A 可调用 `RagService.ask(account, courseId, question)` 并保存问答历史/反馈，返回值中的 `status/answer/citations/evidence/reason` 可直接作为记录内容。当前模块没有伪造 `recordId`，历史和反馈仍由 A 接入。
+学生问答由 `RagAsk` 调用 RAG 并保存历史。问答记录、反馈及返回的 `questionId` 见[账号与问答接口](../accounts-qa-api.md#课程问答)。
 
 B 可调用 `RagMaterialService` 接入资料业务。现有适配器返回 UUID `materialId`；若业务另有资料 ID，应显式建立映射。**发布状态必须只有一个权威来源**：现阶段是 `rag_material.published`，不应复制第二份不联动的状态。后续整合到 B 的主资料表时，将当前 SQL 的状态/版本判断一起迁移或在同一事务内同步，不能只异步删除索引。
 
@@ -146,8 +149,6 @@ sequenceDiagram
   end
 ```
 
-## 个人完成范围与仍需协作的事项
+## 集成与验收
 
-本次实现了 E 的解析、来源、BM25、模型协议、引用校验、回退、模块测试、开发评估及说明，并提供可调用接口和独立演示入口。实际验证结果以测试记录为准。
-
-主分支已包含 C 的资料、检索和预览接入，以及 B 的课程、选课和收藏业务。后续需由 C/D/F 在同一部署版本完成正式页面联合验收；A 继续负责历史与反馈，F 独立保管验收题集，并与 E 扩大真实模型的人工质量评估。具体状态与证据见第三周说明。
+管理端与学生端联调时，使用同一个部署版本和资料版本核对发布、文字预览、引用与原件下载。Office PDF 弹窗需要管理端接入验收。检索开发评估和独立题集结果见[第三周复核](week3/README.md)。

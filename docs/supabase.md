@@ -58,4 +58,16 @@ python scripts/verify-postgres-runtime.py $evidence --jar backend/target/campusa
 
 已有 Render 服务可以继续使用 postgresql,week2-qa,render 配置。其他公开部署需设置 `CAMPUSAI_PUBLIC_DEMO=true`，并按实际反向代理拓扑配置客户端地址与注册限流。公开演示要求五个互异的分账号密码，且这些密码必须与数据库里已初始化的哈希一致。公开入口使用独立的演示库，联调测试库使用统一测试密码。
 
+Office 原版式预览需要 LibreOffice Writer、Impress 和中文字体。Render 的 Docker 服务使用 `backend` 作为构建上下文，其中 `Dockerfile` 在运行镜像安装这些组件和 Noto CJK 字体，并通过 `tini` 回收退出的子进程。转换子进程的默认字体匹配语言为简体中文。上线前在 Render Settings 核对目标分支、Dockerfile 路径、构建上下文和实例资源。用相同镜像先验收中文课件，再用实际部署版本检查 `/readyz` 和教师、管理员的 PDF 预览。核对缺字、换行、页序和元素位置，并记录转换时的内存用量与耗时。
+
+在本地 Windows PowerShell 的仓库根目录构建同款镜像。
+
+```powershell
+docker build -t campusai-office-preview -f backend/Dockerfile backend
+docker run --rm --entrypoint soffice campusai-office-preview --version
+docker run --rm --entrypoint fc-match campusai-office-preview 'sans-serif:lang=zh-cn'
+```
+
+使用本机 JAR 时，`CAMPUSAI_OFFICE_PREVIEW_EXECUTABLE` 可指向现有 LibreOffice 可执行文件。Windows 使用 `soffice.com` 的绝对路径，Linux 可沿用 PATH 中的 `soffice`。`CAMPUSAI_OFFICE_PREVIEW_TIMEOUT_SECONDS` 默认 30 秒，`CAMPUSAI_OFFICE_PREVIEW_PARALLELISM` 默认每实例 1 个转换。
+
 切换共享后端前，先用备用进程验证学生登录、课程可见性和资料下载。正式切换时暂停旧后端写入，备份源库并核对资料字节，启用新版后再从外部入口重新验证。回退前先处理切换后新增的业务记录。

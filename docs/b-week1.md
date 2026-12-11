@@ -4,7 +4,7 @@
 
 ## 仓库基线
 
-本次以 GitHub 的 [main @ 0257424](https://github.com/sjyEva/CampusAI/commit/02574248ab37e38eeacaf15bf81a8990fed9d8fa) 为基线。该提交增加 11 月 27 日汇报测试材料，其父提交是 RAG 合并提交。本周计划与验收标准见 [六周开发计划](six-week-development-plan.md) 和 [main 检查计划](CampusAI-main-check-plan.md)。
+本次以 GitHub 的 [main @ 0257424](https://github.com/sjyEva/CampusAI/commit/02574248ab37e38eeacaf15bf81a8990fed9d8fa) 为基线。该提交增加 11 月 27 日汇报测试材料，其父提交是 RAG 合并提交。本周计划与验收标准见 [六周开发计划](six-week-development-plan.md) 和 [main 检查计划](main-integration-checklist.md)。
 
 | PR | 核对结果 | B 的接入点 |
 | --- | --- | --- |

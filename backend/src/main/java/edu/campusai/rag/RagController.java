@@ -28,15 +28,17 @@ public class RagController {
     private final RagService rag;
     private final RagAsk questions;
     private final RagPreviewService previews;
+    private final OfficePdfConverter officePreviews;
     private final MaterialStatistics usage;
 
     public RagController(Accounts accounts, RagAccess access, RagMaterialService materials, RagService rag,
-                          RagPreviewService previews, RagAsk questions, MaterialStatistics usage) {
+                          RagPreviewService previews, OfficePdfConverter officePreviews, RagAsk questions, MaterialStatistics usage) {
         this.accounts = accounts;
         this.access = access;
         this.materials = materials;
         this.rag = rag;
         this.previews = previews;
+        this.officePreviews = officePreviews;
         this.questions = questions;
         this.usage = usage;
     }
@@ -123,8 +125,27 @@ public class RagController {
         Account actor = account(principal);
         FileData file = materials.file(actor, courseId, id, version);
         if ("GET".equals(request.getMethod())) usage.record(actor, courseId, id, file.version(), "file", eventId);
-        return ResponseEntity.ok().contentType(MediaType.APPLICATION_OCTET_STREAM)
-                .header(HttpHeaders.CONTENT_DISPOSITION, ContentDisposition.attachment().filename(file.filename(), StandardCharsets.UTF_8).build().toString())
+        return fileResponse(file, MediaType.APPLICATION_OCTET_STREAM, ContentDisposition.attachment());
+    }
+
+    @GetMapping("/materials/{id}/file-preview")
+    public ResponseEntity<byte[]> filePreview(Authentication principal, @PathVariable long courseId,
+                                              @PathVariable String id, @RequestParam int version) {
+        Account actor = account(principal);
+        access.manage(actor, courseId);
+        FileData source = materials.file(actor, courseId, id, version);
+        OfficeFormat format = OfficeFormat.of(source.filename());
+        byte[] pdf = officePreviews.convert(source, format);
+        // Permission or the current file version may have changed during conversion.
+        var current = materials.detail(account(principal), courseId, id);
+        RagMaterialService.checkVersion(current.version(), version);
+        return fileResponse(new FileData(format.pdfName(source.filename()), pdf, source.version()),
+                MediaType.APPLICATION_PDF, ContentDisposition.inline());
+    }
+
+    private static ResponseEntity<byte[]> fileResponse(FileData file, MediaType type, ContentDisposition.Builder disposition) {
+        return ResponseEntity.ok().contentType(type)
+                .header(HttpHeaders.CONTENT_DISPOSITION, disposition.filename(file.filename(), StandardCharsets.UTF_8).build().toString())
                 .header(HttpHeaders.CACHE_CONTROL, "no-store")
                 .header("X-Material-Version", Integer.toString(file.version()))
                 .header("X-Content-Type-Options", "nosniff").body(file.bytes());
