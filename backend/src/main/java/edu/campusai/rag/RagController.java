@@ -63,8 +63,7 @@ public class RagController {
     public ApiResult upload(Authentication principal, @PathVariable long courseId, @RequestParam MultipartFile file,
                             @RequestParam(required = false) Long chapterId) {
         Account account = account(principal);
-        access.manage(account, courseId);
-        return ok(materials.upload(account, courseId, file.getOriginalFilename(), bytes(file), chapterId));
+        return ok(materials.uploadFrom(account, courseId, file.getOriginalFilename(), () -> bytes(file), chapterId));
     }
 
     @PatchMapping("/materials/{id}/chapter")

@@ -107,7 +107,7 @@ def exercise_fixture_logins(url, password, unused_bootstrap_password):
         assert http(url, "/login", {"username": username, "password": unused_bootstrap_password})["code"] == 401
 
 
-def verify(jar, work):
+def verify(jar, work, upload_concurrency=False):
     # A disposable, loopback-only cluster. No connection to an existing database.
     pg_port = free_port()
     cluster = work / "postgres"
@@ -137,6 +137,9 @@ def verify(jar, work):
             "CAMPUSAI_DEV_PASSWORD": fixture_password,
         }
         sql(f"CREATE SCHEMA campusai AUTHORIZATION {OWNER};")
+        if upload_concurrency:
+            verify_upload_concurrency(pg_port, tool_env, fixture_password, work / "upload-concurrency.log")
+            return
         expect_start(jar, env, work / "missing-tables.log", ("campus_account is missing", "campus_course is missing"))
         expect_start(jar, {**env, "SPRING_SQL_INIT_MODE": "always"}, work / "bootstrap.log")
         sql(f"GRANT USAGE ON SCHEMA campusai TO {READ_ONLY};"
@@ -156,16 +159,32 @@ def verify(jar, work):
         subprocess.run(ctl + ["-m", "fast", "stop"], env=tool_env, check=True, stdout=subprocess.DEVNULL)
 
 
+def verify_upload_concurrency(pg_port, env, password, log):
+    repo = Path(__file__).resolve().parents[1]
+    maven = "mvn.cmd" if os.name == "nt" else "mvn"
+    command = [maven, "-B", "-f", str(repo / "backend" / "pom.xml"),
+               "-Dtest=RagUploadPostgresConcurrencyTest", f"-Dcampusai.test.postgres.port={pg_port}", "test"]
+    with log.open("wb") as output:
+        result = subprocess.run(command, cwd=repo, env={**env, "CAMPUSAI_DEV_PASSWORD": password},
+                                stdout=output, stderr=subprocess.STDOUT)
+    print(f"PostgreSQL upload concurrency test exit code: {result.returncode}. Log: {log}")
+    result.check_returncode()
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("work", type=Path, help="new directory outside the repository for test evidence")
-    parser.add_argument("--jar", type=Path, required=True)
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--jar", type=Path)
+    mode.add_argument("--upload-concurrency", action="store_true",
+                      help="verify upload races against real HTTP endpoints in the disposable database")
     args = parser.parse_args()
     work = args.work.resolve()
     if work.is_relative_to(Path(__file__).resolve().parents[1]):
         parser.error("keep the PostgreSQL cluster and logs outside the repository")
     work.mkdir()
-    verify(args.jar.resolve(strict=True), work)
+    jar = args.jar.resolve(strict=True) if args.jar else None
+    verify(jar, work, args.upload_concurrency)
 
 
 if __name__ == "__main__":
