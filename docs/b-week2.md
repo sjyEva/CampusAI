@@ -31,9 +31,12 @@ mvn.cmd -f backend/pom.xml spring-boot:run
 | `POST /campusai/courses` | `{"courseCode":"DB2026","name":"数据库系统","description":"数据库设计与查询","teacherUsername":"teacher"}`。响应含新课程 `id` 和教师账号。课程编号重复返回 409 |
 | `GET /{id}/management` | 读取管理表单所需的 `id/courseCode/name/description/teacherUsername` |
 | `PATCH /{id}` | 只传修改的字段，例如 `{"name":"数据库原理"}`。管理员可用 `teacherUsername` 转交给已有教师；转交后原教师随即失去管理权限 |
+| `DELETE /{id}` | 管理员可删除任意课程，教师仅可删除自己负责的课程。无需请求体。HTTP 200 响应的业务码为 `200`（成功）、`401`（未登录）、`403`（学生）、`404`（课程不存在或不归教师负责）或 `409`（关联数据或并发冲突） |
 | `POST /{id}/join-code` | 无需请求体。生成或重置后读取 `data.joinCode`，交给选课学生 |
 | `POST /{id}/chapters` | `{"title":"关系模型","sortOrder":1}`。返回 `id/title/sortOrder` |
 | `PATCH /{id}/chapters/{chapterId}` | 如 `{"sortOrder":0}`。重新查询章节，按 `sortOrder` 升序排列，同序按 `id` 升序。其他课程的章节编号返回 404 |
+
+在管理端「课程与章节」选择「删除」并确认后，课程以及章节、资料文件与索引、选课、收藏、题库、练习、问答和访问记录会在同一事务内删除，原加入码失效。联调时用独立数据库中的临时课程，确认取消后课程仍在，确认删除后课程列表不再显示该课程，原加入码返回业务码 `404`。
 
 资料使用 E 的 `/{id}/rag/materials` 接口。上传使用 multipart 字段 `file` 和可选 `chapterId`。读取详情检查 `parseStatus` 和 `errorMessage`。发布或下架调用 `PATCH /{id}/rag/materials/{mid}/publication`，传入 `{"published":true,"expectedVersion":1}` 或对应的 `false`。解析失败返回的资料仍有 UUID，可携带当前版本执行 `POST .../{mid}/reprocess?version=1`，也可 `PUT .../{mid}?version=1` 上传有效文件。遇到 409 时重新读取详情供教师确认。完整参数和返回值见 [RAG 接口说明](rag/api.md)。
 
@@ -62,4 +65,4 @@ python scripts/verify-b-week2.py --port 8080 --with-chapter-links
 | H2 旧库升级 | 从 F 的首周四张表和样例数据启动，额外保留一条历史选课。重复运行 B 版本初始化两次，旧选课仍在，已重置的加入码保持原值。B 分支共八张表，与 E 合并后九张 |
 | 本机加入码 | 两个版本均通过真实登录的 `student` 首次用 `SE101LOCAL` 加入课程 2 |
 
-两张新增表的建表语句位于 `backend/src/main/resources/schema.sql`，均可重复执行。F 的 `VerifyMigration.java` 仍按七张表检查，合并后需核对九张表及两张新表的主键、外键。共享 MySQL、C 的微信页面和 D 的管理页面由各负责人在使用同一部署版本后复验；本次 HTTP 验证使用本机 H2。注册与个人资料接口由 A 提供。
+加入码和收藏表已纳入 [H2/MySQL 基线](../backend/src/main/resources/schema.sql) 与 [PostgreSQL 基线](../backend/src/main/resources/db/postgresql/schema.sql)。第二周旧库的实测记录见 [F 的验收记录](week2-f/验收结果.md)。本节 HTTP 验证使用本机 H2。

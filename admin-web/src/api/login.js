@@ -7,6 +7,7 @@ export function login(username, password, code, uuid) {
     url: '/login',
     method: 'post',
     data,
+    timeoutMs: 60000,
   })
 }
 
@@ -15,6 +16,7 @@ export function getInfo(token) {
     url: '/getInfo',
     method: 'get',
     token,
+    timeoutMs: 60000,
   })
 }
 
@@ -27,7 +29,7 @@ export function logout(token) {
 }
 
 export function getCodeImg() {
-  return request({ url: '/captchaImage', method: 'get' })
+  return request({ url: '/captchaImage', method: 'get', timeoutMs: 60000 })
 }
 
 export function updateProfile(token, nickName) {

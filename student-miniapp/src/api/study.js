@@ -31,9 +31,9 @@ export async function studyCourses(session) {
   return data
 }
 
-export async function studyCourse(session, id) {
+export async function studyCourse(session, id, visitId) {
   if (session.mode === 'demo') return demoCourse(session, id)
-  const { data } = await getCourse(id)
+  const { data } = await getCourse(id, visitId)
   if (!data?.name) throw new Error('课程详情格式有误')
   return data
 }
@@ -201,8 +201,8 @@ export async function studySource(session, course, chunkId, expected) {
   return source
 }
 
-export async function studyPreview(entry, offset = 0) {
-  const query = '?version=' + entry.version + '&offset=' + offset
+export async function studyPreview(entry, offset = 0, eventId) {
+  const query = '?version=' + entry.version + '&offset=' + offset + (eventId ? '&eventId=' + encodeURIComponent(eventId) : '')
   const { data } = await request({ url: materialPath(entry.courseId, entry.id) + '/preview' + query })
   if (!Array.isArray(data?.sources) ||
       (data.nextOffset !== null && (!Number.isSafeInteger(data.nextOffset) || data.nextOffset <= offset))) {
@@ -214,10 +214,13 @@ export async function studyPreview(entry, offset = 0) {
 export function demoPreview(entry) {
   const format = extensionOf(entry.filename)
   if (!['pdf', 'ppt', 'pptx'].includes(format)) return []
-  return [1, 2].map(page => ({
-    image: '/static/study-preview/' + format + '-' + page + '.jpg',
-    label: '第 ' + page + (format === 'pdf' ? ' 页' : ' 张')
-  }))
+  return [1, 2].map(page => {
+    const imageFormat = format === 'pptx' && page === 1 ? 'ppt' : format
+    return {
+      image: '/static/study-preview/' + imageFormat + '-' + page + '.jpg',
+      label: '第 ' + page + (format === 'pdf' ? ' 页' : ' 张')
+    }
+  })
 }
 
 export function materialUrl(entry, chunkId) {

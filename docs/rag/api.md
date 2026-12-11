@@ -16,6 +16,7 @@
 | `PATCH /materials/{id}/publication` | `{"published":true,"expectedVersion":1}`，严格布尔值和正整数 | 发布/下架后资料状态；仅管理者 |
 | `DELETE /materials/{id}` | query `version` | 删除资料与片段；仅管理者 |
 | `GET /materials/{id}/file` | query `version` | 授权下载，`Cache-Control: no-store`、`X-Material-Version`；学生只能下载当前已发布资料 |
+| `GET /materials/{id}/file-preview` | 必填 query `version` | 负责课程的教师或管理员预览 DOCX、PPT、PPTX，成功返回内联 PDF |
 | `GET /materials/{id}/preview` | 必填 `version`，可选 `offset=0&limit=12`；limit 1–30 | `{sources: Source[], nextOffset: number|null}`；所有角色均只读取当前已发布且 READY 版本；响应 `no-store` |
 | `GET /search?q=...&topK=3` | q 非空、最多 500 字符；topK 1–10 | `SearchResult` |
 | `GET /sources/{chunkId}` | 无 | 当前可见来源；失效、越权、旧版本均 code404 |
@@ -38,7 +39,22 @@
 
 预览请求示例：`GET /materials/{id}/preview?version=1&offset=0&limit=12`。`offset` 是已经读取到的片段序号，首次为 0；后续原样使用 `nextOffset`，不要自行累加。按资料内真实序号返回，`nextOffset=null` 表示结束。响应为 `{code:200,msg:"操作成功",data:{sources:[...],nextOffset:null}}`，Source 与检索和引用接口一致。`version` 必填，其他参数越界返回 400；未发布、失败、下架、删除、越权返回 404；已发布资料的内容版本不符返回 409。读取正文后再次检查权限和资料版本，成功响应禁止缓存。
 
-客户端重新打开资料、切换用户、收到 404/409 或退出登录时，应清除旧预览和来源正文，再从资料详情取当前状态；HTTP 200 的业务错误同样必须处理。预览展示解析文本及位置，并非 Office 原文件版式渲染。PDF 的 `pageNumber`、DOCX 的段落区间和 TXT 的物理行区间应按文件类型标注；不要把所有类型统一写成页码。
+客户端重新打开资料、切换用户、收到 404/409 或退出登录时，应清除旧预览和来源正文，再从资料详情取当前状态。HTTP 200 的业务错误同样必须处理。文字预览展示解析文本及位置，客户端分别显示 PDF 页码、DOCX 段落区间和 TXT 物理行区间。
+
+### 管理端 Office 原版式预览
+
+以当前资料版本发送 `GET /campusai/courses/{courseId}/rag/materials/{id}/file-preview?version=1`。管理端把该路径交给 `request({ url, token, responseType: 'blob', timeoutMs: 45000, signal })`，由请求封装添加 `/api` 前缀和 Bearer 令牌。成功响应为 HTTP 200 和 PDF 字节，携带 `Content-Type: application/pdf`、`Content-Disposition: inline`（UTF-8 `.pdf` 文件名）、`Cache-Control: no-store`、`X-Material-Version` 和 `X-Content-Type-Options: nosniff`。弹窗打开 Blob URL，关闭或切换资料时取消旧请求并释放 URL。原件下载继续请求 `/file`。
+
+可预览范围沿用资料管理权限，包含尚未发布和文字解析失败的资料。失败响应沿用 HTTP 200 的 JSON `{code, msg}`，由 Blob 请求封装转为 `ApiError`。
+
+| `code` | 情形 |
+| --- | --- |
+| 400 | `version` 不合法或文件格式超出 DOCX、PPT、PPTX |
+| 401 / 403 / 404 | 未登录或登录失效、学生访问、课程或资料不可访问 |
+| 409 | 资料版本已变更，需要刷新资料列表 |
+| 422 | LibreOffice 转换失败、输出无效或输出超过 32 MB |
+| 503 | 转换器不可用、转换中断或已达到并发上限 |
+| 504 | 转换超时 |
 
 可复跑脚本、三种自编样例、固定问题和迁移/PR #8 交接说明见 [第二周交接](week2/README.md)。
 
@@ -53,7 +69,7 @@
 | `done` | 裸 `Answer` 对象，不套 `{code,msg,data}` | 用最终结果替换全部草稿；仅 `generated` 的已校验引用可供核对 |
 | `error` | `{"code":409,"message":"资料状态已变化，请重新提问。"}` | 清空草稿并提示；401 时退出当前登录 |
 
-`delta` 只包含本次模型结构化输出中 `claims[].text` 的实际增量，不含内部证据 ID、引文 JSON 或思考内容，也没有本地打字延迟。完整输出仍进行结构、引用和资料版本校验：模型错误、超时或无效引用通过最终回退结果替换草稿；读取到 EOF 却未收到 `done`、解析失败、用户取消或课程切换时，客户端必须丢弃草稿。学生的最终结果由服务端先写入问答历史，再返回 `done`。客户端使用其中的 `questionId` 查询历史和写入反馈。同步问答也使用同一机制，重试时沿用首次的 `requestId`。详见 [问答历史接口](../a-qa-account-api.md#课程问答)。
+`delta` 只包含本次模型结构化输出中 `claims[].text` 的实际增量，不含内部证据 ID、引文 JSON 或思考内容，也没有本地打字延迟。完整输出仍进行结构、引用和资料版本校验：模型错误、超时或无效引用通过最终回退结果替换草稿；读取到 EOF 却未收到 `done`、解析失败、用户取消或课程切换时，客户端必须丢弃草稿。学生的最终结果由服务端先写入问答历史，再返回 `done`。客户端使用其中的 `questionId` 查询历史和写入反馈。同步问答也使用同一机制，重试时沿用首次的 `requestId`。详见 [问答历史接口](../accounts-qa-api.md#课程问答)。
 
 模型的总读取时间受配置的 1–60 秒上限约束，流字节上限 512 KiB，最终模型 JSON 最多 20,000 个 UTF-16 字符。客户端继续使用能力接口的 `answerTimeoutSeconds`。服务最多同时执行 4 个流请求，无等待队列，满载返回业务 code429。每次发送文字前及完成时重新核对课程权限和资料当前版本；客户端断开或取消时释放模型连接。已发送且已被用户看到的文本无法追溯撤回，因此最终核对失败后须明确清除草稿。
 
@@ -101,9 +117,11 @@ PDF 只有 `pageNumber`；DOCX/TXT 的 `pageNumber=null`，使用从 1 开始的
 
 PPT/PPTX 使用 `slideNumber`（原文件实际从 1 开始的幻灯片序号），例如 `slideNumber: 3` 显示“第 3 张幻灯片”。XLS/XLSX 使用 `sheetName` 与 `cellRange`，例如 `sheetName: "检索评估", cellRange: "B3:D8"` 显示“工作表「检索评估」· B3:D8”。Excel 正文含逐单元格地址，范围是包围范围而不是承诺区域中每个格子都有正文；长单元格拆分后的多个片段可有相同地址。PPT 与 Excel 的 `pageNumber/paragraphStart/paragraphEnd` 均为空。
 
-三个 Office 位置字段为可选扩展，旧资料和其他格式返回 `null`，旧字段未改义。前端建议依次判断幻灯片、工作表、PDF 页码、段落位置，均无值时显示“原文片段”；按纯文本插入工作表名和正文。`search`、`sources`、`ask.citations` 和 `ask.evidence.source` 共享此结构，逐字引文仍以 `Source.text` 为准。位置字段仅提供核对位置，Office 在线预览及跳转由正式前端另行集成，下载继续携带 `version`。
+三个 Office 位置字段为可选扩展，旧资料和其他格式返回 `null`，旧字段未改义。前端建议依次判断幻灯片、工作表、PDF 页码、段落位置，均无值时显示“原文片段”；按纯文本插入工作表名和正文。`search`、`sources`、`ask.citations` 和 `ask.evidence.source` 共享此结构，逐字引文仍以 `Source.text` 为准。位置字段用于核对引文。管理端 PDF 原版式预览见[预览接口](#管理端-office-原版式预览)，原件下载继续携带 `version`。
 
 `SearchResult` 为 `{"status":"ok","hits":[{"source":Source,"score":1.23,"coverage":0.75}]}`。`score` 是 BM25 分数，`coverage` 是问题词项覆盖比例。`status=no_evidence` 表示没有达到词面门槛的候选；`sources_changed` 表示候选在返回前失效，需要重新查询。这两个状态的 `hits` 为空。
+
+词项覆盖率与标识检查使用同一份已审核术语别名，目前包含 `CPU` ↔ “中央处理器”。这允许查询和资料使用不同写法，不影响返回的原文、来源 ID、位置或版本；其他显式标识仍需匹配。默认设置和实测比例的已识别约束也会过滤候选，`no_evidence` 不表示已经证明整份课程资料无法回答问题。
 
 `Answer`：
 

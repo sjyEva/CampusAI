@@ -25,12 +25,10 @@ import org.springframework.transaction.annotation.Transactional;
 public class Accounts implements UserDetailsService {
     private static final Pattern USERNAME = Pattern.compile("[A-Za-z0-9_]{3,32}");
     private final SecureRandom random = new SecureRandom();
-    private final DemoAccounts demos;
     private final JdbcClient jdbc;
     private final PasswordEncoder encoder;
 
-    public Accounts(DemoAccounts demos, JdbcClient jdbc, PasswordEncoder encoder) {
-        this.demos = demos;
+    public Accounts(JdbcClient jdbc, PasswordEncoder encoder) {
         this.jdbc = jdbc;
         this.encoder = encoder;
     }
@@ -61,30 +59,26 @@ public class Accounts implements UserDetailsService {
     }
 
     public Account find(String username) {
-        return demos.lookup(username).map(this::demoProfile).orElseGet(() -> registered(username, false).account());
+        return registered(username, false).account();
     }
 
     public Account authenticated(Authentication authentication) {
-        if (authentication == null || !authentication.isAuthenticated()) {
+        if (authentication == null || !authentication.isAuthenticated()
+                || !(authentication.getPrincipal() instanceof ManagedUser user)) {
             throw expiredSession();
         }
-        Optional<Account> current = authentication.getPrincipal() instanceof ManagedUser user
-                ? activeAccount(user)
-                : demos.lookup(authentication.getName()).map(this::demoProfile);
-        return current.filter(account -> authentication.getAuthorities()
+        return activeAccount(user).filter(account -> authentication.getAuthorities()
                         .contains(new SimpleGrantedAuthority("ROLE_" + account.role())))
                 .orElseThrow(Accounts::expiredSession);
     }
 
     @Transactional(propagation = Propagation.MANDATORY)
     public Account findForCourseAssignment(String username) {
-        return demos.lookup(username).orElseGet(() -> {
-            RegisteredAccount registered = registered(username, true);
-            if (!registered.enabled()) {
-                throw new UsernameNotFoundException("账号不可用");
-            }
-            return registered.account();
-        });
+        RegisteredAccount account = registered(username, true);
+        if (!account.enabled()) {
+            throw new UsernameNotFoundException("账号不可用");
+        }
+        return account.account();
     }
 
     public void updateNickname(String username, String nickname) {
@@ -95,9 +89,6 @@ public class Accounts implements UserDetailsService {
 
     @Override
     public UserDetails loadUserByUsername(String username) {
-        if (demos.lookup(username).isPresent()) {
-            return demos.loadUserByUsername(username);
-        }
         return new ManagedUser(registered(username, false));
     }
 
@@ -150,14 +141,6 @@ public class Accounts implements UserDetailsService {
                         row.getBoolean("enabled"), row.getLong("session_version")))
                 .optional()
                 .orElseThrow(() -> new UsernameNotFoundException("账号不存在"));
-    }
-
-    private Account demoProfile(Account account) {
-        Optional<String> nickname = jdbc.sql("""
-                SELECT nickname FROM campus_account WHERE user_id = ? AND nickname IS NOT NULL
-                """).param(account.userId()).query(String.class).optional();
-        return nickname.map(value -> new Account(account.userId(), account.userName(), value, account.role()))
-                .orElse(account);
     }
 
     private record RegisteredAccount(Account account, String passwordHash, boolean enabled, long sessionVersion) {

@@ -7,8 +7,7 @@ CREATE TABLE IF NOT EXISTS campus_account (
     password_hash VARCHAR(60)
 );
 
--- Reserve the existing fixture identities, including the QA-only teacher.
--- Fixture passwords still come from the environment. An existing nickname survives startup.
+-- Reserve the fixture identities before account initialization fills missing credentials.
 INSERT INTO campus_account (user_id, username)
 VALUES (1, 'admin'), (2, 'teacher'), (3, 'student'), (4, 'student2'), (5, 'teacher2') ON CONFLICT DO NOTHING;
 
@@ -26,6 +25,21 @@ CREATE TABLE IF NOT EXISTS campus_course_enrollment (
     PRIMARY KEY (course_id, student_username),
     FOREIGN KEY (course_id) REFERENCES campus_course(id)
 );
+
+CREATE TABLE IF NOT EXISTS campus_qa_record (
+    question_id VARCHAR(36) PRIMARY KEY,
+    course_id BIGINT NOT NULL REFERENCES campus_course(id) ON DELETE CASCADE,
+    student_user_id BIGINT NOT NULL,
+    request_id VARCHAR(36),
+    question VARCHAR(500) NOT NULL,
+    original_status VARCHAR(20) NOT NULL,
+    result_json TEXT NOT NULL,
+    feedback VARCHAR(10),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE (course_id, student_user_id, request_id)
+);
+CREATE INDEX IF NOT EXISTS qa_course_created ON campus_qa_record(course_id, created_at, question_id);
+CREATE INDEX IF NOT EXISTS qa_student_created ON campus_qa_record(course_id, student_user_id, created_at, question_id);
 
 CREATE TABLE IF NOT EXISTS campus_course_chapter (
     id BIGINT PRIMARY KEY,
@@ -98,4 +112,63 @@ CREATE TABLE IF NOT EXISTS rag_material_chapter (
     chapter_id BIGINT NOT NULL,
     FOREIGN KEY (material_id) REFERENCES rag_material(id) ON DELETE CASCADE,
     FOREIGN KEY (chapter_id) REFERENCES campus_course_chapter(id)
+);
+
+CREATE TABLE IF NOT EXISTS campus_account_access (
+    user_id BIGINT PRIMARY KEY,
+    account_role VARCHAR(10) NOT NULL CHECK (account_role IN ('student', 'teacher', 'admin')),
+    enabled BOOLEAN NOT NULL,
+    session_version BIGINT NOT NULL,
+    FOREIGN KEY (user_id) REFERENCES campus_account(user_id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS campus_question (
+    id VARCHAR(36) PRIMARY KEY,
+    course_id BIGINT NOT NULL,
+    chapter_id BIGINT,
+    content TEXT NOT NULL,
+    FOREIGN KEY (course_id) REFERENCES campus_course(id),
+    FOREIGN KEY (chapter_id) REFERENCES campus_course_chapter(id)
+);
+
+CREATE TABLE IF NOT EXISTS campus_practice (
+    id VARCHAR(36) PRIMARY KEY,
+    course_id BIGINT NOT NULL,
+    student_username VARCHAR(50) NOT NULL,
+    chapter_id BIGINT,
+    chapter_title VARCHAR(120) NOT NULL,
+    submitted_at BIGINT,
+    correct_count INT,
+    question_count INT NOT NULL,
+    FOREIGN KEY (course_id) REFERENCES campus_course(id)
+);
+
+CREATE TABLE IF NOT EXISTS campus_practice_item (
+    practice_id VARCHAR(36) NOT NULL,
+    question_id VARCHAR(36) NOT NULL,
+    chapter_title VARCHAR(120),
+    content TEXT NOT NULL,
+    correct_index INT NOT NULL,
+    selected_index INT,
+    PRIMARY KEY (practice_id, question_id),
+    FOREIGN KEY (practice_id) REFERENCES campus_practice(id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS campus_course_visit (
+    course_id BIGINT NOT NULL,
+    student_username VARCHAR(50) NOT NULL,
+    event_id VARCHAR(64) NOT NULL,
+    entered_at BIGINT NOT NULL,
+    PRIMARY KEY (event_id),
+    FOREIGN KEY (course_id) REFERENCES campus_course(id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS campus_material_visit (
+    material_id VARCHAR(36) NOT NULL,
+    student_username VARCHAR(50) NOT NULL,
+    action_type VARCHAR(10) NOT NULL,
+    event_id VARCHAR(64) NOT NULL,
+    visited_at BIGINT NOT NULL,
+    PRIMARY KEY (material_id, student_username, action_type, event_id),
+    FOREIGN KEY (material_id) REFERENCES rag_material(id) ON DELETE CASCADE
 );

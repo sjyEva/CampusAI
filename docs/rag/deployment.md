@@ -12,7 +12,7 @@ Windows PowerShell 7.4 及以上可执行 `scripts/set-rag-model.ps1`，在隐�
 
 ## 公开演示账号
 
-`CAMPUSAI_PUBLIC_DEMO=true` 时，四个种子账号必须分别配置至少 16 字符且互不相同的密码，且不能等于开发密码；不满足时后端拒绝启动。
+`CAMPUSAI_PUBLIC_DEMO=true` 时，五个种子账号必须分别配置至少 16 字符且互不相同的密码，且不能等于开发密码；不满足时后端拒绝启动。
 
 | 账号 | 环境变量 | 范围 |
 | --- | --- | --- |
@@ -21,7 +21,7 @@ Windows PowerShell 7.4 及以上可执行 `scripts/set-rag-model.ps1`，在隐�
 | student | `CAMPUSAI_STUDENT_PASSWORD` | 已选计算机导论课程 |
 | student2 | `CAMPUSAI_STUDENT2_PASSWORD` | 已选软件工程课程 |
 
-当前本机的四份随机密码以 DPAPI 密文保存在同一私有目录的 `accounts.json`。不要将管理员/教师密码与学生访问说明一起分发。此功能仍是种子演示账号，不替代 A 后续实现的正式用户注册、账号管理和登录风控。
+五份独立密码以 DPAPI 密文保存在同一私有目录的 `accounts.json`。不要将管理员/教师密码与学生访问说明一起分发。公开模式使用独立的 `backend/data/rag-demo-public` 数据库，本地模式继续使用已有的 `backend/data/rag-demo` 数据库。首次打开公开演示库时会用已配置的独立密码初始化账号。
 
 ## 启动与停止
 
@@ -35,7 +35,7 @@ Windows PowerShell 7.4 及以上可执行 `scripts/set-rag-model.ps1`，在隐�
 
 已构建时可给后端启动命令增加 `-SkipBuild`。后端只监听 `127.0.0.1:18080`；公网入口由 Cloudflare Quick Tunnel 提供 HTTPS，不开放本机数据库或文件目录。隧道工具位于 `%LOCALAPPDATA%/CampusAI/tools/cloudflared.exe`，应仅使用 Cloudflare 官方发行版并验证官方 SHA-256。
 
-停止演示时执行 `scripts/stop-rag-demo.ps1`，同时关闭隧道、看护进程和后端。启动器检查已有进程和端口，确认网页就绪才保存实际后端进程；重复启动会拒绝，保留已有实例及记录。公网启动前会确认四个账号均拒绝开发密码、只接受各自独立密码，再绑定后端进程编号与启动时间。看护进程在对应后端退出时关闭本次隧道，避免旧入口继续指向后来启动的开发实例。
+停止演示时执行 `scripts/stop-rag-demo.ps1`，同时关闭隧道、看护进程和后端。启动器检查已有进程和端口，确认网页就绪才保存实际后端进程；重复启动会拒绝，保留已有实例及记录。公网启动前会确认五个账号均拒绝开发密码、只接受各自独立密码，再绑定后端进程编号与启动时间。看护进程在对应后端退出时关闭本次隧道，避免旧入口继续指向后来启动的开发实例。
 
 启动后 `backend/target/rag-public-access.txt` 提供当前网址和软件工程学生登录信息，不含模型密钥；该目录被 Git 忽略，访问说明只在组内分享。问答会消耗所配置 DeepSeek 账号的额度。临时地址依赖本机、后端和隧道进程持续运行，关机、休眠或隧道重启可能导致地址失效；它不提供长期域名、稳定性或服务等级承诺。
 

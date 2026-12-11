@@ -4,6 +4,7 @@ import { useRouter } from 'vue-router'
 import {
   createChapter,
   createCourse,
+  deleteCourse,
   getCourse,
   getCourseManagement,
   listChapters,
@@ -11,7 +12,7 @@ import {
   updateChapter,
   updateCourse,
 } from '../api/courses.js'
-import { listCourseMaterials } from '../api/materials.js'
+import { listCourseMaterials, uploadMaterial } from '../api/materials.js'
 import PageHead from '../components/PageHead.vue'
 import { useCourseLoader } from '../composables/courseLoader.js'
 import { getToken, profile } from '../session.js'
@@ -23,6 +24,8 @@ const { visibleCourses, loading, error, load } = useCourseLoader(router)
 const creating = ref(false)
 const editing = ref(false)
 const saving = ref(false)
+const deleteTarget = ref(null)
+const deleteError = ref('')
 const chaptersOpen = ref(false)
 const chapterLoading = ref(false)
 const chapterError = ref('')
@@ -30,6 +33,8 @@ const chapterCourse = ref(null)
 const chapters = ref([])
 const chapterDrafts = ref({})
 const newChapter = ref({ title: '', sortOrder: 0 })
+const chapterFiles = ref([])
+const chapterFileInput = ref(null)
 let chapterRequest
 const form = ref(blankCourse())
 const materialCounts = ref({})
@@ -105,7 +110,17 @@ function rememberDrafts(list) {
   newChapter.value = { title: '', sortOrder: list.length }
 }
 
+function clearChapterFiles() {
+  chapterFiles.value = []
+  if (chapterFileInput.value) chapterFileInput.value.value = ''
+}
+
+function onChapterFiles(event) {
+  chapterFiles.value = [...(event.target.files || [])]
+}
+
 async function openChapters(course) {
+  clearChapterFiles()
   cancelChapterRequest()
   const request = new AbortController()
   chapterRequest = request
@@ -212,6 +227,35 @@ async function submitEdit() {
   }
 }
 
+function openDelete(course) {
+  deleteTarget.value = course
+  deleteError.value = ''
+}
+
+function closeDelete() {
+  if (!saving.value) deleteTarget.value = null
+}
+
+async function confirmDelete() {
+  const course = deleteTarget.value
+  if (!course || saving.value) return
+  const token = getToken()
+  saving.value = true
+  deleteError.value = ''
+  try {
+    await deleteCourse(token, course.id)
+    deleteTarget.value = null
+    delete invitations.value[course.id]
+    toast('课程已删除')
+    await load()
+  } catch (err) {
+    if (await redirectIfUnauthorized(err, router, token)) return
+    deleteError.value = err.message || '删除课程失败'
+  } finally {
+    saving.value = false
+  }
+}
+
 async function saveChapter(chapter) {
   const draft = chapterDrafts.value[chapter.id]
   const course = chapterCourse.value
@@ -242,15 +286,42 @@ async function addChapter() {
     toast('请填写新章节标题')
     return
   }
+  const files = chapterFiles.value
+  const oversized = files.filter((file) => file.size === 0 || file.size > 10 * 1024 * 1024)
+  if (oversized.length) {
+    toast(`请选择不超过 10MB 的非空文件：${oversized.map((file) => file.name).join('、')}`)
+    return
+  }
   const token = getToken()
   saving.value = true
   try {
-    await createChapter(token, course.id, {
+    const created = await createChapter(token, course.id, {
       title: newChapter.value.title.trim(),
       sortOrder: Number(newChapter.value.sortOrder),
     })
-    toast('章节已添加')
-    await reloadChapters()
+    const chapterId = created.data?.id
+    const failed = []
+    if (files.length && chapterId == null) {
+      failed.push('没有拿到新章节编号，文件没有上传')
+    }
+    for (const file of chapterId == null ? [] : files) {
+      try {
+        await uploadMaterial(token, course.id, file, chapterId)
+      } catch (err) {
+        if (err.code === 401) throw err
+        failed.push(`${file.name}：${err.message || '上传失败'}`)
+      }
+    }
+    clearChapterFiles()
+    if (failed.length) toast(`章节已添加。这些文件没有传上：${failed.join('；')}`)
+    else if (files.length) toast(`章节已添加，并上传 ${files.length} 个文件`)
+    else toast('章节已添加')
+    try {
+      await reloadChapters()
+    } catch (err) {
+      if (await redirectIfUnauthorized(err, router, token)) return
+      toast(err.message || '章节已添加，但列表没有刷新')
+    }
   } catch (err) {
     if (await redirectIfUnauthorized(err, router, token)) return
     toast(err.message || '章节添加失败')
@@ -319,22 +390,49 @@ async function makeJoinCode() {
         <td>{{ materialCounts[course.id] ?? '—' }}</td>
         <td>
           <template v-if="invitations[course.id]?.code">
-            <code>{{ invitations[course.id].code }}</code>
-            <button class="link" type="button" @click="copyCode(invitations[course.id].code)">复制加入码</button>
+            <span class="join-code">
+              <code>{{ invitations[course.id].code }}</code>
+              <button class="icon-copy" type="button" aria-label="复制加入码" title="复制加入码" @click="copyCode(invitations[course.id].code)">
+                <svg viewBox="0 0 16 16" aria-hidden="true">
+                  <rect x="5.5" y="5.5" width="8" height="8" rx="1.2" fill="none" stroke="currentColor" stroke-width="1.2" />
+                  <path d="M10.5 5.5V3.2A1.2 1.2 0 0 0 9.3 2H3.2A1.2 1.2 0 0 0 2 3.2v6.1a1.2 1.2 0 0 0 1.2 1.2H5.5" fill="none" stroke="currentColor" stroke-width="1.2" />
+                </svg>
+              </button>
+            </span>
           </template>
           <button v-else-if="invitations[course.id]?.error" class="link" type="button" @click="recount">重新读取</button>
           <span v-else>{{ invitations[course.id] ? '尚未生成' : '读取中…' }}</span>
         </td>
-        <td>
+        <td class="row-actions">
           <button class="link" type="button" @click="openChapters(course)">章节</button>
           <button class="link" type="button" :disabled="saving" @click="openEdit(course)">编辑</button>
           <button class="link" type="button" :disabled="saving || !invitations[course.id] || invitations[course.id].error" @click="openJoin(course)">{{ invitations[course.id]?.code ? '重置加入码' : '生成加入码' }}</button>
+          <button class="link danger" type="button" :disabled="saving" @click="openDelete(course)">删除</button>
         </td>
       </tr>
     </tbody>
   </table>
   </div>
-  <p class="foot">课程、章节、负责教师和加入码都写入后端。教师只能改自己负责的课。</p>
+  <p class="foot">课程、章节、负责教师和加入码都写入后端。教师只能改自己负责的课。添加章节时可以同时上传本章资料。</p>
+
+  <el-dialog
+    :model-value="Boolean(deleteTarget)"
+    title="删除课程"
+    width="480px"
+    class="glass-dialog"
+    align-center
+    :close-on-click-modal="false"
+    :close-on-press-escape="!saving"
+    :show-close="!saving"
+    @update:model-value="closeDelete"
+  >
+    <p class="dialog-note">确定删除「{{ deleteTarget?.name }}」吗？章节、资料、选课和其他课程记录会一并删除，加入码将失效。此操作无法撤销。</p>
+    <p v-if="deleteError" class="error" role="alert">{{ deleteError }}</p>
+    <template #footer>
+      <el-button class="btn-ghost" :disabled="saving" @click="closeDelete">取消</el-button>
+      <el-button type="danger" :loading="saving" @click="confirmDelete">确认删除</el-button>
+    </template>
+  </el-dialog>
 
   <el-dialog v-model="creating" title="新建课程" width="480px" class="glass-dialog" align-center>
     <p class="dialog-note">课程编号不能与已有课程重复。负责教师必须是已有教师账号。</p>
@@ -377,6 +475,12 @@ async function makeJoinCode() {
       </table>
       <div class="field"><label>新章节</label><el-input v-model="newChapter.title" placeholder="章节标题" /></div>
       <div class="field"><label>顺序</label><el-input-number v-model="newChapter.sortOrder" :min="0" :step="1" /></div>
+      <div class="field">
+        <label>本章资料</label>
+        <input ref="chapterFileInput" class="file-picker" type="file" multiple accept=".pdf,.docx,.txt,.ppt,.pptx,.xls,.xlsx" @change="onChapterFiles" />
+        <p v-if="chapterFiles.length" class="dialog-note">将随章节上传：{{ chapterFiles.map((file) => file.name).join('、') }}</p>
+        <p class="dialog-note">可选。支持文本型 PDF、DOCX、TXT，以及 PPT、PPTX、XLS、XLSX，单个不超过 10MB。</p>
+      </div>
     </template>
     <template #footer>
       <el-button class="btn-ghost" @click="chaptersOpen = false">关闭</el-button>

@@ -99,14 +99,14 @@ function Read-RagAccountPasswords {
     $distinct = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
     try {
         $encrypted = Get-Content -LiteralPath $path -Raw | ConvertFrom-Json
-        foreach ($name in @('admin','teacher','student','student2')) {
+        foreach ($name in @('admin','teacher','student','student2','teacher2')) {
             try {
                 $secure = ConvertTo-SecureString $encrypted.$name
                 try { $password = [Net.NetworkCredential]::new('', $secure).Password }
                 finally { $secure.Dispose() }
             } catch { throw "无法解密 $name 的独立账号密码。" }
             if ([string]::IsNullOrWhiteSpace($password) -or $password.Length -lt 16) { throw "$name 的密码必须至少 16 字符。" }
-            if (-not $distinct.Add($password)) { throw '四个演示账号必须使用互不相同的密码。' }
+            if (-not $distinct.Add($password)) { throw '五个演示账号必须使用互不相同的密码。' }
             if ($password -ceq 'CampusAI-Dev-2026' -or
                 ($env:CAMPUSAI_DEV_PASSWORD -and $password -ceq $env:CAMPUSAI_DEV_PASSWORD)) {
                 throw '公网账号不能使用开发模式密码。'

@@ -203,6 +203,7 @@ def main():
             pg_version = cn.execute("SHOW server_version").fetchone()[0]
         env = {k: v for k, v in os.environ.items() if not k.startswith(("CAMPUSAI_", "SPRING_", "PG"))}
         env.update(SPRING_PROFILES_ACTIVE="postgresql,week2-qa", CAMPUSAI_ADDRESS="127.0.0.1",
+                   CAMPUSAI_PUBLIC_DEMO="true",
                    CAMPUSAI_PORT=str(port()), CAMPUSAI_JDBC_USERNAME="campusai_backend", CAMPUSAI_JDBC_PASSWORD=runtime_pw,
                    PGHOST="127.0.0.1", PGPORT=pgport, PGUSER="campusai_backend", PGPASSWORD=runtime_pw,
                    NO_PROXY="localhost,127.0.0.1", PYTHONUTF8="1")
@@ -211,7 +212,8 @@ def main():
         revision = args.revision or subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
         backups = [sys.executable, str(ROOT / "scripts/campusai-pg-backup.py")]
         for db in ("source_lab", "restore_lab"):
-            env.update(PGDATABASE=db, CAMPUSAI_JDBC_URL=f"jdbc:postgresql://127.0.0.1:{pgport}/{db}")
+            env.update(PGDATABASE=db, CAMPUSAI_JDBC_URL=f"jdbc:postgresql://127.0.0.1:{pgport}/{db}",
+                       SPRING_SQL_INIT_MODE="always" if db == "source_lab" else "never")
             if db == "restore_lab":
                 subprocess.run(backups + ["restore", str(work / "backup")], env=env, check=True)
                 after = table_snapshot(dict(runtime, dbname=db))

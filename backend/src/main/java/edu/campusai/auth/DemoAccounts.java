@@ -1,76 +1,45 @@
 package edu.campusai.auth;
 
-import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 import java.util.Set;
-import java.util.function.Function;
-import java.util.stream.Collectors;
 
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.env.Environment;
-import org.springframework.core.env.Profiles;
-import org.springframework.security.core.userdetails.User;
-import org.springframework.security.core.userdetails.UserDetails;
-import org.springframework.security.core.userdetails.UserDetailsService;
-import org.springframework.security.core.userdetails.UsernameNotFoundException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Component;
 
 @Component
-public class DemoAccounts implements UserDetailsService {
+public class DemoAccounts {
     private static final List<Account> USERS = List.of(
             new Account(1, "admin", "系统管理员", "admin"),
             new Account(2, "teacher", "演示教师", "teacher"),
             new Account(3, "student", "演示学生", "student"),
-            new Account(4, "student2", "第二位演示学生", "student")
+            new Account(4, "student2", "第二位演示学生", "student"),
+            new Account(5, "teacher2", "第二位演示教师", "teacher")
     );
 
-    private final Map<String, Account> accounts;
+    private final PasswordEncoder encoder;
+    private final String devPassword;
+    private final Map<String, String> configuredPasswords;
+    private final boolean publicDemo;
 
-    private final Map<String, String> passwordHashes;
-
-    public DemoAccounts(PasswordEncoder encoder, String password) {
-        this(encoder, password, Map.of(), false, USERS);
-    }
-
-    @Autowired
-    public DemoAccounts(PasswordEncoder encoder, @Value("${campusai.dev-password}") String password,
+    public DemoAccounts(PasswordEncoder encoder, @Value("${campusai.dev-password}") String devPassword,
                         Environment environment) {
-        this(encoder, password, environment, activeUsers(environment));
-    }
-
-    private static List<Account> activeUsers(Environment environment) {
-        if (!environment.acceptsProfiles(Profiles.of("week2-qa"))) return USERS;
-        List<Account> users = new ArrayList<>(USERS);
-        users.add(new Account(5, "teacher2", "第二位演示教师", "teacher"));
-        return List.copyOf(users);
-    }
-
-    private DemoAccounts(PasswordEncoder encoder, String password, Environment environment, List<Account> users) {
-        this(encoder, password, configuredPasswords(environment, users),
-                environment.acceptsProfiles(Profiles.of("week2-qa"))
-                        || environment.getProperty("campusai.public-demo", Boolean.class, false), users);
-    }
-
-    private DemoAccounts(PasswordEncoder encoder, String password,
-                         Map<String, String> configuredPasswords, boolean publicDemo, List<Account> users) {
-        this.accounts = users.stream().collect(Collectors.toUnmodifiableMap(Account::userName, Function.identity()));
+        this.encoder = encoder;
+        this.devPassword = devPassword;
+        this.publicDemo = environment.getProperty("campusai.public-demo", Boolean.class, false);
+        this.configuredPasswords = publicDemo ? configuredPasswords(environment) : Map.of();
         if (publicDemo) {
-            validatePublicPasswords(configuredPasswords, password, users);
+            validatePublicPasswords(configuredPasswords, devPassword);
         }
-        this.passwordHashes = users.stream().collect(Collectors.toUnmodifiableMap(
-                Account::userName,
-                account -> encoder.encode(configuredPasswords.getOrDefault(account.userName(), password))));
     }
 
-    private static Map<String, String> configuredPasswords(Environment environment, List<Account> users) {
+    private static Map<String, String> configuredPasswords(Environment environment) {
         Map<String, String> passwords = new LinkedHashMap<>();
-        for (Account account : users) {
+        for (Account account : USERS) {
             String password = environment.getProperty("campusai.demo-passwords." + account.userName());
             if (password != null && !password.isBlank()) {
                 passwords.put(account.userName(), password);
@@ -79,9 +48,9 @@ public class DemoAccounts implements UserDetailsService {
         return passwords;
     }
 
-    private static void validatePublicPasswords(Map<String, String> passwords, String devPassword, List<Account> users) {
+    private static void validatePublicPasswords(Map<String, String> passwords, String devPassword) {
         Set<String> distinctPasswords = new HashSet<>();
-        for (Account account : users) {
+        for (Account account : USERS) {
             String property = "campusai.demo-passwords." + account.userName();
             String password = passwords.get(account.userName());
             if (password == null || password.length() < 16) {
@@ -98,25 +67,23 @@ public class DemoAccounts implements UserDetailsService {
         }
     }
 
-    public Account find(String username) {
-        return lookup(username).orElseThrow(() -> new UsernameNotFoundException("账号不存在"));
-    }
-
-    Optional<Account> lookup(String username) {
-        return Optional.ofNullable(accounts.get(username));
+    static boolean isReservedId(long userId) {
+        return USERS.stream().anyMatch(account -> account.userId() == userId);
     }
 
     List<Account> configuredAccounts() {
-        return List.copyOf(accounts.values());
+        return USERS;
     }
 
-    @Override
-    public UserDetails loadUserByUsername(String username) {
-        Account account = find(username);
-        return User.withUsername(account.userName())
-                .password(passwordHashes.get(account.userName()))
-                .roles(account.role())
-                .build();
+    String initialPasswordHash(String username) {
+        return encoder.encode(configuredPasswords.getOrDefault(username, devPassword));
+    }
+
+    void checkExistingPassword(String username, String hash) {
+        if (publicDemo && !encoder.matches(configuredPasswords.get(username), hash)) {
+            throw new IllegalStateException("Stored password for " + username
+                    + " does not match the configured public demo password.");
+        }
     }
 
     public record Account(long userId, String userName, String nickName, String role) {

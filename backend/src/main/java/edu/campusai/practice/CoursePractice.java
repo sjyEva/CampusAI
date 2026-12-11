@@ -139,7 +139,9 @@ public class CoursePractice {
 
     @Transactional
     public Practice start(Account actor, long course, Long chapterId) {
-        enrolled(actor, course);
+        student(actor);
+        courses.findVisibleByIdForUpdate(actor, course)
+                .orElseThrow(() -> new RagException(404, "课程不可见"));
         var scope = chapter(course, chapterId);
         var bank = questions(course, chapterId);
         if (bank.isEmpty()) return new Practice(null, Long.toString(course), scope, List.of());
@@ -221,9 +223,11 @@ public class CoursePractice {
         return db.query(sql + " AND p.course_id=?" + NEWEST, this::result, actor.userName(), course);
     }
 
-    @Transactional(readOnly = true)
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public List<Result> courseResults(Account actor, long course) {
-        management.managed(actor, course);
+        if (!actor.role().equals("teacher") && !actor.role().equals("admin"))
+            throw new RagException(403, "需要课程管理权限");
+        courses.findVisibleById(actor, course).orElseThrow(() -> new RagException(404, "课程不存在或无管理权限"));
         return db.query(RECORDS + " AND p.course_id=?" + NEWEST, this::result, course);
     }
 

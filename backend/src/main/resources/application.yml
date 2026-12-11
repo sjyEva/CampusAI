@@ -17,7 +17,7 @@ spring:
     init:
       mode: always
       encoding: UTF-8
-      schema-locations: classpath:schema.sql,classpath:db/migration/V20261209__course_practice.sql
+      schema-locations: classpath:schema.sql
 
 campusai:
   registration:
@@ -31,6 +31,11 @@ campusai:
     teacher: ${CAMPUSAI_TEACHER_PASSWORD:}
     student: ${CAMPUSAI_STUDENT_PASSWORD:}
     student2: ${CAMPUSAI_STUDENT2_PASSWORD:}
+    teacher2: ${CAMPUSAI_TEACHER2_PASSWORD:}
+  office-preview:
+    executable: ${CAMPUSAI_OFFICE_PREVIEW_EXECUTABLE:soffice}
+    timeout-seconds: ${CAMPUSAI_OFFICE_PREVIEW_TIMEOUT_SECONDS:30}
+    parallelism: ${CAMPUSAI_OFFICE_PREVIEW_PARALLELISM:1}
   rag:
     minimum-coverage: ${CAMPUSAI_RAG_MINIMUM_COVERAGE:0.5}
     model:

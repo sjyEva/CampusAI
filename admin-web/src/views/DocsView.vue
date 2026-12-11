@@ -6,7 +6,9 @@ import {
   assignMaterialChapter,
   deleteMaterial,
   downloadMaterial,
+  fetchMaterialFile,
   listCourseMaterials,
+  materialPreviewKind,
   replaceMaterial,
   reprocessMaterial,
   setMaterialPublished,
@@ -25,6 +27,7 @@ const listError = ref('')
 const listing = ref(false)
 const keyword = ref('')
 const status = ref('全部状态')
+const chapter = ref('全部章节')
 const uploadOpen = ref(false)
 const failRow = ref(null)
 const deleteRow = ref(null)
@@ -39,6 +42,8 @@ const replaceInput = ref(null)
 const chapterRow = ref(null)
 const chapterChoices = ref([])
 const chapterChoice = ref('')
+const preview = ref(null)
+let previewUrl = ''
 let listRequest
 
 onMounted(load)
@@ -67,8 +72,6 @@ function present(material, course, titles) {
     type: extension,
     chapterTitle,
     parse: ready ? '成功' : failed ? '失败' : '解析中',
-    parseKind: ready ? 'ok' : failed ? 'bad' : '',
-    locate: ready ? `${material.chunkCount} 个片段` : '—',
     publish: material.published ? '已发布' : ready ? '未发布' : '不可发布',
     publishKind: material.published ? 'ok' : '',
   }
@@ -82,7 +85,13 @@ function matchesStatus(row) {
   return row.parse === '解析中'
 }
 
-const filtered = computed(() => rows.value.filter((row) => row.name.includes(keyword.value.trim()) && matchesStatus(row)))
+const chapterOptions = computed(() => ['全部章节', ...new Set(rows.value.map((row) => row.chapterTitle))])
+
+const filtered = computed(() => rows.value.filter((row) => {
+  const nameOk = row.name.includes(keyword.value.trim())
+  const chapterOk = chapter.value === '全部章节' || row.chapterTitle === chapter.value
+  return nameOk && chapterOk && matchesStatus(row)
+}))
 
 async function refresh() {
   const token = getToken()
@@ -262,12 +271,48 @@ async function copyId(row) {
 function download(row) {
   run((token) => downloadMaterial(token, row.courseId, row))
 }
+
+function releasePreviewUrl() {
+  if (previewUrl) URL.revokeObjectURL(previewUrl)
+  previewUrl = ''
+}
+
+function closePreview() {
+  releasePreviewUrl()
+  preview.value = null
+}
+
+async function openPreview(row) {
+  releasePreviewUrl()
+  const kind = materialPreviewKind(row.name)
+  preview.value = { ...kind, name: row.name, row, loading: kind.kind === 'text' || kind.kind === 'pdf' || kind.kind === 'image' }
+  if (kind.kind === 'office' || kind.kind === 'unknown') return
+  try {
+    const blob = await fetchMaterialFile(getToken(), row.courseId, row)
+    if (preview.value?.row?.id !== row.id) return
+    if (kind.kind === 'text') {
+      const text = await blob.text()
+      const shown = text.length > 100000 ? `${text.slice(0, 100000)}\n\n……后面的内容请下载完整文件查看。` : text
+      preview.value = { ...preview.value, loading: false, text: shown || '文件是空的。' }
+      return
+    }
+    previewUrl = URL.createObjectURL(kind.type ? new Blob([blob], { type: kind.type }) : blob)
+    preview.value = { ...preview.value, loading: false, url: previewUrl }
+  } catch (error) {
+    if (await redirectIfUnauthorized(error, router, getToken())) return
+    if (preview.value?.row?.id !== row.id) return
+    preview.value = { ...preview.value, loading: false, kind: 'error', note: error.message || '无法打开这份资料' }
+  }
+}
 </script>
 
 <template>
   <div class="desk-page">
   <PageHead title="资料管理" en="Materials" description="上传时绑定章节。只有解析成功的资料可以发布，失败时显示原因。">
     <el-input v-model="keyword" class="tool-search" placeholder="按名称查找" clearable />
+    <el-select v-model="chapter" class="tool-chapter">
+      <el-option v-for="item in chapterOptions" :key="item" :label="item" :value="item" />
+    </el-select>
     <el-select v-model="status" class="tool-status">
       <el-option label="全部状态" value="全部状态" />
       <el-option label="解析中" value="解析中" />
@@ -283,12 +328,12 @@ function download(row) {
     <el-button class="btn-ghost" @click="coursesError ? load() : refresh()">重新加载</el-button>
   </div>
   <div class="sheet">
-  <table class="data">
+  <table class="data materials">
     <thead>
-      <tr><th>资料名称</th><th>课程</th><th>章节</th><th>类型</th><th>解析</th><th>定位信息</th><th>发布</th><th>操作</th></tr>
+      <tr><th>资料名称</th><th>课程</th><th>章节</th><th>类型</th><th>发布</th><th>操作</th></tr>
     </thead>
     <tbody>
-      <tr v-if="!listing && !listError && filtered.length === 0"><td colspan="8">没有符合条件的资料。</td></tr>
+      <tr v-if="!listing && !listError && filtered.length === 0"><td colspan="6">没有符合条件的资料。</td></tr>
       <tr v-for="row in filtered" :key="row.id">
         <td>
           <div>{{ row.name }}</div>
@@ -297,10 +342,9 @@ function download(row) {
         <td>{{ row.courseName }}</td>
         <td>{{ row.chapterTitle }}</td>
         <td>{{ row.type }}</td>
-        <td :class="row.parseKind === 'ok' ? 'st-ok' : row.parseKind === 'bad' ? 'st bad' : 'st'">{{ row.parse }}</td>
-        <td>{{ row.locate }}</td>
         <td :class="row.publishKind === 'ok' ? 'st-ok' : 'st'">{{ row.publish }}</td>
         <td>
+          <button class="link" type="button" :disabled="busy" @click="openPreview(row)">预览</button>
           <button class="link" type="button" :disabled="busy" @click="openChapter(row)">章节</button>
           <template v-if="row.parse === '成功' && row.published">
             <button class="link" type="button" :disabled="busy" @click="download(row)">下载</button>
@@ -321,7 +365,7 @@ function download(row) {
     </tbody>
   </table>
   </div>
-  <p class="foot">上传会带上所选章节。下载若发现版本已变，只提示错误，不会保存损坏文件。删除前会再确认一次。</p>
+  <p class="foot">上传会带上所选章节。文本、图片和 PDF 可以在页面里预览。下载若发现版本已变，只提示错误，不会保存损坏文件。删除前会再确认一次。</p>
   <input ref="replaceInput" class="file-input" type="file" accept=".pdf,.docx,.txt,.ppt,.pptx,.xls,.xlsx" @change="onReplaceFile" />
 
   <el-dialog v-model="uploadOpen" title="上传资料" width="480px" class="glass-dialog" align-center>
@@ -364,10 +408,23 @@ function download(row) {
   </el-dialog>
 
   <el-dialog :model-value="Boolean(deleteRow)" title="删除资料" width="480px" class="glass-dialog" align-center @close="deleteRow = null">
-    <p class="dialog-note">确定删除「{{ deleteRow?.name }}」？删除后只能重新上传，资料 ID 不会保留。</p>
+    <p v-if="deleteRow" class="dialog-note">确定删除课程「{{ deleteRow.courseName }}」中的资料「{{ deleteRow.name }}」？文件、解析结果和这个资料 ID 都会去掉，只能重新上传。</p>
     <template #footer>
       <el-button class="btn-ghost" @click="deleteRow = null">取消</el-button>
       <el-button type="primary" :disabled="busy" @click="confirmDelete">删除</el-button>
+    </template>
+  </el-dialog>
+
+  <el-dialog :model-value="Boolean(preview)" :title="`预览 · ${preview?.name || '资料'}`" width="860px" class="glass-dialog" align-center @close="closePreview">
+    <p v-if="preview?.loading" class="dialog-note">正在读取文件…</p>
+    <pre v-else-if="preview?.kind === 'text'" class="preview-text">{{ preview.text }}</pre>
+    <iframe v-else-if="preview?.kind === 'pdf'" class="preview-frame" :src="preview.url" :title="preview.name" />
+    <img v-else-if="preview?.kind === 'image'" class="preview-image" :src="preview.url" :alt="preview.name" />
+    <p v-else-if="preview?.kind === 'office'" class="dialog-note">{{ preview.name }} 是 Word、PPT 或表格。页面还不能打开原件，可以下载后查看。</p>
+    <p v-else-if="preview" class="dialog-note">{{ preview.note || '这种文件还不能在页面里直接看，可以下载后查看。' }}</p>
+    <template #footer>
+      <el-button v-if="preview?.kind === 'office' || preview?.kind === 'unknown'" class="btn-ghost" :disabled="busy" @click="download(preview.row)">下载</el-button>
+      <el-button class="btn-ghost" @click="closePreview">关闭</el-button>
     </template>
   </el-dialog>
 

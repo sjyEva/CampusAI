@@ -3,6 +3,7 @@ package edu.campusai.auth;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.core.io.ClassPathResource;
@@ -15,6 +16,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.List;
 import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -43,6 +45,40 @@ class AccountApiTest {
     @Autowired private ObjectMapper json;
     @Autowired private JdbcClient jdbc;
     @Autowired private PasswordEncoder encoder;
+    @Autowired private DemoAccountInitializer fixtureInitializer;
+    @Value("${campusai.dev-password}") private String testFixturePassword;
+
+    @Test
+    void fixtureLoginUsesDatabasePasswordAndKeepsAdminIdentity() throws Exception {
+        jdbc.sql("UPDATE campus_account SET password_hash = ?, nickname = NULL WHERE user_id = 1")
+                .param(encoder.encode(PASSWORD)).update();
+
+        String token = login("admin", PASSWORD);
+        mvc.perform(get("/getInfo").header(HttpHeaders.AUTHORIZATION, token))
+                .andExpect(jsonPath("$.user.userId").value(1))
+                .andExpect(jsonPath("$.user.userName").value("admin"))
+                .andExpect(jsonPath("$.roles[0]").value("admin"));
+        fixtureInitializer.afterSingletonsInstantiated();
+        mvc.perform(get("/getInfo").header(HttpHeaders.AUTHORIZATION, login("admin", PASSWORD)))
+                .andExpect(jsonPath("$.user.nickName").value("系统管理员"));
+        mvc.perform(post("/login").contentType(APPLICATION_JSON)
+                        .content(json.writeValueAsString(Map.of("username", "admin", "password", testFixturePassword))))
+                .andExpect(jsonPath("$.code").value(401));
+    }
+
+    @Test
+    void allFixtureAccountsUseTheSameTestPasswordAndRetainTheirIdsAndRoles() throws Exception {
+        record Fixture(String username, int id, String role) {
+        }
+        for (var fixture : List.of(
+                new Fixture("admin", 1, "admin"), new Fixture("teacher", 2, "teacher"),
+                new Fixture("student", 3, "student"), new Fixture("student2", 4, "student"),
+                new Fixture("teacher2", 5, "teacher"))) {
+            mvc.perform(get("/getInfo").header(HttpHeaders.AUTHORIZATION, login(fixture.username(), testFixturePassword)))
+                    .andExpect(jsonPath("$.user.userId").value(fixture.id()))
+                    .andExpect(jsonPath("$.roles[0]").value(fixture.role()));
+        }
+    }
 
     @Test
     void registeredStudentCanLogInAndJoinACourseWithStudentPermissions() throws Exception {
@@ -132,20 +168,20 @@ class AccountApiTest {
     }
 
     @Test
-    void manualMigrationPreservesExistingDataAndCanBeAppliedTwice() {
+    void schemaInitializationCompletesAndPreservesExistingDataOnRepeat() {
         var source = new DriverManagerDataSource("jdbc:h2:mem:campusai_account_upgrade;MODE=MySQL;DB_CLOSE_DELAY=-1", "sa", "");
         var database = JdbcClient.create(source);
         database.sql("CREATE TABLE campus_course (id BIGINT PRIMARY KEY)").update();
         database.sql("INSERT INTO campus_course VALUES (17)").update();
-        var migration = new ResourceDatabasePopulator(
-                new ClassPathResource("db/migration/V20261203__campus_account.sql"));
-        migration.execute(source);
+        var baseline = new ResourceDatabasePopulator(new ClassPathResource("schema.sql"));
+        baseline.execute(source);
         database.sql("UPDATE campus_account SET nickname = '已有昵称' WHERE username = 'student'").update();
-        migration.execute(source);
+        baseline.execute(source);
         assertThat(database.sql("SELECT id FROM campus_course").query(Long.class).single()).isEqualTo(17L);
         assertThat(database.sql("SELECT COUNT(*) FROM campus_account").query(Integer.class).single()).isEqualTo(5);
         assertThat(database.sql("SELECT nickname FROM campus_account WHERE username = 'student'")
                 .query(String.class).single()).isEqualTo("已有昵称");
+        assertThat(database.sql("SELECT COUNT(*) FROM campus_material_visit").query(Integer.class).single()).isZero();
     }
 
     private ResultActions register(String username, String password, String nickname) throws Exception {

@@ -3,6 +3,8 @@ package edu.campusai.rag;
 import com.fasterxml.jackson.databind.JsonNode;
 import edu.campusai.auth.Accounts;
 import edu.campusai.auth.DemoAccounts.Account;
+import edu.campusai.course.MaterialStatistics;
+import jakarta.servlet.http.HttpServletRequest;
 import edu.campusai.rag.RagTypes.FileData;
 import edu.campusai.web.ApiResult;
 import org.springframework.http.CacheControl;
@@ -26,15 +28,19 @@ public class RagController {
     private final RagService rag;
     private final RagAsk questions;
     private final RagPreviewService previews;
+    private final OfficePdfConverter officePreviews;
+    private final MaterialStatistics usage;
 
     public RagController(Accounts accounts, RagAccess access, RagMaterialService materials, RagService rag,
-                          RagPreviewService previews, RagAsk questions) {
+                          RagPreviewService previews, OfficePdfConverter officePreviews, RagAsk questions, MaterialStatistics usage) {
         this.accounts = accounts;
         this.access = access;
         this.materials = materials;
         this.rag = rag;
         this.previews = previews;
+        this.officePreviews = officePreviews;
         this.questions = questions;
+        this.usage = usage;
     }
 
     @GetMapping("/materials")
@@ -114,10 +120,32 @@ public class RagController {
 
     @GetMapping("/materials/{id}/file")
     public ResponseEntity<byte[]> file(Authentication principal, @PathVariable long courseId, @PathVariable String id,
-                                       @RequestParam(required = false) Integer version) {
-        FileData file = materials.file(account(principal), courseId, id, version);
-        return ResponseEntity.ok().contentType(MediaType.APPLICATION_OCTET_STREAM)
-                .header(HttpHeaders.CONTENT_DISPOSITION, ContentDisposition.attachment().filename(file.filename(), StandardCharsets.UTF_8).build().toString())
+                                       @RequestParam(required = false) Integer version,
+                                       @RequestParam(required = false) String eventId, HttpServletRequest request) {
+        Account actor = account(principal);
+        FileData file = materials.file(actor, courseId, id, version);
+        if ("GET".equals(request.getMethod())) usage.record(actor, courseId, id, file.version(), "file", eventId);
+        return fileResponse(file, MediaType.APPLICATION_OCTET_STREAM, ContentDisposition.attachment());
+    }
+
+    @GetMapping("/materials/{id}/file-preview")
+    public ResponseEntity<byte[]> filePreview(Authentication principal, @PathVariable long courseId,
+                                              @PathVariable String id, @RequestParam int version) {
+        Account actor = account(principal);
+        access.manage(actor, courseId);
+        FileData source = materials.file(actor, courseId, id, version);
+        OfficeFormat format = OfficeFormat.of(source.filename());
+        byte[] pdf = officePreviews.convert(source, format);
+        // Permission or the current file version may have changed during conversion.
+        var current = materials.detail(account(principal), courseId, id);
+        RagMaterialService.checkVersion(current.version(), version);
+        return fileResponse(new FileData(format.pdfName(source.filename()), pdf, source.version()),
+                MediaType.APPLICATION_PDF, ContentDisposition.inline());
+    }
+
+    private static ResponseEntity<byte[]> fileResponse(FileData file, MediaType type, ContentDisposition.Builder disposition) {
+        return ResponseEntity.ok().contentType(type)
+                .header(HttpHeaders.CONTENT_DISPOSITION, disposition.filename(file.filename(), StandardCharsets.UTF_8).build().toString())
                 .header(HttpHeaders.CACHE_CONTROL, "no-store")
                 .header("X-Material-Version", Integer.toString(file.version()))
                 .header("X-Content-Type-Options", "nosniff").body(file.bytes());
@@ -127,8 +155,12 @@ public class RagController {
     public ResponseEntity<ApiResult> preview(Authentication principal, @PathVariable long courseId,
                                              @PathVariable String id, @RequestParam int version,
                                              @RequestParam(defaultValue = "0") int offset,
-                                             @RequestParam(defaultValue = "12") int limit) {
-        RagPreviewService.Preview preview = previews.preview(account(principal), courseId, id, version, offset, limit);
+                                             @RequestParam(defaultValue = "12") int limit,
+                                             @RequestParam(required = false) String eventId, HttpServletRequest request) {
+        Account actor = account(principal);
+        RagPreviewService.Preview preview = previews.preview(actor, courseId, id, version, offset, limit);
+        if ("GET".equals(request.getMethod()) && (eventId != null || offset == 0))
+            usage.record(actor, courseId, id, version, "open", eventId);
         return ResponseEntity.ok().header(HttpHeaders.CACHE_CONTROL, "no-store").body(ok(preview));
     }
 

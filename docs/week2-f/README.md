@@ -28,31 +28,11 @@ erDiagram
     campus_course_chapter ||--o{ rag_material_chapter : "章节资料"
 ```
 
-图中是学校服务器当前使用的九张表。同步后的 PR 分支另有注册与个人资料使用的 `campus_account`，共十张表。旧库升级时保留原四表的主键、文件和来源版本，尚未分配章节的资料由教师指定后再写入关联。
-
-1. 在旧库副本上执行 [四表到六表的增量 SQL](01_week1_to_main.sql)。已是六表时可跳过。
-2. 在包含 E 第二周实现的发布版本中，执行 `backend/src/main/resources/db/migration/V20261127__rag_material_chapter.sql` 增加关联表。DDL 可重复执行。使用项目默认自动初始化时，`schema.sql` 也会补齐缺失的表。
-3. 在包含 B 第二周实现的发布版本中，同版本的 `schema.sql` 会补齐加入码表和收藏表。关闭自动初始化时，学生端组合分支也可用 [加入码和收藏的增量 SQL](../../backend/src/main/resources/db/migration/V20261202__course_invitations_and_favorites.sql)。两种方式都保留已有加入码和收藏。
-4. 在包含注册与个人资料接口的版本中，关闭自动初始化时继续执行 [账号增量 SQL](../../backend/src/main/resources/db/migration/V20261203__campus_account.sql)。组合版共十张表，已有昵称和演示账号 ID 保持不变。
-5. 对演示库使用同版本的 `data.sql` 增补章节。专用测试配置会额外运行 `week2-qa-course-owners.sql`。普通启动保留原来四个演示账号与默认归属。
-6. 对照两名学生的选课关系及迁移前后同一条资料的课程、UUID、原文件、版本、片段和原文位置。发生异常先停用测试副本并保留现场。原库备份和旧后端应配套使用。
+图中是第二周验收时学校服务器使用的九张表。同期含注册与个人资料的版本增加 campus_account。旧库升级保留了原表主键、文件、来源版本和选课关系，章节由教师按实际资料归属分配。
 
 ## 复现数据库检查
 
-在仓库根目录执行，将 `$repo` 设为待验证版本的目录。程序根据版本中的增量 SQL 检查六表基线、E 版七表、包含 B、E 的九表，或加上账号表后的十表。使用 Java 17、H2 2.3.232 和 MySQL Connector/J 9.2.0。Windows 的 classpath 分隔符为分号。两个 JAR 在 Maven 构建后可从本地仓库取得。每次调用 MySQL 用**新建的独立空库**。程序会向测试库写入演示数据并拒绝使用已有表的库。
-
-```powershell
-$repo = (Get-Location).Path
-$m2 = Join-Path $env:USERPROFILE '.m2/repository'
-$cp = "$m2/com/h2database/h2/2.3.232/h2-2.3.232.jar;$m2/com/mysql/mysql-connector-j/9.2.0/mysql-connector-j-9.2.0.jar"
-$env:QA_JDBC_URL = 'jdbc:h2:mem:week2;MODE=MySQL'
-$env:QA_JDBC_USER = 'sa'
-$env:QA_JDBC_PASSWORD = ''
-java -cp $cp docs/week2-f/VerifyMigration.java $repo new
-java -cp $cp docs/week2-f/VerifyMigration.java $repo upgrade
-```
-
-MySQL 用仅有测试库权限的账号，设置这三个环境变量，分别对两个空库运行 new 和 upgrade。upgrade 会先恢复第一周四表及带文件、引用和版本的样例，再实际执行两轮升级。另见 [实测结果及待回签项](验收结果.md)。
+第二周的增量 SQL 与一次性验证器见[迁移时的交付目录](https://github.com/sjyEva/CampusAI/tree/2a317395c925845302300c2dfb33131aeb780002/docs/week2-f)。当时从空库和旧库分别复验了建表、资料摘要及选课关系，结果见[实测报告](验收结果.md)。当前空 PostgreSQL 测试库和角色权限检查见 [Supabase 运行验证](../supabase.md#在独立-postgresql-验证写入)。
 
 ## 直接验证已部署的环境
 

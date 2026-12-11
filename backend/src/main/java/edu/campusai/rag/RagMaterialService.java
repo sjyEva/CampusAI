@@ -1,6 +1,7 @@
 package edu.campusai.rag;
 
 import edu.campusai.auth.DemoAccounts.Account;
+import edu.campusai.course.CourseManagement;
 import edu.campusai.rag.RagRepository.StoredMaterial;
 import edu.campusai.rag.RagTypes.*;
 import org.springframework.stereotype.Service;
@@ -22,14 +23,16 @@ public class RagMaterialService {
     private final DocumentParser parser;
     private final Bm25Engine engine;
     private final RagChapterLinks chapters;
+    private final CourseManagement courses;
 
     public RagMaterialService(RagAccess access, RagRepository repository, DocumentParser parser, Bm25Engine engine,
-                              RagChapterLinks chapters) {
+                              RagChapterLinks chapters, CourseManagement courses) {
         this.access = access;
         this.repository = repository;
         this.parser = parser;
         this.engine = engine;
         this.chapters = chapters;
+        this.courses = courses;
     }
 
     public List<Material> list(Account account, long courseId) {
@@ -58,7 +61,8 @@ public class RagMaterialService {
 
     @Transactional(isolation = Isolation.READ_COMMITTED)
     public Material upload(Account account, long courseId, String filename, byte[] content, Long chapterId) {
-        access.manage(account, courseId);
+        // Match course deletion's locking order before locking the chapter.
+        courses.managed(account, courseId);
         chapters.requireChapterForWrite(courseId, chapterId);
         validateUpload(filename, content);
         String id = UUID.randomUUID().toString();
@@ -174,8 +178,12 @@ public class RagMaterialService {
     }
 
     private static void checkVersion(StoredMaterial material, Integer expectedVersion) {
+        checkVersion(material.version(), expectedVersion);
+    }
+
+    static void checkVersion(int version, Integer expectedVersion) {
         if (expectedVersion != null && expectedVersion < 1) throw new RagException(400, "资料版本必须是正整数");
-        if (expectedVersion != null && material.version() != expectedVersion) {
+        if (expectedVersion != null && version != expectedVersion) {
             throw new RagException(409, "资料已更新，请刷新并核对新版本后重试");
         }
     }

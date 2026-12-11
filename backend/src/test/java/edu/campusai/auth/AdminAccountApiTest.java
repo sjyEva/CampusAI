@@ -57,22 +57,25 @@ class AdminAccountApiTest {
         mvc.perform(get(USERS).header(HttpHeaders.AUTHORIZATION, admin).param("pageSize", "4"))
                 .andExpect(jsonPath("$.code").value(200))
                 .andExpect(jsonPath("$.data.page").value(1))
-                .andExpect(jsonPath("$.data.total").value(5))
+                .andExpect(jsonPath("$.data.total").value(6))
                 .andExpect(jsonPath("$.data.items.length()").value(4))
                 .andExpect(jsonPath("$.data.items[0].userName").value("admin"))
                 .andExpect(jsonPath("$.data.items[0].managed").value(false))
                 .andExpect(jsonPath("$.data.items[3].userName").value("student2"));
         mvc.perform(get(USERS).header(HttpHeaders.AUTHORIZATION, admin)
                         .param("page", "2").param("pageSize", "4"))
-                .andExpect(jsonPath("$.data.items.length()").value(1))
-                .andExpect(jsonPath("$.data.items[0].userId").value(managed))
-                .andExpect(jsonPath("$.data.items[0].userName").value("account_search"))
-                .andExpect(jsonPath("$.data.items[0].nickName").value("课程管理_测试"))
-                .andExpect(jsonPath("$.data.items[0].role").value("student"))
-                .andExpect(jsonPath("$.data.items[0].enabled").value(true))
-                .andExpect(jsonPath("$.data.items[0].managed").value(true))
-                .andExpect(jsonPath("$.data.items[0].passwordHash").doesNotExist())
-                .andExpect(jsonPath("$.data.items[0].sessionVersion").doesNotExist());
+                .andExpect(jsonPath("$.data.items.length()").value(2))
+                .andExpect(jsonPath("$.data.items[0].userId").value(5))
+                .andExpect(jsonPath("$.data.items[0].userName").value("teacher2"))
+                .andExpect(jsonPath("$.data.items[0].managed").value(false))
+                .andExpect(jsonPath("$.data.items[1].userId").value(managed))
+                .andExpect(jsonPath("$.data.items[1].userName").value("account_search"))
+                .andExpect(jsonPath("$.data.items[1].nickName").value("课程管理_测试"))
+                .andExpect(jsonPath("$.data.items[1].role").value("student"))
+                .andExpect(jsonPath("$.data.items[1].enabled").value(true))
+                .andExpect(jsonPath("$.data.items[1].managed").value(true))
+                .andExpect(jsonPath("$.data.items[1].passwordHash").doesNotExist())
+                .andExpect(jsonPath("$.data.items[1].sessionVersion").doesNotExist());
         mvc.perform(get(USERS).header(HttpHeaders.AUTHORIZATION, admin)
                         .param("q", "管理_测").param("role", "student").param("enabled", "true"))
                 .andExpect(jsonPath("$.data.pageSize").value(20))
@@ -95,7 +98,7 @@ class AdminAccountApiTest {
 
         String admin = demoLogin("admin");
         change(admin, 2, "{\"enabled\":false}").andExpect(jsonPath("$.code").value(409));
-        change(admin, 5, "{\"enabled\":false}").andExpect(jsonPath("$.code").value(404));
+        change(admin, 5, "{\"enabled\":false}").andExpect(jsonPath("$.code").value(409));
         change(admin, 999, "{\"role\":\"teacher\"}").andExpect(jsonPath("$.code").value(404));
 
         long id = register("independent_admin", "管理员");
@@ -214,26 +217,24 @@ class AdminAccountApiTest {
     }
 
     @Test
-    void additiveMigrationPreservesLegacyIdentityCredentialsAndSubsequentAccountStatus() {
+    void schemaInitializationPreservesLegacyIdentityCredentialsAndSubsequentAccountStatus() {
         var source = new DriverManagerDataSource(
                 "jdbc:h2:mem:campusai_admin_upgrade;MODE=MySQL;DB_CLOSE_DELAY=-1", "sa", "");
         var database = JdbcClient.create(source);
-        new ResourceDatabasePopulator(new ClassPathResource("db/migration/V20261203__campus_account.sql"))
-                .execute(source);
+        var baseline = new ResourceDatabasePopulator(new ClassPathResource("schema.sql"));
+        baseline.execute(source);
+        database.sql("DROP TABLE campus_account_access").update();
         database.sql("""
                 INSERT INTO campus_account (user_id, username, nickname, password_hash)
                 VALUES (51, 'legacy_account', '已有昵称', 'legacy-test-hash')
                 """).update();
 
-        var migration = new ResourceDatabasePopulator(
-                new ClassPathResource("db/migration/V20261208__campus_account_management.sql"));
-        migration.execute(source);
+        baseline.execute(source);
         database.sql("""
                 INSERT INTO campus_account_access (user_id, account_role, enabled, session_version)
                 VALUES (51, 'teacher', FALSE, 7)
                 """).update();
-        migration.execute(source);
-        new ResourceDatabasePopulator(new ClassPathResource("schema.sql")).execute(source);
+        baseline.execute(source);
 
         assertThat(database.sql("SELECT COUNT(*) FROM campus_account").query(Integer.class).single()).isEqualTo(6);
         assertThat(database.sql("""

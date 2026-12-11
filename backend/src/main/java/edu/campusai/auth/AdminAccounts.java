@@ -15,7 +15,7 @@ public class AdminAccounts {
     private static final String MANAGED_ACCOUNTS = """
             SELECT a.user_id, a.username, COALESCE(a.nickname, a.username) AS nickname,
                    COALESCE(r.account_role, 'student') AS account_role, COALESCE(r.enabled, TRUE) AS enabled,
-                   TRUE AS managed
+                   a.user_id NOT BETWEEN 1 AND 5 AS managed
             FROM campus_account a LEFT JOIN campus_account_access r ON r.user_id = a.user_id
             WHERE a.password_hash IS NOT NULL
             """;
@@ -23,11 +23,9 @@ public class AdminAccounts {
             row.getLong("user_id"), row.getString("username"), row.getString("nickname"),
             row.getString("account_role"), row.getBoolean("enabled"), row.getBoolean("managed"));
 
-    private final DemoAccounts demos;
     private final JdbcClient jdbc;
 
-    public AdminAccounts(DemoAccounts demos, JdbcClient jdbc) {
-        this.demos = demos;
+    public AdminAccounts(JdbcClient jdbc) {
         this.jdbc = jdbc;
     }
 
@@ -35,15 +33,6 @@ public class AdminAccounts {
     public AccountPage list(String q, String role, Boolean enabled, int page, int pageSize) {
         var params = new ArrayList<>();
         var visible = new StringBuilder(" FROM (").append(MANAGED_ACCOUNTS);
-        for (var account : demos.configuredAccounts()) {
-            visible.append("""
-                    UNION ALL SELECT ?, ?,
-                        COALESCE((SELECT nickname FROM campus_account WHERE user_id = ?), ?),
-                        ?, TRUE, FALSE
-                    """);
-            params.addAll(List.of(account.userId(), account.userName(), account.userId(), account.nickName(),
-                    account.role()));
-        }
         visible.append(") visible_accounts WHERE 1 = 1");
         if (!q.isEmpty()) {
             String term = "%" + q.toLowerCase(Locale.ROOT)
@@ -72,8 +61,8 @@ public class AdminAccounts {
 
     @Transactional(isolation = Isolation.READ_COMMITTED)
     public AccountRow change(String actor, long userId, String newRole, Boolean newEnabled) {
-        if (demos.configuredAccounts().stream().anyMatch(account -> account.userId() == userId)) {
-            throw new AccountChangeRejected(409, "演示账号由配置管理");
+        if (DemoAccounts.isReservedId(userId)) {
+            throw new AccountChangeRejected(409, "不能修改预置测试账号的角色或启用状态");
         }
         jdbc.sql("SELECT user_id FROM campus_account WHERE user_id = ? AND password_hash IS NOT NULL FOR UPDATE")
                 .param(userId).query(Long.class).optional()

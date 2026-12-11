@@ -86,7 +86,8 @@ def verify(repo, jar, workspace, jdbc, user, db_password):
                 ("pdf","How does BM25 rank text?", "BM25 ranks text chunks",1),
                 ("docx","资料状态","解析成功且已发布",8),
                 ("txt","物理行编号","TXT 按原始物理行编号定位",5)]:
-            path = SAMPLES / ("parsing-demo."+ext)
+            samples = SAMPLES if ext == "txt" else repo / "docs" / "rag" / "samples"
+            path = samples / ("parsing-demo."+ext)
             material = upload(path)
             hits = api("GET",prefix+"/search",student,params={"q":query})["data"]["hits"]
             source = next((hit["source"] for hit in hits if hit["source"]["materialId"]==material

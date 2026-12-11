@@ -81,6 +81,8 @@ def verify(base, passwords):
         if label == "A2":
             call("student2", "POST", submit, body, 404)
         if label == "A1":
+            # An unenrolled student cannot submit even with a valid practice ID and answers.
+            call("student2", "POST", submit, body, 404)
             call("teacher", "PUT", first + "/questions/" + ids["CS01"], dict(forms["CS01"], correct=0))
             call("teacher", "DELETE", first + "/questions/" + ids["CS08"])
         with ThreadPoolExecutor(max_workers=4) as pool:
@@ -90,8 +92,15 @@ def verify(base, passwords):
         assert (result["correct"], result["total"]) == (expected, len(answers))
         assert result["score"] == round(100 * expected / len(answers))
     rows = call("teacher", "GET", first + "/practice-attempts")["data"]
+    assert call("admin", "GET", first + "/practice-attempts")["data"] == rows
+    call("teacher2", "GET", first + "/practice-attempts", code=404)
+    call("student", "GET", first + "/practice-attempts", code=403)
     rows += call("teacher2", "GET", second + "/practice-attempts")["data"]
     assert len(rows) == 3 and sum(r["correct"] for r in rows) == 7 and sum(r["total"] for r in rows) == 10
+    window = "/statistics?from=2000-01-01T00:00:00&until=2100-01-01T00:00:00"
+    for path, expected in [(first, (1, 3, 4)), (second, (2, 4, 6))]:
+        practice = call("admin", "GET", path + window)["data"]["practice"]
+        assert (practice["submissionCount"], practice["correctCount"], practice["answeredCount"]) == expected
     for user, expected, count in [("student", ["CS07", "SE03"], 2), ("student2", ["SE07"], 1)]:
         history = call(user, "GET", "/campusai/practice-attempts")["data"]
         assert len(history) == count and all(r["studentUsername"] == user for r in history)
@@ -114,9 +123,10 @@ def main():
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         port = sock.getsockname()[1]
-    passwords = {u: secrets.token_urlsafe(24) for u in ("admin", "teacher", "teacher2", "student", "student2")}
+    password = secrets.token_urlsafe(24)
+    passwords = dict.fromkeys(("admin", "teacher", "teacher2", "student", "student2"), password)
     env = {k: v for k, v in os.environ.items() if not k.startswith(("SPRING_", "CAMPUSAI_"))}
-    env.update({f"CAMPUSAI_{u.upper()}_PASSWORD": pw for u, pw in passwords.items()})
+    env["CAMPUSAI_DEV_PASSWORD"] = password
     base = f"http://127.0.0.1:{port}"
     log = TARGET / "b-week3-http.log"
     with log.open("wb") as output:

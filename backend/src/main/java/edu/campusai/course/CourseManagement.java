@@ -6,6 +6,8 @@ import edu.campusai.rag.RagException;
 import java.security.SecureRandom;
 import java.util.Locale;
 import java.util.UUID;
+import org.springframework.dao.ConcurrencyFailureException;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.security.core.userdetails.UsernameNotFoundException;
@@ -81,6 +83,25 @@ public class CourseManagement {
         return managed(actor, id);
     }
 
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    public void delete(Account actor, long id) {
+        try {
+            managed(actor, id);
+            // Remove restrictive foreign keys before the course. Existing cascades remove
+            // material content dependencies, practice items, invitations, Q&A and visits.
+            jdbc.sql("DELETE FROM rag_material WHERE course_id=?").param(id).update();
+            jdbc.sql("DELETE FROM campus_question WHERE course_id=?").param(id).update();
+            jdbc.sql("DELETE FROM campus_practice WHERE course_id=?").param(id).update();
+            jdbc.sql("DELETE FROM campus_course_chapter WHERE course_id=?").param(id).update();
+            jdbc.sql("DELETE FROM campus_course_enrollment WHERE course_id=?").param(id).update();
+            jdbc.sql("DELETE FROM campus_course WHERE id=?").param(id).update();
+        } catch (DataIntegrityViolationException ex) {
+            throw new RagException(409, "课程关联数据存在冲突，无法删除");
+        } catch (ConcurrencyFailureException ex) {
+            throw new RagException(409, "课程正在被其他操作修改，请稍后重试");
+        }
+    }
+
     public CourseRepository.ChapterSummary chapter(Account actor, long courseId, Long chapterId, ChapterForm form) {
         managed(actor, courseId);
         if (chapterId == null) {
@@ -116,7 +137,8 @@ public class CourseManagement {
                 .param(code).query(Long.class).optional()
                 .orElseThrow(() -> new RagException(404, "加入码无效"));
         var course = jdbc.sql("SELECT id, course_code, name, description FROM campus_course WHERE id=? FOR UPDATE")
-                .param(id).query(CourseRepository.CourseSummary.class).single();
+                .param(id).query(CourseRepository.CourseSummary.class).optional()
+                .orElseThrow(() -> new RagException(404, "加入码无效"));
         if (jdbc.sql("SELECT join_code FROM campus_course_invitation WHERE course_id=? FOR UPDATE")
                 .param(id).query(String.class).optional().filter(code::equals).isEmpty())
             throw new RagException(404, "加入码无效");

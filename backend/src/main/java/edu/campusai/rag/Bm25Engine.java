@@ -48,6 +48,10 @@ public class Bm25Engine {
             "(?<![A-Za-z0-9_+#])[A-Za-z][A-Za-z0-9]*(?:[./_\\-][A-Za-z0-9]+|[+#]+[A-Za-z0-9]*)*(?![A-Za-z0-9_+#])");
     private static final Pattern NAMED_VERSION = Pattern.compile(
             "(?<![A-Za-z0-9_])([A-Za-z][A-Za-z0-9+#._-]*)[ \\t]+([vV]?\\d+(?:\\.\\d+)*)(?![A-Za-z0-9_])");
+    // Reviewed full-name/identifier equivalence, not a general synonym guess.
+    // Use the same canonical token for scoring and mandatory identifier checks.
+    // Generic processor names, other acronyms and versions remain distinct.
+    private static final Map<String, String> REVIEWED_CHINESE_ALIASES = Map.of("中央处理器", "CPU");
     private static final Set<String> ORDINARY_ENGLISH_WORDS = Set.of(
             "a", "i", "an", "the", "and", "or", "not", "is", "are", "was", "were", "be", "been", "being",
             "of", "to", "in", "on", "at", "for", "from", "with", "by", "as", "it", "its", "this", "that",
@@ -98,6 +102,8 @@ public class Bm25Engine {
         if (queryTerms.isEmpty() || documents.isEmpty()) {
             return List.of();
         }
+        var evidenceRequirement = CandidateEvidenceConstraints.forQuery(query,
+                text -> tokenize(text, analyzer));
 
         List<IndexedDocument> index = new ArrayList<>(documents.size());
         Map<String, Integer> documentFrequencies = new HashMap<>();
@@ -122,7 +128,8 @@ public class Bm25Engine {
                 }
             }
             index.add(new IndexedDocument(document.id(), frequencies, tokens.size(),
-                    identifiers.isEmpty() || identifierInventory(document.text()).containsAll(identifiers)));
+                    identifiers.isEmpty() || identifierInventory(document.text()).containsAll(identifiers),
+                    evidenceRequirement.evaluate(document.text()).accepted()));
             totalLength += tokens.size();
         }
         if (index.isEmpty()) {
@@ -131,7 +138,9 @@ public class Bm25Engine {
         double averageLength = (double) totalLength / index.size();
         List<Hit> hits = new ArrayList<>();
         for (IndexedDocument document : index) {
-            if (!document.containsRequiredIdentifiers()) continue;
+            // Apply the explicit evidence constraints before Top K, so an
+            // unsupported high-scoring definition cannot displace a usable value.
+            if (!document.containsRequiredIdentifiers() || !document.satisfiesEvidenceConstraint()) continue;
             double score = 0;
             int matched = 0;
             for (String term : queryTerms) {
@@ -160,12 +169,15 @@ public class Bm25Engine {
      * Exact normalized identifiers in a query are mandatory in each candidate.
      * Ordinary English-only questions retain stemming; mixed Chinese/English
      * questions treat non-grammatical Latin words as explicitly named terms.
-     * No alias expansion is inferred: a source using only a translated full name
+     * Only explicitly reviewed aliases are canonicalized. Unknown translations
      * may conservatively be missed, and presence still does not prove support.
      */
     Set<String> requiredIdentifiers(String query) {
-        String normalized = Normalizer.normalize(query, Normalizer.Form.NFKC);
-        boolean hasChinese = normalized.codePoints().anyMatch(c -> Character.UnicodeScript.of(c) == Character.UnicodeScript.HAN);
+        String normalized = normalizeTechnicalAliases(query);
+        // Replacing the only Chinese phrase must not make other Latin words in
+        // the original mixed-language query lose their existing strictness.
+        boolean hasChinese = Normalizer.normalize(query, Normalizer.Form.NFKC).codePoints()
+                .anyMatch(c -> Character.UnicodeScript.of(c) == Character.UnicodeScript.HAN);
         // In an entirely uppercase English sentence, casing no longer signals
         // that each word is an acronym. Digits and technical punctuation still do.
         boolean uppercaseSentence = !hasChinese && normalized.chars().noneMatch(c -> c >= 'a' && c <= 'z')
@@ -175,7 +187,8 @@ public class Bm25Engine {
         while (matcher.find()) {
             String identifier = matcher.group();
             String lower = identifier.toLowerCase(Locale.ROOT);
-            boolean explicit = hasChinese || identifier.chars().anyMatch(Character::isDigit)
+            boolean explicit = REVIEWED_CHINESE_ALIASES.containsValue(identifier.toUpperCase(Locale.ROOT))
+                    || hasChinese || identifier.chars().anyMatch(Character::isDigit)
                     || identifier.matches(".*[./_+#-].*")
                     || identifier.matches(".*[a-z][A-Z].*")
                     || (!uppercaseSentence && identifier.equals(identifier.toUpperCase(Locale.ROOT)));
@@ -197,7 +210,7 @@ public class Bm25Engine {
     }
 
     private Set<String> identifierInventory(String text) {
-        String normalized = Normalizer.normalize(text, Normalizer.Form.NFKC).toLowerCase(Locale.ROOT);
+        String normalized = normalizeTechnicalAliases(text).toLowerCase(Locale.ROOT);
         Set<String> identifiers = new HashSet<>();
         Matcher matcher = ASCII_IDENTIFIER.matcher(normalized);
         while (matcher.find()) {
@@ -228,8 +241,7 @@ public class Bm25Engine {
         if (text == null || text.isBlank()) {
             return List.of();
         }
-        String normalized = Normalizer.normalize(text, Normalizer.Form.NFKC)
-                .toLowerCase(Locale.ROOT);
+        String normalized = normalizeTechnicalAliases(text).toLowerCase(Locale.ROOT);
         List<String> terms = new ArrayList<>();
         try (TokenStream stream = analyzer.tokenStream("content", normalized)) {
             CharTermAttribute term = stream.addAttribute(CharTermAttribute.class);
@@ -248,6 +260,16 @@ public class Bm25Engine {
         return List.copyOf(terms);
     }
 
+    private static String normalizeTechnicalAliases(String text) {
+        String normalized = Normalizer.normalize(text, Normalizer.Form.NFKC);
+        for (var alias : REVIEWED_CHINESE_ALIASES.entrySet()) {
+            // Delimit the replacement so adjacent Latin/Chinese text cannot
+            // concatenate into a different identifier or distort token counts.
+            normalized = normalized.replace(alias.getKey(), " " + alias.getValue() + " ");
+        }
+        return normalized;
+    }
+
     public record Document(String id, String text) {
     }
 
@@ -255,6 +277,6 @@ public class Bm25Engine {
     }
 
     private record IndexedDocument(String id, Map<String, Integer> frequencies, int length,
-                                   boolean containsRequiredIdentifiers) {
+                                   boolean containsRequiredIdentifiers, boolean satisfiesEvidenceConstraint) {
     }
 }

@@ -4,7 +4,10 @@ export function getCourses() {
   return request({ url: '/campusai/courses' })
 }
 
-export function getCourse(id) {
+export function getCourse(id, visitId) {
+  if (visitId) {
+    return request({ url: '/campusai/courses/' + encodeURIComponent(id) + '/visits/' + encodeURIComponent(visitId), method: 'PUT' })
+  }
   return request({ url: '/campusai/courses/' + encodeURIComponent(id) })
 }
 
