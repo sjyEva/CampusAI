@@ -152,15 +152,21 @@ export function presentOfficial(statistics, materials) {
   const hot = [...hotMap.entries()]
     .map(([question, count]) => ({ question, count, share: percent(count, hotTotal) }))
     .sort((a, b) => b.count - a.count || a.question.localeCompare(b.question, 'zh'))
-  const visitTotal = materials.reduce((sum, row) => sum + (Number(row.visitCount) || 0), 0)
-  const materialRows = [...materials]
-    .sort((a, b) => (Number(b.visitCount) || 0) - (Number(a.visitCount) || 0)
-      || String(a.filename).localeCompare(String(b.filename), 'zh'))
-    .map((row, index) => ({
+  const ranked = [...materials]
+    .map((row) => ({
       ...row,
       visitCount: Number(row.visitCount) || 0,
       favoriteCount: Number(row.favoriteCount) || 0,
-      share: percent(Number(row.visitCount) || 0, visitTotal),
+    }))
+    .sort((a, b) => b.visitCount - a.visitCount
+      || String(a.filename).localeCompare(String(b.filename), 'zh'))
+  const visitTotal = ranked.reduce((sum, row) => sum + row.visitCount, 0)
+  const materialRows = ranked
+    .filter((row) => row.visitCount > 0)
+    .slice(0, 5)
+    .map((row, index) => ({
+      ...row,
+      share: percent(row.visitCount, visitTotal),
       tone: tones[index % tones.length],
     }))
   return {
@@ -172,6 +178,7 @@ export function presentOfficial(statistics, materials) {
     hot,
     materials: materialRows,
     materialVisits: visitTotal,
+    hasMaterials: ranked.length > 0,
     lead: materialRows[0] || null,
   }
 }
