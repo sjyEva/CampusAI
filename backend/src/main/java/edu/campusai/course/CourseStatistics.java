@@ -2,6 +2,7 @@ package edu.campusai.course;
 
 import edu.campusai.auth.DemoAccounts.Account;
 import edu.campusai.rag.RagException;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
@@ -49,6 +50,9 @@ public class CourseStatistics {
                     SELECT COUNT(*) FROM campus_course_visit WHERE event_id=? AND course_id=? AND student_username=?
                     """, Long.class, eventId, course, actor.userName()) == 0)
                 throw new RagException(409, "访问事件编号已被使用");
+        } catch (DataIntegrityViolationException conflict) {
+            if (courses.findVisibleById(actor, course).isEmpty()) throw new RagException(404, "课程不可见");
+            throw conflict;
         }
         return visible;
     }

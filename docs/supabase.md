@@ -36,6 +36,8 @@ REVOKE ALL ON SCHEMA campusai FROM PUBLIC;
 
 原始资料以二进制保存在 rag_material.content，下载时可对照 SHA-256。迁移已有库时应同时保留资料、选课、加入码和收藏。
 
+支持删除课程的版本还会检查运行角色对 `campus_course`、`campus_course_chapter`、`campus_course_enrollment` 和 `campus_practice` 的 `DELETE` 权限。若角色已有表所有权即可使用。按表授权的数据库由管理员在部署前对后端角色补齐这四项权限。
+
 ## 在独立 PostgreSQL 验证写入
 
 在本地 Windows PowerShell 中启动验证脚本。需要 JDK、Maven、Python 3.9 以上和 PostgreSQL 工具 initdb、pg_ctl、psql。脚本会创建独立的本地 PostgreSQL 集群，验证只读角色启动失败、student3 注册登录和管理员创建 DB2026。证据目录会保留本地数据库与日志。

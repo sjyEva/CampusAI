@@ -1,6 +1,7 @@
 package edu.campusai.rag;
 
 import edu.campusai.auth.DemoAccounts.Account;
+import edu.campusai.course.CourseManagement;
 import edu.campusai.rag.RagRepository.StoredMaterial;
 import edu.campusai.rag.RagTypes.*;
 import org.springframework.stereotype.Service;
@@ -22,14 +23,16 @@ public class RagMaterialService {
     private final DocumentParser parser;
     private final Bm25Engine engine;
     private final RagChapterLinks chapters;
+    private final CourseManagement courses;
 
     public RagMaterialService(RagAccess access, RagRepository repository, DocumentParser parser, Bm25Engine engine,
-                              RagChapterLinks chapters) {
+                              RagChapterLinks chapters, CourseManagement courses) {
         this.access = access;
         this.repository = repository;
         this.parser = parser;
         this.engine = engine;
         this.chapters = chapters;
+        this.courses = courses;
     }
 
     public List<Material> list(Account account, long courseId) {
@@ -58,7 +61,8 @@ public class RagMaterialService {
 
     @Transactional(isolation = Isolation.READ_COMMITTED)
     public Material upload(Account account, long courseId, String filename, byte[] content, Long chapterId) {
-        access.manage(account, courseId);
+        // Match course deletion's locking order before locking the chapter.
+        courses.managed(account, courseId);
         chapters.requireChapterForWrite(courseId, chapterId);
         validateUpload(filename, content);
         String id = UUID.randomUUID().toString();

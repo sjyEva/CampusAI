@@ -139,7 +139,9 @@ public class CoursePractice {
 
     @Transactional
     public Practice start(Account actor, long course, Long chapterId) {
-        enrolled(actor, course);
+        student(actor);
+        courses.findVisibleByIdForUpdate(actor, course)
+                .orElseThrow(() -> new RagException(404, "课程不可见"));
         var scope = chapter(course, chapterId);
         var bank = questions(course, chapterId);
         if (bank.isEmpty()) return new Practice(null, Long.toString(course), scope, List.of());

@@ -4,6 +4,7 @@ import { useRouter } from 'vue-router'
 import {
   createChapter,
   createCourse,
+  deleteCourse,
   getCourse,
   getCourseManagement,
   listChapters,
@@ -23,6 +24,8 @@ const { visibleCourses, loading, error, load } = useCourseLoader(router)
 const creating = ref(false)
 const editing = ref(false)
 const saving = ref(false)
+const deleteTarget = ref(null)
+const deleteError = ref('')
 const chaptersOpen = ref(false)
 const chapterLoading = ref(false)
 const chapterError = ref('')
@@ -212,6 +215,35 @@ async function submitEdit() {
   }
 }
 
+function openDelete(course) {
+  deleteTarget.value = course
+  deleteError.value = ''
+}
+
+function closeDelete() {
+  if (!saving.value) deleteTarget.value = null
+}
+
+async function confirmDelete() {
+  const course = deleteTarget.value
+  if (!course || saving.value) return
+  const token = getToken()
+  saving.value = true
+  deleteError.value = ''
+  try {
+    await deleteCourse(token, course.id)
+    deleteTarget.value = null
+    delete invitations.value[course.id]
+    toast('课程已删除')
+    await load()
+  } catch (err) {
+    if (await redirectIfUnauthorized(err, router, token)) return
+    deleteError.value = err.message || '删除课程失败'
+  } finally {
+    saving.value = false
+  }
+}
+
 async function saveChapter(chapter) {
   const draft = chapterDrafts.value[chapter.id]
   const course = chapterCourse.value
@@ -329,12 +361,32 @@ async function makeJoinCode() {
           <button class="link" type="button" @click="openChapters(course)">章节</button>
           <button class="link" type="button" :disabled="saving" @click="openEdit(course)">编辑</button>
           <button class="link" type="button" :disabled="saving || !invitations[course.id] || invitations[course.id].error" @click="openJoin(course)">{{ invitations[course.id]?.code ? '重置加入码' : '生成加入码' }}</button>
+          <el-button v-if="isAdmin() || profile?.role === 'teacher'" link type="danger" :disabled="saving" @click="openDelete(course)">删除</el-button>
         </td>
       </tr>
     </tbody>
   </table>
   </div>
   <p class="foot">课程、章节、负责教师和加入码都写入后端。教师只能改自己负责的课。</p>
+
+  <el-dialog
+    :model-value="Boolean(deleteTarget)"
+    title="删除课程"
+    width="480px"
+    class="glass-dialog"
+    align-center
+    :close-on-click-modal="false"
+    :close-on-press-escape="!saving"
+    :show-close="!saving"
+    @update:model-value="closeDelete"
+  >
+    <p class="dialog-note">确定删除「{{ deleteTarget?.name }}」吗？章节、资料、选课和其他课程记录会一并删除，加入码将失效。此操作无法撤销。</p>
+    <p v-if="deleteError" class="error" role="alert">{{ deleteError }}</p>
+    <template #footer>
+      <el-button class="btn-ghost" :disabled="saving" @click="closeDelete">取消</el-button>
+      <el-button type="danger" :loading="saving" @click="confirmDelete">确认删除</el-button>
+    </template>
+  </el-dialog>
 
   <el-dialog v-model="creating" title="新建课程" width="480px" class="glass-dialog" align-center>
     <p class="dialog-note">课程编号不能与已有课程重复。负责教师必须是已有教师账号。</p>

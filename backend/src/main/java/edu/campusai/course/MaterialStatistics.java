@@ -3,6 +3,7 @@ package edu.campusai.course;
 import edu.campusai.auth.DemoAccounts.Account;
 import edu.campusai.rag.RagAccess;
 import edu.campusai.rag.RagException;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
@@ -50,6 +51,9 @@ public class MaterialStatistics {
             if (inserted == 0) throw new RagException(404, "资料不可访问或版本已变化");
         } catch (DuplicateKeyException repeated) {
             // 同一学生重试同一次打开或下载，保留首次访问时间。
+        } catch (DataIntegrityViolationException conflict) {
+            access.read(actor, courseId);
+            throw conflict;
         }
     }
 }
