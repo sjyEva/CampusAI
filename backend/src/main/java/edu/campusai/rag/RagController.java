@@ -181,17 +181,15 @@ public class RagController {
 
     @GetMapping("/materials/{id}/file-preview")
     public ResponseEntity<byte[]> filePreview(Authentication principal, @PathVariable long courseId,
-                                              @PathVariable String id, @RequestParam int version,
-                                              @RequestParam(required = false) String eventId, HttpServletRequest request) {
+                                              @PathVariable String id, @RequestParam int version) {
         Account actor = account(principal);
-        if (!actor.role().equals("student")) access.manage(actor, courseId);
+        access.manage(actor, courseId);
         FileData source = materials.file(actor, courseId, id, version);
         OfficeFormat format = OfficeFormat.of(source.filename());
         byte[] pdf = officePreviews.convert(source, format);
         // Permission or the current file version may have changed during conversion.
         var current = materials.detail(account(principal), courseId, id);
         RagMaterialService.checkVersion(current.version(), version);
-        if ("GET".equals(request.getMethod())) usage.record(actor, courseId, id, version, "open", eventId);
         return fileResponse(new FileData(format.pdfName(source.filename()), pdf, source.version()),
                 MediaType.APPLICATION_PDF, ContentDisposition.inline());
     }
@@ -211,10 +209,9 @@ public class RagController {
         var actor = account(principal);
         var result = pdfPages.render(actor, courseId, id, version, page);
         actor = account(principal);
-        var current = materials.detail(actor, courseId, id);
-        RagMaterialService.checkVersion(current.version(), version);
-        if ("GET".equals(request.getMethod()) && (eventId != null || page == 1)) {
-            usage.record(actor, courseId, id, version, "open", eventId);
+        materials.previewFilename(actor, courseId, id, version);
+        if ("GET".equals(request.getMethod()) && eventId != null) {
+            usage.recordPreviewOpen(actor, courseId, id, version, eventId);
         }
         return ResponseEntity.ok().contentType(MediaType.IMAGE_JPEG).cacheControl(CacheControl.noStore())
                 .header("X-Content-Type-Options", "nosniff")

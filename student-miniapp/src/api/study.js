@@ -201,9 +201,9 @@ export async function studySource(session, course, chunkId, expected) {
   return source
 }
 
-export async function studyPreview(entry, offset = 0, eventId) {
+export async function studyPreview(session, entry, offset = 0, eventId) {
   const query = '?version=' + entry.version + '&offset=' + offset + (eventId ? '&eventId=' + encodeURIComponent(eventId) : '')
-  const { data } = await request({ url: materialPath(entry.courseId, entry.id) + '/preview' + query })
+  const { data } = await studentRequest(session, { url: materialPath(entry.courseId, entry.id) + '/preview' + query })
   if (!Array.isArray(data?.sources) ||
       (data.nextOffset !== null && (!Number.isSafeInteger(data.nextOffset) || data.nextOffset <= offset))) {
     throw new Error('资料预览响应格式有误')
@@ -241,7 +241,7 @@ export function materialUrl(entry, chunkId) {
 }
 
 export function hasPdfPreview(entry) {
-  return entry.origin === 'live' && ['pdf', 'txt', 'docx', 'ppt', 'pptx'].includes(extensionOf(entry.filename))
+  return entry.origin === 'live' && ['pdf', 'docx', 'ppt', 'pptx'].includes(extensionOf(entry.filename))
 }
 
 function requestMaterialFile(entry, session, route, eventId) {
@@ -273,7 +273,7 @@ function requestMaterialFile(entry, session, route, eventId) {
         } catch {}
         const code = response.statusCode === 200 ? error?.code : response.statusCode
         if (pageRequest && response.statusCode === 404) {
-          return reject(new Error('当前后端尚未提供页内 PDF 预览，请更新部署后重试'))
+          return reject(new Error('页内 PDF 预览暂不可用'))
         }
         if (code === 401) expireToken(session.token)
         reject(Object.assign(new Error(error?.msg || '无法' + operation + '当前版本的资料'), { code }))

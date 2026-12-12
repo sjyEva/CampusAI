@@ -324,11 +324,16 @@ public class RagMaterialService {
         return new FileData(start.filename(), bytes, start.version());
     }
 
-    private void verifyFileCurrent(Account account, long courseId, String id, boolean student, int version) {
+    String previewFilename(Account account, long courseId, String id, int version) {
+        return verifyFileCurrent(account, courseId, id, account.role().equals("student"), version).filename();
+    }
+
+    private MaterialState verifyFileCurrent(Account account, long courseId, String id, boolean student, int version) {
         access.read(account, courseId);
         MaterialState current = repository.materialState(courseId, id, false);
         requireReadableFile(student, current.published(), current.parseStatus());
         checkVersion(current.version(), version);
+        return current;
     }
 
     private static void requireReadableFile(boolean student, boolean published, String parseStatus) {

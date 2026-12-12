@@ -18,8 +18,8 @@
 | `GET /materials/{id}/file` | query `version`，可选请求头 `Range` | 完整附件返回 200，单字节范围返回 206。学生只能访问当前已发布且 READY 的资料 |
 | `HEAD /materials/{id}/file` | query `version` | 查询原件总大小、版本与范围读取能力，无正文，不计访问 |
 | `GET /materials/{id}/first-page` | 必填 query `version`，可选 `eventId` | 返回该版本的 PDF 首页 JPEG，已授权但无首页图时返回 204。学生只能访问当前已发布且 READY 的资料 |
-| `GET /materials/{id}/file-preview` | 必填 query `version`，可选 `eventId` | UTF-8 TXT、DOCX、PPT、PPTX 转为内联 PDF；学生要求课程可见且资料已发布、READY，管理者沿用管理权限 |
-| `GET /materials/{id}/pdf-pages/{page}` | 页码从 1 开始，必填 `version`，可选 `eventId` | 从原始 PDF 或转换后的 PDF 渲染当前页，返回 JPEG。学生权限同上 |
+| `GET /materials/{id}/file-preview` | 必填 query `version` | 负责课程的教师或管理员预览 DOCX、PPT、PPTX，成功返回内联 PDF |
+| `GET /materials/{id}/pdf-pages/{page}` | 页码从 1 开始，必填 `version`，可选 `eventId` | 从 PDF、DOCX、PPT 或 PPTX 渲染当前页，返回 JPEG。学生只能访问当前已发布且 READY 的资料 |
 | `GET /materials/{id}/preview` | 必填 `version`，可选 `offset=0&limit=12`；limit 1–30 | `{sources: Source[], nextOffset: number|null}`；所有角色均只读取当前已发布且 READY 版本；响应 `no-store` |
 | `GET /search?q=...&topK=3` | q 非空、最多 500 字符；topK 1–10 | `SearchResult` |
 | `GET /sources/{chunkId}` | 无 | 当前可见来源；失效、越权、旧版本均 code404 |
@@ -28,7 +28,11 @@
 
 `courseId` 使用当前课程表的数值 ID；`materialId/chunkId` 是不透明 UUID 字符串，不能猜测文件路径。即使 UUID 正确，也不能通过另一课程入口读取。
 
-学生端打开课程资料后直接请求 `/pdf-pages/1?version=…`，之后按需请求其他页。成功响应为 200 和 `image/jpeg`，带有 `X-Pdf-Page-Count`、`X-Material-Version` 和 `Cache-Control: no-store`。翻页和重试沿用同一个 `eventId`，按一次预览计数。后端可复用相同版本的 PDF 转换结果，每页返回前仍核对权限、发布状态和版本。页码越界返回业务 400，无法渲染或页数超过 200 返回 422。原文件下载通过 `/file`。
+学生端对 PDF、DOCX、PPT、PPTX 请求 `/pdf-pages/{page}?version=…`，可从引用页或上次阅读页开始。成功响应为 HTTP 200 和 `image/jpeg`，携带 `X-Pdf-Page-Count`、`X-Material-Version` 和 `Cache-Control: no-store`。首次图片请求及同一次打开的正文回退使用同一个 `eventId`，图片加载成功后的翻页省略该参数。分页接口仅记录显式打开事件，统计数据库临时不可用时仍返回已授权的图片。
+
+同一实例内，原生 PDF 冷读、Office 冷转换和页面渲染分别限流。相同资料版本或页面只允许一个冷加载，繁忙返回业务 503。文件与 JPEG 缓存按字节和条目限制，命中缓存时仍检查课程权限、发布状态和版本。Office 冷转换与管理端整份预览共用原有 LibreOffice 并发配置。
+
+页码或格式不支持时返回业务 400，无法渲染或超过 200 页返回 422，转换超时返回 504。客户端同时处理 HTTP 状态和 JSON 业务码。TXT 直接走 `/preview`。图片繁忙、转换或渲染失败时，请求当前版本的 `/preview` 展示正文。权限撤销、资料下架或版本变化时清除旧内容。原文件下载通过 `/file`。
 
 上传和替换仍是单文件 multipart `file`，支持 `.pdf/.docx/.txt/.ppt/.pptx/.xls/.xlsx`，大小上限 10 MB。后端按文件实际类型校验，不能只改扩展名；具体文本提取范围、公式缓存和容量限制见 [模块说明](README.md#解析索引与状态)。
 
@@ -46,18 +50,18 @@
 
 客户端重新打开资料、切换用户、收到 404/409 或退出登录时，应清除旧预览和来源正文，再从资料详情取当前状态。HTTP 200 的业务错误同样必须处理。文字预览展示解析文本及位置，客户端分别显示 PDF 页码、DOCX 段落区间和 TXT 物理行区间。
 
-### Office 原版式预览
+### 管理端 Office 原版式预览
 
 以当前资料版本发送 `GET /campusai/courses/{courseId}/rag/materials/{id}/file-preview?version=1`。管理端把该路径交给 `request({ url, token, responseType: 'blob', timeoutMs: 45000, signal })`，由请求封装添加 `/api` 前缀和 Bearer 令牌。成功响应为 HTTP 200 和 PDF 字节，携带 `Content-Type: application/pdf`、`Content-Disposition: inline`（UTF-8 `.pdf` 文件名）、`Cache-Control: no-store`、`X-Material-Version` 和 `X-Content-Type-Options: nosniff`。弹窗打开 Blob URL，关闭或切换资料时取消旧请求并释放 URL。原件下载继续请求 `/file`。
 
-负责课程的教师和管理员可预览尚未发布或文字解析失败的资料。学生只可预览自己可访问课程中已发布、解析为 READY 的资料。转换完成后服务端再次验证权限、发布状态和版本。H5 和小程序通过分页接口直接在原页面阅读。TXT 和 Office 格式的转换使用部署镜像中的 LibreOffice。课程资料中暂未接入转换的格式继续使用正文预览。个人资料库的文件按原有约定保留在本机。
+负责课程的教师和管理员可预览尚未发布或文字解析失败的 DOCX、PPT、PPTX。转换完成后服务端再次验证课程权限和当前版本。转换使用部署镜像中的 LibreOffice。
 
-失败响应沿用 HTTP 200 的 JSON `{code, msg}`。客户端先核对响应类型再打开文件。学生端在同一次打开及重试中传入同一个 `eventId`，用于去重记录成功的 Office 预览。
+失败响应沿用 HTTP 200 的 JSON `{code, msg}`。客户端先核对响应类型再打开文件。
 
 | `code` | 情形 |
 | --- | --- |
-| 400 | `version` 不合法或文件格式超出 TXT、DOCX、PPT、PPTX |
-| 401 / 403 / 404 | 未登录或登录失效、角色无权操作、课程或资料不可访问（含学生访问未发布或未就绪资料） |
+| 400 | `version` 不合法或文件格式超出 DOCX、PPT、PPTX |
+| 401 / 403 / 404 | 未登录或登录失效、角色无管理权限、课程或资料不可访问 |
 | 409 | 资料版本已变更，需要刷新资料列表 |
 | 422 | LibreOffice 转换失败、输出无效或输出超过 32 MB |
 | 503 | 转换器不可用、转换中断或已达到并发上限 |
