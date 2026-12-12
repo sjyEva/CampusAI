@@ -28,7 +28,7 @@
         </view>
         <view v-if="fileError" class="study-error">{{ fileError }}</view>
       </view>
-      <view v-if="citation" v-show="readable" class="study-section citation">
+      <view v-if="citation" v-show="readable && (!pdfFallback || previewBatches.length)" class="study-section citation">
         <view class="study-caption">{{ sourceLocation(citation) }} · 原文片段</view>
         <view class="study-text">{{ citation.text }}</view>
       </view>
@@ -39,10 +39,9 @@
           <text class="study-small">第 {{ page + 1 }} 页 / {{ pdfTotal }}</text>
           <button class="study-btn" :disabled="page + 1 >= pdfTotal || pdfPending" @tap="loadPdf(page + 2)">下一页</button>
         </view>
-        <image v-if="pdfSrc" :src="pdfSrc" class="document-page" mode="widthFix" :aria-label="'PDF 第 ' + (page + 1) + ' 页'" />
-        <view v-if="pdfPending || (!pdfSrc && !pdfError)" class="study-note">{{ pdfSrc ? '正在读取页面…' : '正在准备 PDF…' }}</view>
-        <view v-if="pdfError" class="study-error" role="alert">{{ pdfError }}</view>
-        <button v-if="pdfError" class="study-btn" @tap="loadPdf(pdfRequested)">重试预览</button>
+        <image v-if="pdfSrc" :src="pdfSrc" class="document-page" mode="widthFix" :aria-label="'PDF 第 ' + (page + 1) + ' 页'"
+          @error="fallbackToText" />
+        <view v-if="pdfPending || !pdfSrc" class="study-note">{{ pdfSrc ? '正在读取页面…' : '正在准备 PDF…' }}</view>
       </view>
       <view v-else-if="slides.length" v-show="readable" class="study-section study-stack">
         <view v-if="slides.length > 1" class="flip">
@@ -57,6 +56,7 @@
       </view>
       <view v-else-if="entry.origin === 'live'" v-show="readable && showLivePreview" class="study-section study-stack">
         <view class="study-subtitle">内容预览</view>
+        <view v-if="pdfFallback" class="study-note">版式预览暂不可用，可阅读提取的正文。</view>
         <button v-if="previewBatches[0]?.offset > 0" class="study-text-btn read-from-start" :disabled="previewPending"
           @tap="readFromStart">从头阅读</button>
         <view v-for="batch in previewBatches" :key="batch.offset" class="preview-batch study-stack">
@@ -116,10 +116,9 @@ const retryError = ref('')
 const fileError = ref('')
 const fileBusy = ref(false)
 const pdfPending = ref(false)
-const pdfError = ref('')
+const pdfFallback = ref(false)
 const pdfSrc = ref('')
 const pdfTotal = ref(0)
-const pdfRequested = ref(1)
 const chatVisible = ref(false)
 const pageActive = ref(true)
 const sourceEpoch = ref(0)
@@ -129,7 +128,7 @@ const previewError = ref('')
 const previewBatches = shallowRef([])
 const nextOffset = ref(0)
 const hasPreviewText = computed(() => previewBatches.value.some(batch => batch.sources.length))
-const showLivePreview = computed(() => !citation.value || hasPreviewText.value ||
+const showLivePreview = computed(() => pdfFallback.value || !citation.value || hasPreviewText.value ||
   previewError.value || nextOffset.value !== null || previewBatches.value[0]?.offset > 0)
 const guidedPreview = ref(false)
 let alive = true
@@ -143,7 +142,7 @@ let pdfPath = ''
 const ownedFiles = new Set()
 const inaccessibleCodes = [401, 403, 404, 409, 410]
 const readable = computed(() => !!entry.value && !loading.value && !rechecking.value && !error.value && !retryError.value)
-const pdfMode = computed(() => entry.value && hasPdfPreview(entry.value))
+const pdfMode = computed(() => !pdfFallback.value && entry.value && hasPdfPreview(entry.value))
 const slides = computed(() => entry.value?.origin === 'demo' ? demoPreview(entry.value) : [])
 const favoriteState = computed(() => courseFavoriteState(session.value))
 const favorited = computed(() => entry.value != null && studyFavorites(session.value, workspace.value)
@@ -164,6 +163,7 @@ async function openEntry() {
   retryError.value = ''
   error.value = ''
   citationError.value = ''
+  pdfFallback.value = false
   const { id, origin, courseId, chunk, resume } = route
   const version = Number(route.version)
   let citationReady
@@ -334,6 +334,7 @@ async function recheckMaterial() {
   restoreScroll(recheckTop)
   recheckTop = null
   measurePreview()
+  if (pdfFallback.value && !previewBatches.value.length) void loadMore()
   void refreshCourseFavorites(session.value)
 }
 
@@ -344,7 +345,8 @@ async function loadMore() {
   previewPending.value = true
   previewError.value = ''
   try {
-    const result = await studyPreview(item, offset, !previewBatches.value.length || offset === 0 ? openEventId : undefined)
+    const eventId = !previewBatches.value.length || offset === 0 ? openEventId : undefined
+    const result = await studyPreview(session.value, item, offset, eventId)
     if (!alive || entry.value !== item) return
     if (sessionChanged()) {
       invalidateMaterial(new Error('登录状态已变化，请重新打开资料'))
@@ -357,6 +359,7 @@ async function loadMore() {
   } catch (failure) {
     if (!alive || entry.value !== item) return
     if (inaccessibleCodes.includes(failure.code)) invalidateMaterial(failure)
+    else if (sessionChanged()) invalidateMaterial(new Error('登录状态已变化，请重新打开资料'))
     else previewError.value = failure.message
   }
   finally { previewPending.value = false }
@@ -431,26 +434,40 @@ function clearPdf() {
   pdfSrc.value = ''
   pdfTotal.value = 0
   pdfPending.value = false
-  pdfError.value = ''
+}
+
+function fallbackToText() {
+  if (!pdfMode.value) return
+  if (sessionChanged()) {
+    invalidateMaterial(new Error('登录状态已变化，请重新打开资料'))
+    return
+  }
+  clearPdf()
+  pdfFallback.value = true
+  page.value = 0
+  restoreScroll(0)
+  void loadMore()
 }
 
 async function loadPdf(number) {
-  if (!readable.value || pdfPending.value) return
+  if (!readable.value || !pdfMode.value || pdfPending.value) return
   const sequence = ++pdfSequence
-  pdfRequested.value = number
   pdfPending.value = true
-  pdfError.value = ''
   let path
   let url
   let retryAtStart = false
   try {
-    const result = await pdfPage(entry.value, session.value, number, openEventId)
+    const result = await pdfPage(entry.value, session.value, number, pdfSrc.value ? undefined : openEventId)
     path = result.path
-    if (sequence !== pdfSequence || sessionChanged()) return
+    if (sequence !== pdfSequence) return
     // #ifdef H5
     url = await fileObjectUrl(path)
     // #endif
-    if (sequence !== pdfSequence || sessionChanged()) return
+    if (sequence !== pdfSequence) return
+    if (sessionChanged()) {
+      invalidateMaterial(new Error('登录状态已变化，请重新打开资料'))
+      return
+    }
     releasePdfPage(pdfPath, pdfSrc.value)
     pdfPath = path
     pdfSrc.value = url || path
@@ -463,7 +480,7 @@ async function loadPdf(number) {
     if (sequence !== pdfSequence) return
     if (inaccessibleCodes.includes(failure.code)) invalidateMaterial(failure)
     else if (failure.code === 400 && number > 1 && !pdfSrc.value) retryAtStart = true
-    else pdfError.value = failure.message
+    else fallbackToText()
   } finally {
     releasePdfPage(path, url)
     if (sequence === pdfSequence) pdfPending.value = false

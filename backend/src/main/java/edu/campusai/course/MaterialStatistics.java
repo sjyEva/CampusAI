@@ -3,8 +3,12 @@ package edu.campusai.course;
 import edu.campusai.auth.DemoAccounts.Account;
 import edu.campusai.rag.RagAccess;
 import edu.campusai.rag.RagException;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.dao.DuplicateKeyException;
+import org.springframework.dao.TransientDataAccessException;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
 
@@ -13,6 +17,7 @@ import java.util.UUID;
 
 @Service
 public class MaterialStatistics {
+    private static final Logger log = LoggerFactory.getLogger(MaterialStatistics.class);
     private final JdbcClient jdbc;
     private final RagAccess access;
 
@@ -34,6 +39,14 @@ public class MaterialStatistics {
                     (SELECT COUNT(*) FROM campus_material_visit v WHERE v.material_id=m.id) AS visit_count
                 FROM rag_material m WHERE m.course_id=? ORDER BY m.filename,m.id
                 """).param(courseId).query(Summary.class).list();
+    }
+
+    public void recordPreviewOpen(Account actor, long courseId, String materialId, int version, String eventId) {
+        try {
+            record(actor, courseId, materialId, version, "open", eventId);
+        } catch (DataAccessResourceFailureException | TransientDataAccessException unavailable) {
+            log.debug("Could not record PDF preview visit ({})", unavailable.getClass().getSimpleName());
+        }
     }
 
     public void record(Account actor, long courseId, String materialId, int version, String action, String eventId) {
