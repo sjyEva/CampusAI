@@ -1,4 +1,6 @@
 #Requires -Version 7.4
+param([string]$BackendAddress = '127.0.0.1')
+
 $ErrorActionPreference = 'Stop'
 
 function Get-SupabaseSettings([string]$EnvFile, [string]$DefaultCertificate) {
@@ -223,7 +225,7 @@ $admin = Join-Path $repo 'admin-web'
 $miniapp = Join-Path $repo 'student-miniapp'
 $miniappOutput = Join-Path $miniapp 'dist/dev/mp-weixin'
 $logDirectory = Join-Path $backend 'target/local-dev'
-$backendUrl = 'http://127.0.0.1:8080'
+$backendUrl = "http://${BackendAddress}:8080"
 $adminUrl = 'http://127.0.0.1:5173'
 $config = Get-SupabaseSettings (Join-Path $repo '.env') (Join-Path $backend 'deploy/supabase-ca.crt')
 
@@ -284,7 +286,7 @@ try {
     $backendEnv = @{
         SPRING_PROFILES_ACTIVE = 'postgresql'
         SPRING_SQL_INIT_MODE = 'never'
-        CAMPUSAI_ADDRESS = '127.0.0.1'
+        CAMPUSAI_ADDRESS = $BackendAddress
         CAMPUSAI_PORT = '8080'
         CAMPUSAI_JDBC_URL = $config.Url
         CAMPUSAI_JDBC_USERNAME = $config.Username
