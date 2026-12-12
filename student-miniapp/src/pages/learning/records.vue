@@ -2,12 +2,12 @@
   <StudyHeader back title="练习记录" :mode="session?.mode" :show-profile="false" />
   <view class="study-page learning-page">
     <view v-if="!courseId" class="study-note">请从课程内打开记录。</view>
-    <view v-else-if="loading" class="study-note">正在读取练习记录…</view>
-    <view v-else-if="loadError" class="study-section">
+    <view v-if="courseId && loading && !session" class="study-note">正在读取练习记录…</view>
+    <view v-if="loadError" class="study-section">
       <view class="study-error" role="alert">{{ loadError }}</view>
-      <button class="study-btn" @tap="load">重新读取</button>
+      <button class="study-btn" :disabled="loading" @tap="load">重新读取</button>
     </view>
-    <template v-else-if="session">
+    <template v-if="session">
       <view class="study-section learning-head record-context">
         <text class="study-subtitle record-course">{{ courseName }}</text>
         <text v-if="session.mode === 'demo'" class="study-tag">模拟练习记录</text>
@@ -37,8 +37,9 @@
           </picker>
           <input v-model="query" class="study-field record-search" type="text" confirm-type="search"
             aria-label="搜索练习记录" placeholder="搜索章节或题目" />
-          <text class="study-small">{{ visible.length }} 条记录</text>
-          <view v-if="!visible.length" class="study-note">
+          <text class="study-small" v-if="ready[tab]">{{ visible.length }} 条记录</text>
+          <view v-if="!ready[tab] && loading" class="study-note">正在读取记录…</view>
+          <view v-else-if="ready[tab] && !visible.length" class="study-note">
             {{ query.trim() || chapterIndex ? '没有匹配的记录' : emptyNotes[tab] }}
           </view>
           <button v-for="row in visible" :key="row.key" class="learning-item" @tap="openRecord(row)">
@@ -61,6 +62,7 @@ import { listAttempts, listWrongQuestions, practiceChapterOptions, practiceRecor
 import { studentSession } from '../../api/session.js'
 import { studyChapters, studyCourse } from '../../api/study.js'
 import { localDate } from '../../api/workspace.js'
+import { getToken } from '../../utils/auth.js'
 import PracticeReview from '../../components/PracticeReview.vue'
 import StudyHeader from '../../components/StudyHeader.vue'
 import { navigate, practiceRecordTabs } from '../../utils/study-ui.js'
@@ -81,6 +83,7 @@ const selectedChapter = ref(null)
 const selected = ref(null)
 const loading = ref(false)
 const loadError = ref('')
+const ready = ref({ practice: false, wrong: false })
 let loadSequence = 0
 
 const attempt = computed(() => selected.value ? (
@@ -147,25 +150,46 @@ async function load() {
     const active = await studentSession()
     if (sequence !== loadSequence) return
     if (session.value?.owner !== active.owner || session.value?.token !== active.token) {
+      session.value = null
       selected.value = null
       selectedChapter.value = null
       chapters.value = []
+      attempts.value = []
+      wrong.value = []
+      ready.value = { practice: false, wrong: false }
       query.value = ''
     }
     const course = await studyCourse(active, courseId.value)
     if (sequence !== loadSequence) return
-    const [history, mistakes] = await Promise.all([listAttempts(active, course.id), listWrongQuestions(active, course.id)])
-    if (sequence !== loadSequence) return
-    attempts.value = history
-    wrong.value = mistakes
     courseName.value = course.name
     session.value = active
     void loadChapters(active, course, sequence)
+    const results = await Promise.allSettled([
+      loadRows(active, course.id, sequence, 'practice', attempts, listAttempts),
+      loadRows(active, course.id, sequence, 'wrong', wrong, listWrongQuestions)
+    ])
+    const failure = results.find(result => result.status === 'rejected')
+    if (failure) throw failure.reason
   } catch (error) {
-    if (sequence === loadSequence) loadError.value = error.message
+    if (sequence === loadSequence) {
+      if ([401, 403, 404].includes(error.code) || (session.value?.mode === 'live' && getToken() !== session.value.token)) {
+        session.value = null
+        attempts.value = []
+        wrong.value = []
+        ready.value = { practice: false, wrong: false }
+      }
+      loadError.value = error.message
+    }
   } finally {
     if (sequence === loadSequence) loading.value = false
   }
+}
+
+async function loadRows(active, course, sequence, kind, rows, requestRows) {
+  const result = await requestRows(active, course)
+  if (sequence !== loadSequence || (active.mode === 'live' && getToken() !== active.token)) return
+  rows.value = result
+  ready.value[kind] = true
 }
 
 async function loadChapters(active, course, sequence) {

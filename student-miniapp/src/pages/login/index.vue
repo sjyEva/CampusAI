@@ -11,7 +11,7 @@
         </view>
         <view class="field">
           <text>密码</text>
-          <input v-model="password" class="login-input" password placeholder="请输入密码" />
+          <PasswordField :key="registering ? 'register' : 'login'" v-model="password" class="login-password" placeholder="请输入密码" />
         </view>
         <view v-if="registering" class="field">
           <text>昵称</text>
@@ -19,7 +19,7 @@
         </view>
         <view v-if="registering" class="field">
           <text>确认密码</text>
-          <input v-model="confirmPassword" class="login-input" password placeholder="再次输入密码" @confirm="signUp" />
+          <PasswordField v-model="confirmPassword" class="login-password" label="确认密码" placeholder="再次输入密码" @confirm="signUp" />
         </view>
         <view v-if="!registering && captchaEnabled" class="field">
           <text>验证码</text>
@@ -49,11 +49,13 @@
 </template>
 
 <script>
+import PasswordField from '../../components/PasswordField.vue'
 import { getCodeImg, login, registerStudent } from '../../api/login.js'
 import { getToken, setToken } from '../../utils/auth.js'
 import { signOut, studentSession } from '../../api/session.js'
 
 export default {
+  components: { PasswordField },
   data() {
     return {
       showLoginForm: true,
@@ -196,6 +198,10 @@ export default {
 .field {
   margin: 28rpx 0;
 }
+
+.login-password { margin-top: 10rpx; }
+
+.field > .login-input { width: 100%; }
 
 .field input {
   border: 1px solid var(--campus-line-strong);

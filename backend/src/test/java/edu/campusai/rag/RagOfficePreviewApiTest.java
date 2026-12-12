@@ -88,7 +88,7 @@ class RagOfficePreviewApiTest {
     void authorizationAndVersionAreCheckedBeforeStartingConversion() throws Exception {
         String id = upload("lesson.pptx", OfficeSampleFiles.create("pptx")).path("id").asText();
         error(preview(id), null, 401);
-        error(preview(id), login("student"), 403);
+        error(preview(id), login("student"), 404);
         error(preview(id), login("teacher2"), 404);
         error(get("/campusai/courses/2/rag/materials/" + id + "/file-preview").param("version", "1"),
                 login("admin"), 404);
@@ -96,6 +96,25 @@ class RagOfficePreviewApiTest {
         error(get(BASE + "/" + id + "/file-preview").param("version", "0"), teacher, 400);
         error(get(BASE + "/" + id + "/file-preview"), teacher, 400);
         assertEquals(0, converter.calls);
+    }
+
+    @Test
+    void enrolledStudentCanPreviewOnlyTheCurrentPublishedOfficeVersion() throws Exception {
+        String id = upload("lesson.pptx", OfficeSampleFiles.create("pptx")).path("id").asText();
+        String student = login("student");
+        error(preview(id), student, 404);
+        mvc.perform(patch(BASE + "/" + id + "/publication").header(HttpHeaders.AUTHORIZATION, teacher)
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"published\":true,\"expectedVersion\":1}"))
+                .andExpect(jsonPath("$.code").value(200));
+        error(preview(id), login("student2"), 404);
+        error(get(BASE + "/" + id + "/file-preview").param("version", "2"), student, 409);
+        mvc.perform(preview(id).header(HttpHeaders.AUTHORIZATION, student))
+                .andExpect(content().contentType(MediaType.APPLICATION_PDF))
+                .andExpect(content().bytes(converter.pdf));
+        converter.afterConversion = () -> jdbc.sql("UPDATE rag_material SET published=false WHERE id=:id")
+                .param("id", id).update();
+        error(preview(id), student, 404);
+        assertEquals(2, converter.calls);
     }
 
     @Test
@@ -126,7 +145,8 @@ class RagOfficePreviewApiTest {
         mvc.perform(get(BASE + "/" + id + "/preview").param("version", "1")
                         .header(HttpHeaders.AUTHORIZATION, teacher))
                 .andExpect(jsonPath("$.data.sources[0].text").value(new String(text, StandardCharsets.UTF_8)));
-        error(preview(id), teacher, 400);
+        mvc.perform(preview(id).header(HttpHeaders.AUTHORIZATION, teacher))
+                .andExpect(content().contentType(MediaType.APPLICATION_PDF));
 
         ByteArrayOutputStream png = new ByteArrayOutputStream();
         ImageIO.write(new BufferedImage(4, 4, BufferedImage.TYPE_INT_RGB), "png", png);
@@ -135,7 +155,34 @@ class RagOfficePreviewApiTest {
             assertDownload(materialId, sample.getValue());
             error(preview(materialId), teacher, 400);
         }
-        assertEquals(0, converter.calls);
+        assertEquals(1, converter.calls);
+    }
+
+    @Test
+    void inlinePdfPagesConvertTextOnceAndRecheckAccessForEveryPage() throws Exception {
+        String id = upload("lesson.txt", "资料分页转换验证。".getBytes(StandardCharsets.UTF_8)).path("id").asText();
+        String student = login("student");
+        var first = get(BASE + "/" + id + "/pdf-pages/1").param("version", "1").param("eventId", "pdf-view");
+        error(first, student, 404);
+        mvc.perform(patch(BASE + "/" + id + "/publication").header(HttpHeaders.AUTHORIZATION, teacher)
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"published\":true,\"expectedVersion\":1}"))
+                .andExpect(jsonPath("$.code").value(200));
+        for (int page = 1; page <= 2; page++) {
+            var result = mvc.perform(get(BASE + "/" + id + "/pdf-pages/" + page)
+                            .param("version", "1").param("eventId", "pdf-view").header(HttpHeaders.AUTHORIZATION, student))
+                    .andExpect(content().contentType(MediaType.IMAGE_JPEG))
+                    .andExpect(header().string("X-Pdf-Page-Count", "2"))
+                    .andExpect(header().string("X-Material-Version", "1"))
+                    .andReturn().getResponse();
+            assertTrue(result.getContentAsByteArray().length > 100);
+        }
+        assertEquals(1, converter.calls);
+        assertEquals(OfficeFormat.TXT, converter.lastFormat);
+        error(get(BASE + "/" + id + "/pdf-pages/3").param("version", "1"), student, 400);
+        error(get(BASE + "/" + id + "/pdf-pages/1").param("version", "2"), student, 409);
+        jdbc.sql("UPDATE rag_material SET published=false WHERE id=:id").param("id", id).update();
+        error(get(BASE + "/" + id + "/pdf-pages/2").param("version", "1"), student, 404);
+        assertEquals(1, converter.calls);
     }
 
     @Test
@@ -190,12 +237,14 @@ class RagOfficePreviewApiTest {
     static class TestConverter extends OfficePdfConverter {
         private final byte[] pdf;
         private int calls;
+        private OfficeFormat lastFormat;
         private RagException failure;
         private Runnable afterConversion;
 
         TestConverter() throws Exception {
             super("unused", 30, 1);
             try (PDDocument document = new PDDocument(); ByteArrayOutputStream output = new ByteArrayOutputStream()) {
+                document.addPage(new PDPage());
                 document.addPage(new PDPage());
                 document.save(output);
                 pdf = output.toByteArray();
@@ -205,6 +254,7 @@ class RagOfficePreviewApiTest {
         @Override
         byte[] convert(FileData file, OfficeFormat format) {
             calls++;
+            lastFormat = format;
             if (failure != null) throw failure;
             afterConversion.run();
             return pdf;

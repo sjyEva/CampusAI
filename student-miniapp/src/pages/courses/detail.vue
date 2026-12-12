@@ -39,22 +39,22 @@
               <view class="study-field study-picker"><text>按章节查看</text><text>{{ chapterOptions[chapterIndex].title }} ›</text></view>
             </picker>
             <view v-else-if="chaptersPending" class="study-note">正在读取章节…</view>
-            <view v-else-if="chaptersError">
+            <view v-else-if="!chaptersError" class="study-note">暂无章节，以下显示全部资料。</view>
+            <view v-if="chaptersError">
               <view class="study-error">{{ chaptersError }}</view>
               <button class="study-text-btn" @tap="loadChapters">重试读取章节</button>
             </view>
-            <view v-else class="study-note">暂无章节，以下显示全部资料。</view>
           </view>
-          <view v-if="chaptersPending || materialsPending" class="study-note">正在读取资料…</view>
-          <view v-else-if="materialsError">
+          <view v-if="materialsPending && !materials.length" class="study-note">正在读取资料…</view>
+          <view v-if="materialsError">
             <view class="study-error">{{ materialsError }}</view>
             <button class="study-btn" @tap="loadMaterials">重新加载资料</button>
           </view>
-          <view v-else-if="materials.length" id="quick-course-materials">
+          <view v-if="materials.length" id="quick-course-materials">
             <MaterialList :items="materials" :favorites="favorites"
               :favorite-busy="favoriteState.loading || favoriteState.saving" @favorite="favorite" @preview="previewMaterial" />
           </view>
-          <view v-else class="study-note">{{ chapterIndex ? '本章节暂无已发布资料' : '暂无已发布资料' }}</view>
+          <view v-else-if="!materialsPending && !materialsError" class="study-note">{{ chapterIndex ? '本章节暂无已发布资料' : '暂无已发布资料' }}</view>
         </view>
         <view class="learning-card detail-module detail-module-following study-stack">
           <view class="detail-main-heading"><text class="study-heading detail-section-title">个人资料与笔记</text><text class="study-tag">仅本机</text></view>
@@ -135,6 +135,7 @@ import PracticePanel from '../../components/PracticePanel.vue'
 import { courseFavoriteState, refreshCourseFavorites, saveStudyFavorite, studyFavorites } from '../../api/favorites.js'
 import { studentSession } from '../../api/session.js'
 import { newId } from '../../utils/files.js'
+import { getToken } from '../../utils/auth.js'
 import { materialUrl, searchCourseMaterials, sourceLocation, studyChapters, studyCourse, studyMaterials } from '../../api/study.js'
 import { feedbackKinds, getWorkspace, localDate, readingProgress, sameReadingMaterial, submitFeedback } from '../../api/workspace.js'
 import { courseTabs as tabs, markUsageGuideSeen, navigate, needsUsageGuide, newEntry, queueUsageGuideHomeStep, readEntry, tell } from '../../utils/study-ui.js'
@@ -219,16 +220,19 @@ onShow(async () => {
   refreshOnShow = false
 
   const epoch = ++contentEpoch.value
-  materials.value = []
-  checkedAllMaterials.value = false
   materialsPending.value = false
   chaptersPending.value = false
   submittedQuery.value = ''
   searchResults.value = []
   searchError.value = ''
   searchPending.value = false
-  await loadChapters()
-  if (epoch === contentEpoch.value) await loadMaterials()
+  if (chapterIndex.value === 0) {
+    void loadChapters()
+    void loadMaterials()
+  } else {
+    await loadChapters()
+    if (epoch === contentEpoch.value) void loadMaterials()
+  }
 })
 
 async function load() {
@@ -257,9 +261,15 @@ async function loadChapters() {
   const selectedId = chapterOptions.value[chapterIndex.value]?.id
   try {
     const updated = await studyChapters(session.value, course.value)
-    if (epoch !== contentEpoch.value) return
+    if (epoch !== contentEpoch.value || sessionChanged()) return
     chapters.value = updated
+    const previous = chapterIndex.value
     chapterIndex.value = Math.max(0, chapterOptions.value.findIndex(chapter => chapter.id === selectedId))
+    if (previous && chapterOptions.value[chapterIndex.value].id !== selectedId) {
+      materials.value = []
+      checkedAllMaterials.value = false
+      void loadMaterials()
+    }
   } catch (error) {
     if (epoch === contentEpoch.value) chaptersError.value = error.message
   } finally {
@@ -271,7 +281,13 @@ function selectChapter(event) {
   const index = Number(event.detail.value)
   if (materialsPending.value || !chapterOptions.value[index] || index === chapterIndex.value) return
   chapterIndex.value = index
-  loadMaterials()
+  materials.value = []
+  checkedAllMaterials.value = false
+  void loadMaterials()
+}
+
+function sessionChanged() {
+  return session.value?.mode === 'live' && getToken() !== session.value.token
 }
 
 async function loadMaterials() {
@@ -282,13 +298,19 @@ async function loadMaterials() {
   const chapterId = chapterOptions.value[chapterIndex.value].id
   try {
     const updated = await studyMaterials(session.value, course.value, chapterId)
-    if (epoch === contentEpoch.value) {
+    if (epoch === contentEpoch.value && !sessionChanged()) {
       materials.value = updated
       checkedAllMaterials.value = chapterId === null
       if (checkedAllMaterials.value && !updated.length) leaveGuidedCourse(2)
     }
   } catch (error) {
-    if (epoch === contentEpoch.value) materialsError.value = error.message
+    if (epoch === contentEpoch.value) {
+      if ([401, 403, 404].includes(error.code) || sessionChanged()) {
+        materials.value = []
+        checkedAllMaterials.value = false
+      }
+      materialsError.value = error.message
+    }
   } finally {
     if (epoch === contentEpoch.value) materialsPending.value = false
   }

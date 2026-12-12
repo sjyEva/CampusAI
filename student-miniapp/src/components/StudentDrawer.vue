@@ -49,12 +49,10 @@
         <template v-else-if="current === 'password'">
           <view v-if="session.mode === 'demo'" class="study-stack">
             <view class="study-note">模拟接口。初始演示密码为 {{ initialDemoPassword }}，退出演示或重启后恢复。</view>
-            <input v-model="passwords.oldPassword" class="study-field" password maxlength="64" aria-label="当前密码"
-              placeholder="当前密码" @blur="passwords.oldPassword = $event.detail.value" />
-            <input v-model="passwords.newPassword" class="study-field" password maxlength="64" aria-label="新密码"
-              placeholder="新密码（8 至 64 字符）" @blur="passwords.newPassword = $event.detail.value" />
-            <input v-model="passwords.confirmPassword" class="study-field" password maxlength="64" aria-label="确认新密码"
-              placeholder="再次输入新密码" @blur="passwords.confirmPassword = $event.detail.value" @confirm="savePassword($event.detail.value)" />
+            <PasswordField v-model="passwords.oldPassword" :maxlength="64" label="当前密码" placeholder="当前密码" />
+            <PasswordField v-model="passwords.newPassword" :maxlength="64" label="新密码" placeholder="新密码（8 至 64 字符）" />
+            <PasswordField v-model="passwords.confirmPassword" :maxlength="64" label="确认新密码"
+              placeholder="再次输入新密码" @confirm="savePassword" />
             <view v-if="passwordError" class="study-error" role="alert">{{ passwordError }}</view>
             <button class="study-btn is-primary" @tap="savePassword()">保存密码</button>
           </view>
@@ -66,7 +64,7 @@
             :aria-label="current === 'library' ? '搜索个人资料' : '搜索收藏'"
             :placeholder="current === 'library' ? '搜索个人资料' : '搜索收藏'" />
           <button v-if="current === 'library'" class="study-btn import" @tap="newEntry('file')">导入资料</button>
-          <view v-if="current === 'favorites' && remoteFavorites.loading" class="study-note">正在读取课程收藏…</view>
+          <view v-if="current === 'favorites' && remoteFavorites.loading && !matching.length" class="study-note">正在读取课程收藏…</view>
           <view v-else-if="current === 'favorites' && remoteFavorites.error">
             <view class="study-error" role="alert">{{ remoteFavorites.error }}</view>
             <button class="study-text-btn" @tap="refreshCourseFavorites(session)">重试读取收藏</button>
@@ -106,6 +104,7 @@
 <script setup>
 import { computed, reactive, ref } from 'vue'
 import MaterialList from './MaterialList.vue'
+import PasswordField from './PasswordField.vue'
 import StudyCourseFilter from './StudyCourseFilter.vue'
 import UsageGuide from './UsageGuide.vue'
 import { courseFavoriteState, refreshCourseFavorites, saveStudyFavorite, studyFavorites } from '../api/favorites.js'
@@ -160,8 +159,7 @@ const entries = computed(() => current.value === 'favorites' ? favorites.value :
 const filterOptions = computed(() => courseFilterOptions(availableCourses.value, entries.value, courseFilters[current.value]))
 const matching = computed(() => {
   const filter = courseFilters[current.value]
-  const filtered = entries.value.filter(entry => (filter == null || String(entry.courseId ?? '') === filter) &&
-    (current.value !== 'favorites' || !remoteFavorites.value.loading || entry.origin !== 'live'))
+  const filtered = entries.value.filter(entry => filter == null || String(entry.courseId ?? '') === filter)
   return searchEntries(filtered, queries[current.value] || '')
 })
 const { status } = navigationMetrics()

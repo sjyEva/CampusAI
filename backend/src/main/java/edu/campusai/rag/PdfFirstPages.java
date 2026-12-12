@@ -1,6 +1,7 @@
 package edu.campusai.rag;
 
 import org.apache.pdfbox.Loader;
+import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.pdmodel.common.PDRectangle;
 import org.apache.pdfbox.rendering.ImageType;
 import org.apache.pdfbox.rendering.PDFRenderer;
@@ -36,24 +37,28 @@ class PdfFirstPages {
         try (var document = Loader.loadPDF(content)) {
             int pages = document.getNumberOfPages();
             if (document.isEncrypted() || pages < 1 || pages > DocumentParser.MAX_PDF_PAGES) return null;
-            PDRectangle box = document.getPage(0).getCropBox();
-            if (!Float.isFinite(box.getWidth()) || !Float.isFinite(box.getHeight())
-                    || box.getWidth() <= 0 || box.getHeight() <= 0) return null;
-            float scale = MAX_EDGE / Math.max(box.getWidth(), box.getHeight());
-            if (!Float.isFinite(scale) || scale <= 0) return null;
-            var renderer = new PDFRenderer(document);
-            renderer.setSubsamplingAllowed(true);
-            BufferedImage page = renderer.renderImage(0, scale, ImageType.RGB);
-            try {
-                return jpeg(page);
-            } finally {
-                page.flush();
-            }
+            return renderPage(document, 0);
         } catch (IOException | RuntimeException failure) {
             log.warn("Skipping PDF first-page image ({})", failure.getClass().getSimpleName());
             return null;
         } finally {
             renders.release();
+        }
+    }
+
+    static byte[] renderPage(PDDocument document, int pageIndex) throws IOException {
+        PDRectangle box = document.getPage(pageIndex).getCropBox();
+        if (!Float.isFinite(box.getWidth()) || !Float.isFinite(box.getHeight())
+                || box.getWidth() <= 0 || box.getHeight() <= 0) throw new IOException("Invalid PDF crop box");
+        float scale = MAX_EDGE / Math.max(box.getWidth(), box.getHeight());
+        if (!Float.isFinite(scale) || scale <= 0) throw new IOException("Invalid PDF page scale");
+        var renderer = new PDFRenderer(document);
+        renderer.setSubsamplingAllowed(true);
+        BufferedImage page = renderer.renderImage(pageIndex, scale, ImageType.RGB);
+        try {
+            return jpeg(page);
+        } finally {
+            page.flush();
         }
     }
 

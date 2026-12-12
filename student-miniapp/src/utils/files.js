@@ -102,7 +102,8 @@ export async function makeFile(name, data, encoding) {
   // #endif
   // #ifdef H5
   const bytes = encoding === 'base64' ? Uint8Array.from(atob(data), char => char.charCodeAt(0)) : data
-  const type = extensionOf(name) === 'pdf' ? 'application/pdf' : isTextFile(name) ? 'text/plain;charset=utf-8' : 'application/octet-stream'
+  const mime = { pdf: 'application/pdf', jpg: 'image/jpeg' }
+  const type = mime[extensionOf(name)] || (isTextFile(name) ? 'text/plain;charset=utf-8' : 'application/octet-stream')
   return browserFile('put', key, new Blob([bytes], { type }))
   // #endif
 }
@@ -129,6 +130,14 @@ export async function openOriginal(path, name) {
   // #endif
   return exportOriginal(path, name)
 }
+
+// #ifdef H5
+export async function fileObjectUrl(path) {
+  const blob = await browserFile('get', path)
+  if (!blob) throw new Error('本机预览文件已不可用')
+  return URL.createObjectURL(blob)
+}
+// #endif
 
 export async function exportOriginal(path, name) {
   // #ifdef MP-WEIXIN

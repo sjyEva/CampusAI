@@ -94,7 +94,7 @@
         <view v-if="searchOpen && !quickStart" class="catalog-tools">
           <input v-model="query" class="study-field search" :focus="searchOpen" confirm-type="search" aria-label="课程搜索词" placeholder="输入课程名或编号" />
         </view>
-        <view v-if="loading" class="study-note">正在加载课程…</view>
+        <view v-if="loading && !matchedCourses.length" class="study-note">正在加载课程…</view>
         <view v-else-if="!matchedCourses.length && !loadError" class="study-note">{{ query.trim() ? '没有匹配的课程' : '暂无已选课程' }}</view>
         <button v-for="(course, index) in matchedCourses" :key="course.id" :id="index === 0 ? 'quick-first-course' : undefined" class="course-row course-entry"
           :aria-label="'进入 ' + course.name" @tap="openCourse(course.id)">
@@ -216,7 +216,7 @@ async function load() {
   loadError.value = ''
   try {
     const active = await studentSession()
-    if (session.value && session.value.owner !== active.owner) {
+    if (session.value && (session.value.owner !== active.owner || session.value.token !== active.token)) {
       query.value = ''
       draft.value = ''
       drawerOpen.value = false
@@ -230,8 +230,12 @@ async function load() {
     session.value = active
     workspace.value = getWorkspace(active)
     if (drawerOpen.value) void refreshCourseFavorites(active)
-    if (active.mode === 'live') courses.value = await studyCourses(active)
+    if (active.mode === 'live') {
+      const updated = await studyCourses(active)
+      if (getToken() === active.token) courses.value = updated
+    }
   } catch (error) {
+    if ([401, 403].includes(error.code) || (session.value?.mode === 'live' && getToken() !== session.value.token)) courses.value = []
     loadError.value = error.message
   } finally {
     loading.value = false

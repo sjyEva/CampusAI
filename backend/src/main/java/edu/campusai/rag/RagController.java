@@ -31,16 +31,19 @@ public class RagController {
     private final RagAsk questions;
     private final RagPreviewService previews;
     private final OfficePdfConverter officePreviews;
+    private final MaterialPdfPages pdfPages;
     private final MaterialStatistics usage;
 
     public RagController(Accounts accounts, RagAccess access, RagMaterialService materials, RagService rag,
-                          RagPreviewService previews, OfficePdfConverter officePreviews, RagAsk questions, MaterialStatistics usage) {
+                          RagPreviewService previews, OfficePdfConverter officePreviews, MaterialPdfPages pdfPages,
+                          RagAsk questions, MaterialStatistics usage) {
         this.accounts = accounts;
         this.access = access;
         this.materials = materials;
         this.rag = rag;
         this.previews = previews;
         this.officePreviews = officePreviews;
+        this.pdfPages = pdfPages;
         this.questions = questions;
         this.usage = usage;
     }
@@ -178,15 +181,17 @@ public class RagController {
 
     @GetMapping("/materials/{id}/file-preview")
     public ResponseEntity<byte[]> filePreview(Authentication principal, @PathVariable long courseId,
-                                              @PathVariable String id, @RequestParam int version) {
+                                              @PathVariable String id, @RequestParam int version,
+                                              @RequestParam(required = false) String eventId, HttpServletRequest request) {
         Account actor = account(principal);
-        access.manage(actor, courseId);
+        if (!actor.role().equals("student")) access.manage(actor, courseId);
         FileData source = materials.file(actor, courseId, id, version);
         OfficeFormat format = OfficeFormat.of(source.filename());
         byte[] pdf = officePreviews.convert(source, format);
         // Permission or the current file version may have changed during conversion.
         var current = materials.detail(account(principal), courseId, id);
         RagMaterialService.checkVersion(current.version(), version);
+        if ("GET".equals(request.getMethod())) usage.record(actor, courseId, id, version, "open", eventId);
         return fileResponse(new FileData(format.pdfName(source.filename()), pdf, source.version()),
                 MediaType.APPLICATION_PDF, ContentDisposition.inline());
     }
@@ -197,6 +202,25 @@ public class RagController {
                 .header(HttpHeaders.CACHE_CONTROL, "no-store")
                 .header("X-Material-Version", Integer.toString(file.version()))
                 .header("X-Content-Type-Options", "nosniff").body(file.bytes());
+    }
+
+    @GetMapping("/materials/{id}/pdf-pages/{page}")
+    public ResponseEntity<byte[]> pdfPage(Authentication principal, @PathVariable long courseId,
+                                          @PathVariable String id, @PathVariable int page, @RequestParam int version,
+                                          @RequestParam(required = false) String eventId, HttpServletRequest request) {
+        var actor = account(principal);
+        var result = pdfPages.render(actor, courseId, id, version, page);
+        actor = account(principal);
+        var current = materials.detail(actor, courseId, id);
+        RagMaterialService.checkVersion(current.version(), version);
+        if ("GET".equals(request.getMethod()) && (eventId != null || page == 1)) {
+            usage.record(actor, courseId, id, version, "open", eventId);
+        }
+        return ResponseEntity.ok().contentType(MediaType.IMAGE_JPEG).cacheControl(CacheControl.noStore())
+                .header("X-Content-Type-Options", "nosniff")
+                .header("X-Material-Version", Integer.toString(version))
+                .header("X-Pdf-Page-Count", Integer.toString(result.count()))
+                .contentLength(result.jpeg().length).body(result.jpeg());
     }
 
     @GetMapping("/materials/{id}/preview")
