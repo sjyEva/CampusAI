@@ -18,6 +18,7 @@ import { useCourseLoader } from '../composables/courseLoader.js'
 import { getToken, profile } from '../session.js'
 import { redirectIfUnauthorized } from '../utils/authError.js'
 import { toast } from '../utils/toast.js'
+import { selectedMaterialFiles } from '../utils/materialFilePicker.js'
 
 const router = useRouter()
 const { visibleCourses, loading, error, load } = useCourseLoader(router)
@@ -116,7 +117,7 @@ function clearChapterFiles() {
 }
 
 function onChapterFiles(event) {
-  chapterFiles.value = [...(event.target.files || [])]
+  chapterFiles.value = selectedMaterialFiles(event.target)
 }
 
 async function openChapters(course) {

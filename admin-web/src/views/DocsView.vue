@@ -1,5 +1,5 @@
 <script setup>
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { listChapters } from '../api/courses.js'
 import {
@@ -8,6 +8,8 @@ import {
   downloadMaterial,
   fetchMaterialFile,
   fetchOfficePreview,
+  fetchPreviewText,
+  readPdf,
   listCourseMaterials,
   materialPreviewKind,
   replaceMaterial,
@@ -17,10 +19,12 @@ import {
 } from '../api/materials.js'
 import PageHead from '../components/PageHead.vue'
 import { useCourseLoader } from '../composables/courseLoader.js'
-import { getToken } from '../session.js'
+import { getToken, profile } from '../session.js'
 import { redirectIfUnauthorized } from '../utils/authError.js'
 import { toast } from '../utils/toast.js'
+import { selectedMaterialFiles } from '../utils/materialFilePicker.js'
 
+const PdfReader = defineAsyncComponent(() => import('../components/PdfReader.vue'))
 const router = useRouter()
 const { visibleCourses, selectedId, loading: coursesLoading, error: coursesError, load } = useCourseLoader(router)
 const rows = ref([])
@@ -52,7 +56,7 @@ onMounted(load)
 
 watch([visibleCourses, coursesLoading], () => {
   if (!coursesLoading.value) refresh()
-}, { deep: true })
+}, { deep: true, immediate: true })
 
 watch(uploadCourseId, () => {
   if (uploadOpen.value) loadUploadChapters()
@@ -63,6 +67,7 @@ function present(material, course, titles) {
   const extension = name.includes('.') ? name.split('.').pop().toUpperCase() : '—'
   const ready = material.parseStatus === 'READY'
   const failed = material.parseStatus === 'FAILED'
+  const publish = ready ? (material.published ? '已发布' : '未发布') : (failed ? '解析失败' : '解析中')
   const chapterTitle = material.chapterId == null
     ? '未分章'
     : titles[material.chapterId] || `章节 ${material.chapterId}`
@@ -74,8 +79,10 @@ function present(material, course, titles) {
     type: extension,
     chapterTitle,
     parse: ready ? '成功' : failed ? '失败' : '解析中',
-    publish: material.published ? '已发布' : ready ? '未发布' : '不可发布',
-    publishKind: material.published ? 'ok' : '',
+    publish,
+    statusDetail: failed
+      ? ['解析失败，无法发布', material.errorMessage].filter(Boolean).join('。')
+      : ready ? `解析成功，${publish}` : '资料解析中，完成后可发布',
   }
 }
 
@@ -190,7 +197,7 @@ async function loadUploadChapters() {
 }
 
 function onUploadFile(event) {
-  uploadFile.value = event.target.files?.[0] || null
+  uploadFile.value = selectedMaterialFiles(event.target)[0] || null
 }
 
 function submitUpload() {
@@ -222,7 +229,7 @@ function chooseReplace(row) {
 }
 
 function onReplaceFile(event) {
-  const file = event.target.files?.[0]
+  const [file] = selectedMaterialFiles(event.target)
   event.target.value = ''
   const row = replaceTarget.value
   replaceTarget.value = null
@@ -291,6 +298,7 @@ function closePreview() {
 }
 
 onBeforeUnmount(closePreview)
+watch(profile, closePreview, { flush: 'sync' })
 
 async function openPreview(row) {
   stopPreviewRequest()
@@ -301,13 +309,85 @@ async function openPreview(row) {
   const loads = kind.kind === 'text' || kind.kind === 'pdf' || kind.kind === 'image' || kind.kind === 'office-pdf'
   preview.value = { ...kind, name: row.name, row, loading: loads }
   if (!loads) return
+  const token = getToken()
+  const { signal } = controller
+  const active = () => !signal.aborted && token === getToken()
+  async function loadMoreText() {
+    const view = preview.value
+    if (!active() || view.reading || view.nextOffset == null) return
+    view.reading = true
+    view.textError = ''
+    try {
+      const { data } = await fetchPreviewText(token, row, view.nextOffset, signal)
+      if (!active()) return
+      view.sources.push(...data.sources)
+      view.nextOffset = data.nextOffset
+    } catch (error) {
+      if (!active()) return
+      if ([401, 403, 404, 409].includes(error.code)) return failed(error)
+      view.textError = error.message || '课件正文读取失败'
+    } finally {
+      view.reading = false
+    }
+  }
+  async function failed(error) {
+    if (!active()) return
+    if (kind.kind === 'office-pdf' && [408, 422, 503, 504].includes(error.code)) {
+      const hasText = row.published && row.parseStatus === 'READY'
+      preview.value = {
+        kind: 'office-fallback', row, name: row.name, note: error.message, downloadable: true,
+        sources: [], hasText, nextOffset: hasText ? 0 : null, loadMoreText,
+      }
+      if (hasText) await loadMoreText()
+      return
+    }
+    stopPreviewRequest()
+    releasePreviewUrl()
+    if (error.code === 401) {
+      preview.value = null
+      await redirectIfUnauthorized(error, router, token)
+      return
+    }
+    const note = error.message || '无法打开这份资料'
+    if ([403, 404, 409].includes(error.code)) {
+      preview.value = null
+      toast(note)
+      if (error.code === 409) refresh()
+      return
+    }
+    preview.value = { name: row.name, row, kind: 'error', note, downloadable: true }
+  }
+
   try {
+    if (kind.kind === 'pdf') {
+      const eventId = crypto.randomUUID()
+      const cover = await readPdf(token, row, signal, eventId)
+      if (!active()) return
+      function openReader() {
+        if (!active()) return
+        releasePreviewUrl()
+        const loadRange = (begin, end, total) => {
+          signal.throwIfAborted()
+          return readPdf(token, row, signal, !cover && begin === 0 ? eventId : null, { begin, end, total })
+        }
+        preview.value = { kind: 'reader', row, name: row.name, loadRange, failed, eventId, downloadable: true }
+      }
+      if (!cover) return openReader()
+      previewUrl = URL.createObjectURL(cover)
+      preview.value = { kind: 'cover', row, name: row.name, url: previewUrl, openReader, downloadable: true }
+      return
+    }
     const blob = kind.kind === 'office-pdf'
       ? await fetchOfficePreview(getToken(), row.courseId, row, controller.signal)
       : await fetchMaterialFile(getToken(), row.courseId, row, controller.signal)
-    if (controller.signal.aborted || preview.value?.row?.id !== row.id) return
+    if (!active()) return
+    if (kind.slides) {
+      preview.value = { kind: 'slides', row, name: row.name, file: blob, failed, downloadable: true }
+      return
+    }
     if (kind.kind === 'text') {
       const text = await blob.text()
+      if (!active()) return
       const shown = text.length > 100000 ? `${text.slice(0, 100000)}\n\n……后面的内容请下载完整文件查看。` : text
       preview.value = { ...preview.value, loading: false, text: shown || '文件是空的。' }
       return
@@ -315,11 +395,7 @@ async function openPreview(row) {
     previewUrl = URL.createObjectURL(kind.type ? new Blob([blob], { type: kind.type }) : blob)
     preview.value = { ...preview.value, loading: false, url: previewUrl }
   } catch (error) {
-    if (controller.signal.aborted || error.name === 'AbortError') return
-    if (await redirectIfUnauthorized(error, router, getToken())) return
-    if (preview.value?.row?.id !== row.id) return
-    if (error.code === 409) refresh()
-    preview.value = { ...preview.value, loading: false, kind: 'error', note: error.message || '无法打开这份资料' }
+    await failed(error)
   }
 }
 </script>
@@ -348,19 +424,19 @@ async function openPreview(row) {
   <div class="sheet">
   <table class="data materials">
     <thead>
-      <tr><th class="col-name">资料名称</th><th class="col-course">课程</th><th class="col-chapter">章节</th><th class="col-type">类型</th><th class="col-publish">发布</th><th class="col-actions">操作</th></tr>
+      <tr><th class="col-name">资料名称</th><th class="col-course">课程</th><th class="col-chapter">章节</th><th class="col-type">类型</th><th class="col-publish">资料状态</th><th class="col-actions">操作</th></tr>
     </thead>
     <tbody>
-      <tr v-if="!listing && !listError && filtered.length === 0"><td colspan="6">没有符合条件的资料。</td></tr>
+      <tr v-if="!coursesLoading && !listing && !coursesError && !listError && filtered.length === 0"><td colspan="6">没有符合条件的资料。</td></tr>
       <tr v-for="row in filtered" :key="row.id">
         <td class="col-name">
           <div class="material-name" :title="row.name">{{ row.name }}</div>
           <button class="id-copy" type="button" @click="copyId(row)">复制资料 ID</button>
         </td>
-        <td class="col-course">{{ row.courseName }}</td>
+        <td class="col-course" :title="row.courseName">{{ row.courseName }}</td>
         <td class="col-chapter" :title="row.chapterTitle"><div class="material-name">{{ row.chapterTitle }}</div></td>
-        <td class="col-type">{{ row.type }}</td>
-        <td class="col-publish" :class="row.publishKind === 'ok' ? 'st-ok' : 'st'">{{ row.publish }}</td>
+        <td class="col-type" :title="row.type">{{ row.type }}</td>
+        <td class="col-publish" :title="row.statusDetail" :class="row.parse === '失败' ? 'st bad' : row.published ? 'st-ok' : 'st'">{{ row.publish }}</td>
         <td class="col-actions">
           <button class="link" type="button" :disabled="busy" @click="openPreview(row)">预览</button>
           <button class="link" type="button" :disabled="busy" @click="openChapter(row)">章节</button>
@@ -383,7 +459,7 @@ async function openPreview(row) {
     </tbody>
   </table>
   </div>
-  <p class="foot">上传会带上所选章节。文本、图片、PDF，以及 Word 和 PPT 可以在页面里预览。下载若发现版本已变，只提示错误，不会保存损坏文件。删除前会再确认一次。</p>
+  <p class="foot">上传会带上所选章节。文本、图片、PDF，以及 DOCX、PPT 和 PPTX 可以在页面里预览。下载若发现版本已变，只提示错误，不会保存损坏文件。删除前会再确认一次。</p>
   <input ref="replaceInput" class="file-input" type="file" accept=".pdf,.docx,.txt,.ppt,.pptx,.xls,.xlsx" @change="onReplaceFile" />
 
   <el-dialog v-model="uploadOpen" title="上传资料" width="480px" class="glass-dialog" align-center>
@@ -407,7 +483,7 @@ async function openPreview(row) {
     </div>
     <template #footer>
       <el-button class="btn-ghost" @click="uploadOpen = false">取消</el-button>
-      <el-button type="primary" :disabled="busy" @click="submitUpload">开始解析</el-button>
+      <el-button type="primary" :disabled="busy || !uploadFile" @click="submitUpload">开始解析</el-button>
     </template>
   </el-dialog>
 
@@ -436,12 +512,33 @@ async function openPreview(row) {
   <el-dialog :model-value="Boolean(preview)" :title="`预览 · ${preview?.name || '资料'}`" width="860px" class="glass-dialog" align-center @close="closePreview">
     <p v-if="preview?.loading" class="dialog-note">{{ preview.kind === 'office-pdf' ? '正在把 Word 或 PPT 转成 PDF…' : '正在读取文件…' }}</p>
     <pre v-else-if="preview?.kind === 'text'" class="preview-text">{{ preview.text }}</pre>
-    <iframe v-else-if="preview?.url && (preview?.kind === 'pdf' || preview?.kind === 'office-pdf')" class="preview-frame" :src="preview.url" :title="preview.name" />
+    <template v-else-if="preview?.kind === 'cover'">
+      <p class="dialog-note">第 1 页 <el-button @click="preview.openReader()">阅读全文</el-button></p>
+      <img class="preview-image" :src="preview.url" :alt="preview.name + ' 第 1 页'" />
+    </template>
+    <PdfReader v-else-if="preview?.kind === 'reader'" :key="preview.eventId" :load-range="preview.loadRange" @failure="preview.failed" />
+    <PdfReader v-else-if="preview?.kind === 'slides'" :key="preview.row.id" :file="preview.file" @failure="preview.failed" />
+    <iframe v-else-if="preview?.url && preview.kind === 'office-pdf'" class="preview-frame" :src="preview.url" :title="preview.name" />
+    <template v-else-if="preview?.kind === 'office-fallback'">
+      <p class="dialog-note">{{ preview.note }}</p>
+      <template v-if="preview.hasText">
+        <template v-if="preview.sources.length">
+          <p class="dialog-note">已解析的正文</p>
+          <div class="preview-text">
+            <p v-for="source in preview.sources" :key="source.chunkId"><strong v-if="source.slideNumber">第 {{ source.slideNumber }} 张　</strong>{{ source.text }}</p>
+          </div>
+        </template>
+        <p v-if="preview.reading" class="dialog-note" role="status">正在读取正文…</p>
+        <p v-else-if="preview.textError" class="dialog-note" role="alert">{{ preview.textError }}</p>
+        <p v-else-if="!preview.sources.length" class="dialog-note">这份资料没有可显示的正文。</p>
+        <el-button v-if="preview.nextOffset != null && !preview.reading" @click="preview.loadMoreText()">{{ preview.textError ? '重试读取正文' : '加载更多正文' }}</el-button>
+      </template>
+    </template>
     <img v-else-if="preview?.kind === 'image'" class="preview-image" :src="preview.url" :alt="preview.name" />
-    <p v-else-if="preview?.kind === 'office'" class="dialog-note">{{ preview.name }} 是表格文件。页面里还不能直接看，可以下载后查看。</p>
     <p v-else-if="preview" class="dialog-note">{{ preview.note || '这种文件还不能在页面里直接看，可以下载后查看。' }}</p>
     <template #footer>
-      <el-button v-if="preview?.downloadable && !preview?.loading && !preview?.url" class="btn-ghost" :disabled="busy" @click="download(preview.row)">下载</el-button>
+      <el-button v-if="preview?.kind === 'office-fallback'" @click="openPreview(preview.row)">重试原版预览</el-button>
+      <el-button v-if="preview?.downloadable && !preview?.loading" class="btn-ghost" :disabled="busy" @click="download(preview.row)">下载原件</el-button>
       <el-button class="btn-ghost" @click="closePreview">关闭</el-button>
     </template>
   </el-dialog>

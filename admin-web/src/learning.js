@@ -13,6 +13,23 @@ export const answerStatusText = {
   sources_changed: '来源已变更',
 }
 
+const answerReasons = {
+  unconfigured: '提问时尚未配置回答生成模型',
+  timeout: '模型响应超时',
+  provider_error: '模型服务异常',
+  interrupted: '模型请求中断',
+  invalid_request: '模型请求参数无效',
+  invalid_response: '模型返回的内容未通过校验',
+  invalid_citation: '模型回答中的引用未通过校验',
+  insufficient_evidence: '检索到的原文不足以支持回答',
+  no_evidence: '课程资料中未检索到有效依据',
+  sources_changed: '来源资料的内容或可见状态已变更',
+}
+
+export function answerReasonLabel(reason) {
+  return Object.hasOwn(answerReasons, reason) ? answerReasons[reason] : '暂无该原因的说明'
+}
+
 const feedbackText = {
   helpful: '有帮助',
   unhelpful: '没有帮助',

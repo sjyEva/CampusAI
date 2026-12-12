@@ -4,7 +4,7 @@ import { useRouter } from 'vue-router'
 import { getQaRecord, listQaRecords } from '../api/qa.js'
 import PageHead from '../components/PageHead.vue'
 import { useCourseLoader } from '../composables/courseLoader.js'
-import { answerStatusText, feedbackLabel, formatWhen, sourceLabel } from '../learning.js'
+import { answerReasonLabel, answerStatusText, feedbackLabel, formatWhen, sourceLabel } from '../learning.js'
 import { getToken } from '../session.js'
 import { redirectIfUnauthorized } from '../utils/authError.js'
 import { toast } from '../utils/toast.js'
@@ -208,7 +208,7 @@ function closeDetail() {
           <p class="dialog-note">当前状态：{{ answerStatusText[detail.result.status] || detail.result.status }}</p>
           <p v-if="detail.result.status === 'sources_changed'" class="dialog-note">资料已变更，旧回答、引用和相关原文已清空。</p>
           <p class="dialog-note">回答：{{ detail.result.answer || '—' }}</p>
-          <p v-if="detail.result.reason" class="dialog-note">原因：{{ detail.result.reason }}</p>
+          <p v-if="detail.result.reason" class="dialog-note">原因：{{ answerReasonLabel(detail.result.reason) }}</p>
           <div v-if="detail.result.citations?.length">
             <p class="dialog-note"><b>引用</b></p>
             <p v-for="source in detail.result.citations" :key="source.chunkId" class="dialog-note">{{ sourceLabel(source) }}</p>
