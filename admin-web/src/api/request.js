@@ -6,9 +6,10 @@ export class ApiError extends Error {
   }
 }
 
-export default async function request({ url, method = 'get', data, body, token, signal, timeoutMs = 10000, responseType = 'json' }) {
-  const headers = { Accept: responseType === 'blob' ? '*/*' : 'application/json' }
+export default async function request({ url, method = 'get', data, body, token, signal, timeoutMs = 10000, responseType = 'json', range, readBinary }) {
+  const headers = { Accept: readBinary || responseType === 'blob' ? '*/*' : 'application/json' }
   if (token) headers.Authorization = `Bearer ${token}`
+  if (range) headers.Range = range
   let payload = body
   if (payload === undefined && data !== undefined) {
     headers['Content-Type'] = 'application/json'
@@ -26,6 +27,10 @@ export default async function request({ url, method = 'get', data, body, token, 
       body: payload,
       signal: requestSignal,
     })
+    if (readBinary && !/json/i.test(response.headers.get('content-type') || '') &&
+        (response.ok || response.status === 416)) {
+      return await readBinary(response)
+    }
     if (responseType === 'blob' && response.ok) {
       const type = response.headers.get('content-type') || ''
       if (!type.includes('json')) return await response.blob()
@@ -35,6 +40,7 @@ export default async function request({ url, method = 'get', data, body, token, 
       return null
     })
   } catch (error) {
+    if (error instanceof ApiError) throw error
     if (timeout.aborted && requestSignal.reason === timeout.reason) {
       throw new ApiError('等待 CampusAI 后端响应超时，请刷新后确认操作结果。', 408)
     }
@@ -43,7 +49,7 @@ export default async function request({ url, method = 'get', data, body, token, 
   }
 
   const code = response.ok ? json?.code : response.status
-  if (responseType === 'blob') {
+  if (readBinary || responseType === 'blob') {
     throw new ApiError(json?.msg || '下载失败，请刷新资料后再试', code ?? response.status)
   }
   if (!response.ok || json?.code !== 200) {

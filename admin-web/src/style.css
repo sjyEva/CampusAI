@@ -342,7 +342,7 @@ table.data.materials { min-width: 1040px; table-layout: fixed; }
 table.data.materials .col-name { width: 16%; }
 table.data.materials .col-course { width: 112px; }
 table.data.materials .col-type { width: 72px; }
-table.data.materials .col-publish { width: 96px; }
+table.data.materials .col-publish { width: 120px; }
 table.data.materials .col-actions { width: 400px; }
 table.data.materials td { overflow: hidden; text-overflow: ellipsis; }
 table.data.materials td.col-actions { overflow: visible; }
