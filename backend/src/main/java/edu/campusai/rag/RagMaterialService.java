@@ -24,7 +24,7 @@ import java.util.function.Supplier;
 
 @Service
 public class RagMaterialService {
-    public static final String PARSER_VERSION = "office-v2-smartcn-v1";
+    public static final String PARSER_VERSION = "office-v3-smartcn-v1";
     private static final int FILE_PART_SIZE = 256 * 1024;
     private static final int MAX_UNVERSIONED_REPROCESS_ATTEMPTS = 3;
     private final RagAccess access;

@@ -67,11 +67,15 @@ public final class CandidateEvidenceConstraints {
             "百分比", "百分率", "比例", "占比", "百分", "之", "年", "月", "日",
             "通常", "一般", "究竟", "到底", "具体", "本次", "这次", "一个", "一种");
 
+    static boolean asksAboutCoverage(String query) {
+        return DOCUMENT_COVERAGE.matcher(query).find();
+    }
+
     /** The tokenizer may be request-scoped; do not retain this object past that request. */
     public static Requirement forQuery(String question, Function<String, List<String>> tokenizer) {
         Objects.requireNonNull(tokenizer, "tokenizer");
         String query = normalize(question);
-        if (DOCUMENT_COVERAGE.matcher(query).find() || METHOD.matcher(query).find()
+        if (asksAboutCoverage(query) || METHOD.matcher(query).find()
                 || CONCEPT.matcher(query).find()) {
             return new Requirement(Kind.NONE, Set.of(), Set.of(), tokenizer);
         }

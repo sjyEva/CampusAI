@@ -128,6 +128,29 @@ class ModelGatewayTest {
     }
 
     @Test
+    void verifiesAmountsAgainstEachExactQuoteIncludingItsUnitAndOriginalBoundaries() throws Exception {
+        String quote = "模型甲命中率为７２.０％，耗时15毫秒";
+        String source = "😀" + quote + "。模型乙命中率为97%。";
+        List<ModelGateway.ModelEvidence> inputs = List.of(new ModelGateway.ModelEvidence(A, source));
+        ModelGateway client = gateway(3);
+        reply(200, completion(List.of(claim("甲的命中率是72%，耗时15 ms。", A, quote))));
+        ModelGateway.Generation ok = client.generate("甲的结果？", inputs);
+        assertTrue(ok.generated());
+        ModelGateway.GroundedClaim first = ok.claims().get(0);
+        assertEquals(quote, source.substring(first.quoteStart(), first.quoteEnd()));
+
+        // 97% occurs elsewhere in this very same chunk, outside the second claim's quote.
+        for (String wrong : List.of("命中率97%", "耗时5毫秒", "耗时15秒", "命中率72个百分点")) {
+            replaceReply(200, completion(List.of(claim("乙命中率97%", A, "模型乙命中率为97%"),
+                    claim(wrong, A, quote))));
+            assertFallback(client.generate("甲的结果？", inputs), "invalid_citation");
+        }
+        replaceReply(200, completion(List.of(claim("只要1", A, "耗时约为1"))));
+        assertFallback(client.generate("耗时？", List.of(new ModelGateway.ModelEvidence(A, "耗时约为15秒。"))),
+                "invalid_citation");
+    }
+
+    @Test
     void rejectsInventedOrTooShortQuote() throws Exception {
         reply(200, completion(List.of(claim("声称有依据", A, "不存在的支持语句"))));
         assertFallback(ask(), "invalid_citation");
@@ -240,6 +263,14 @@ class ModelGatewayTest {
         assertFallback(ask(), "invalid_response");
         replaceReply(200, json.writeValueAsString(Map.of("choices", List.of(Map.of(
                 "finish_reason", "stop", "message", Map.of("content", claims, "tool_calls", List.of()))))));
+        assertFallback(ask(), "invalid_response");
+        var choice = Map.of("finish_reason", "stop", "message", Map.of("content", claims));
+        replaceReply(200, json.writeValueAsString(Map.of("choices", List.of(choice, choice))));
+        assertFallback(ask(), "invalid_response");
+        replaceReply(200, json.writeValueAsString(Map.of("choices", List.of(choice), "error", Map.of("code", 500))));
+        assertFallback(ask(), "invalid_response");
+        replaceReply(200, json.writeValueAsString(Map.of("choices", List.of(Map.of(
+                "finish_reason", "stop", "message", Map.of("content", claims, "function_call", Map.of()))))));
         assertFallback(ask(), "invalid_response");
     }
 

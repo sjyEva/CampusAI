@@ -93,6 +93,62 @@ class RetrievalRegressionTest {
     }
 
     @Test
+    void excludedMethodCannotDisplaceAnActualProcedureAtTopOne() {
+        var excluded = doc("excluded", "本节只介绍文件系统，不讨论 SHA-256 如何校验文件完整性。");
+        var procedure = doc("procedure", "使用 SHA-256 校验文件完整性时，先计算文件摘要，再与官方摘要比较。");
+        String question = "如何使用 SHA-256 校验文件完整性？";
+        assertThat(engine.search(List.of(excluded), question, 3)).isEmpty();
+        assertThat(engine.search(List.of(excluded, procedure), question, 1))
+                .extracting(Bm25Engine.Hit::id).containsExactly("procedure");
+        // A later section in the same chunk can still answer the question.
+        assertThat(engine.search(List.of(doc("both", excluded.text() + "\n" + procedure.text())), question, 1))
+                .extracting(Bm25Engine.Hit::id).containsExactly("both");
+    }
+
+    @Test
+    void scopeExclusionsEndAtContrastsAndEnglishSentenceBreaks() {
+        String question = "如何使用 RSA 加密消息？";
+        for (String transition : List.of("但会", "，但会", "但是会", "而是会", "却会", ". 这里会")) {
+            String text = "本章不介绍签名原理" + transition + "说明如何使用 RSA 加密消息：先读取公钥，再用公钥加密明文。";
+            assertThat(engine.search(List.of(doc("steps", text)), question, 3))
+                    .as(transition).extracting(Bm25Engine.Hit::id).containsExactly("steps");
+        }
+        // A dot inside an excluded version number must not release its suffix.
+        assertThat(engine.search(List.of(doc("version", "本章不介绍 TLS 1.3 如何握手。")),
+                "TLS 1.3 如何握手？", 3)).isEmpty();
+    }
+
+    @Test
+    void anIntroductoryTopicAloneDoesNotSupportAnExcludedMethod() {
+        String question = "如何使用 RSA 加密消息？";
+        String scope = "本章只介绍 RSA 加密，不讨论如何使用 RSA 加密消息。";
+        String steps = "使用 RSA 加密消息时，先读取公钥，再用公钥加密明文。";
+        assertThat(engine.search(List.of(doc("scope", scope)), question, 3)).isEmpty();
+        for (String text : List.of(steps + scope, scope + steps, scope + "\n" + steps)) {
+            assertThat(engine.search(List.of(doc("steps", text)), question, 3))
+                    .as(text).extracting(Bm25Engine.Hit::id).containsExactly("steps");
+        }
+    }
+
+    @Test
+    void unrelatedParagraphsCannotRecreateAnExplicitlyExcludedProcedure() {
+        var unrelated = doc("other", "本章没有讲解图像压缩格式，无法据此推导编码算法。\n"
+                + "图像。\n压缩。\n格式。\n编码。\n算法。");
+        assertThat(engine.search(List.of(unrelated), "图像压缩格式怎样选择编码算法？", 3)).isEmpty();
+    }
+
+    @Test
+    void keywordsCoverageQuestionsAndNegativeInstructionsStaySearchable() {
+        var scope = List.of(doc("scope", "本章没有介绍 RSA 如何加密消息。"));
+        assertThat(engine.search(scope, "RSA 加密消息", 3)).isNotEmpty();
+        assertThat(engine.search(scope, "本章是否介绍了 RSA 如何加密消息？", 3)).isNotEmpty();
+        assertThat(engine.search(List.of(doc("negative", "数据库不提供匿名访问，必须使用账号申请权限。")),
+                "数据库如何申请访问权限？", 3)).isNotEmpty();
+        assertThat(engine.search(List.of(doc("wrap", "本节不展开 TLS 的历史。\n配置 TLS 时需要\n检查证书。")),
+                "如何配置 TLS 并检查证书？", 3)).isNotEmpty();
+    }
+
+    @Test
     void identifierPresenceIsNotTreatedAsProofOfAnswerSupport() {
         // A disclaimer still mentions the identifier. This filter is not a
         // semantic entailment/negation classifier and must not claim otherwise.

@@ -209,10 +209,15 @@ def summaries(rows):
         group = [row for row in rows if row["split"] == split]
         supported = [row for row in group if row["supported"]]
         unsupported = [row for row in group if not row["supported"]]
+        first_hits = sum(row.get("hitAt1") is True for row in supported)
         hits = sum(row.get("hitAt3") is True for row in supported)
+        reciprocal_sum = sum(1 / row["firstRelevantRank"] for row in supported if row.get("firstRelevantRank"))
         empty = sum(row.get("correctEmpty") is True for row in unsupported)
-        result[split] = {"supportedQuestions": len(supported), "hitAt3Count": hits,
+        result[split] = {"supportedQuestions": len(supported), "hitAt1Count": first_hits,
+                         "hitAt1": first_hits / len(supported) if supported else None,
+                         "hitAt3Count": hits,
                          "hitAt3": hits / len(supported) if supported else None,
+                         "mrrAt3": reciprocal_sum / len(supported) if supported else None,
                          "unsupportedQuestions": len(unsupported), "unsupportedEmptyCount": empty,
                          "unsupportedFalsePositiveCount": sum(row.get("correctEmpty") is False for row in unsupported),
                          "requestErrors": sum("error" in row for row in group)}
@@ -259,9 +264,14 @@ def evaluate(client, data, split, report):
                             for key in ("score", "coverage")) and 0 <= hit["coverage"] <= 1, "Invalid score/coverage")
                 fresh = client.get(prefix(question["courseId"]) + "/sources/" + quote(source["chunkId"], safe=""))
                 require(fresh == source, "Source changed between search and citation read")
+            rank = None
+            if question["supported"]:
+                rank = next((index for index, hit in enumerate(hits, 1)
+                             if matches_gold(hit["source"], question["expectedSource"])), None)
             row.update({"status": result["status"], "top3": hits,
-                        "hitAt3": any(matches_gold(hit["source"], question["expectedSource"]) for hit in hits)
-                        if question["supported"] else None,
+                        "firstRelevantRank": rank,
+                        "hitAt1": rank == 1 if question["supported"] else None,
+                        "hitAt3": rank is not None if question["supported"] else None,
                         "correctEmpty": not hits if not question["supported"] else None})
         except EvaluationError as error:
             row["error"] = str(error)

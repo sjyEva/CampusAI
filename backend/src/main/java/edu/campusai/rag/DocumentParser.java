@@ -592,18 +592,37 @@ public class DocumentParser {
             if (Character.isHighSurrogate(text.charAt(hardEnd - 1))) {
                 hardEnd--;
             }
-            for (int index = hardEnd - 1; index >= start + MAX_CHUNK_CHARS / 2; index--) {
+            int minEnd = start + MAX_CHUNK_CHARS / 2;
+            for (int index = hardEnd - 1; index >= minEnd; index--) {
                 char character = text.charAt(index);
+                // Decimal points, versions and qualified names are not sentence breaks.
+                if (character == '.' && isTokenChar(text.charAt(index - 1)) && isTokenChar(text.charAt(index + 1))) {
+                    continue;
+                }
                 if ("。！？.!?;；\n".indexOf(character) >= 0) {
                     return index + 1;
                 }
             }
-            for (int index = hardEnd - 1; index >= start + MAX_CHUNK_CHARS / 2; index--) {
+            for (int index = hardEnd - 1; index >= minEnd; index--) {
                 if (Character.isWhitespace(text.charAt(index))) {
                     return index + 1;
                 }
             }
+            // Chinese text often has no spaces around identifiers. If one straddles the
+            // limit, move it to the next chunk, but keep a hard bound for oversized tokens.
+            if (isTokenChar(text.charAt(hardEnd))) {
+                for (int index = hardEnd - 1; index >= minEnd - 1; index--) {
+                    if (!isTokenChar(text.charAt(index))) {
+                        return index + 1;
+                    }
+                }
+            }
             return hardEnd;
+        }
+
+        private static boolean isTokenChar(char c) {
+            return c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9'
+                    || "._+#-/%％".indexOf(c) >= 0;
         }
 
         private void flush() {
