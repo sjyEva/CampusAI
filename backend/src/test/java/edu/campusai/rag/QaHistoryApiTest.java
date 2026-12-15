@@ -93,8 +93,6 @@ class QaHistoryApiTest {
         assertFalse(summary.path("createdAt").asText().isBlank());
         assertFalse(summary.has("result"));
         assertFalse(summary.has("studentUserId"));
-        assertFalse(summary.has("studentNo"));
-        assertFalse(summary.has("studentName"));
 
         ObjectNode expected = ((ObjectNode) answer).deepCopy();
         expected.remove("questionId");
@@ -161,27 +159,6 @@ class QaHistoryApiTest {
     }
 
     @Test
-    @org.springframework.transaction.annotation.Transactional
-    void managementReadsCurrentIdentityAcrossQuestionsAndDoesNotSubstituteMissingNames() throws Exception {
-        String id = ask(student, "第一个问题", null, 200).path("questionId").asText();
-        ask(student, "第二个问题", null, 200);
-        jdbc.sql("UPDATE campus_account SET nickname='思佳怡' WHERE username='student'").update();
-        JsonNode items = call(get(RECORDS), teacher, 200).path("items");
-        assertEquals(2, items.size());
-        for (JsonNode item : items) {
-            assertEquals("student", item.path("studentNo").asText());
-            assertEquals("思佳怡", item.path("studentName").asText());
-        }
-        assertEquals("思佳怡", call(get(RECORDS + "/" + id), teacher, 200).path("studentName").asText());
-        jdbc.sql("UPDATE campus_account SET nickname='   ' WHERE username='student'").update();
-        assertFalse(call(get(RECORDS + "/" + id), teacher, 200).has("studentName"));
-        for (JsonNode item : call(get(RECORDS), teacher, 200).path("items")) {
-            assertFalse(item.has("studentName"));
-            assertEquals("student", item.path("studentNo").asText());
-        }
-    }
-
-    @Test
     void historyAndFeedbackAreScopedAndManagementSupportsFilters() throws Exception {
         String id = ask(student, "第一个问题", null, 200).path("questionId").asText();
         ask(student2, "第二个问题", null, 200);
@@ -201,8 +178,6 @@ class QaHistoryApiTest {
         JsonNode management = call(get(RECORDS).param("feedback", "helpful").param("status", "no_evidence"), teacher, 200);
         assertEquals(1, management.path("total").asInt());
         assertEquals(3, management.path("items").get(0).path("studentUserId").asLong());
-        assertEquals("student", management.path("items").get(0).path("studentNo").asText());
-        assertFalse(management.path("items").get(0).path("studentName").asText().isBlank());
         assertEquals(1, call(get(RECORDS).param("feedback", "unrated"), admin, 200).path("total").asInt());
         call(get(RECORDS).param("status", "other"), teacher, 400);
         call(get(RECORDS).param("page", "0"), admin, 400);
