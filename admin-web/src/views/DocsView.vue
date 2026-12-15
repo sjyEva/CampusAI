@@ -51,15 +51,25 @@ const preview = ref(null)
 let previewUrl = ''
 let previewRequest = null
 let listRequest
+onBeforeUnmount(() => {
+  listRequest?.abort()
+  listRequest = undefined
+})
 
 onMounted(load)
 
 watch([visibleCourses, coursesLoading], () => {
-  if (!coursesLoading.value) refresh()
+  rows.value = []
+  chapter.value = '全部章节'
+  if (coursesLoading.value) listRequest?.abort()
+  else refresh()
 }, { deep: true, immediate: true })
 
-watch(uploadCourseId, () => {
-  if (uploadOpen.value) loadUploadChapters()
+watch([uploadOpen, () => uploadCourseId.value], ([open], _, onCleanup) => {
+  if (!open) return
+  const controller = new AbortController()
+  onCleanup(() => controller.abort())
+  loadUploadChapters(controller.signal)
 })
 
 function present(material, course, titles) {
@@ -176,22 +186,21 @@ function openUpload() {
   uploadChaptersError.value = ''
   uploadFile.value = null
   uploadOpen.value = true
-  loadUploadChapters()
 }
 
-async function loadUploadChapters() {
+async function loadUploadChapters(signal) {
   const courseId = uploadCourseId.value
   uploadChapterId.value = ''
   uploadChapters.value = []
   uploadChaptersError.value = ''
   if (!courseId) return
   try {
-    const result = await listChapters(getToken(), courseId)
-    if (uploadCourseId.value !== courseId) return
+    const result = await listChapters(getToken(), courseId, signal)
+    if (signal.aborted || uploadCourseId.value !== courseId) return
     uploadChapters.value = Array.isArray(result.data) ? result.data : []
     if (uploadChapters.value.length === 1) uploadChapterId.value = String(uploadChapters.value[0].id)
   } catch (error) {
-    if (uploadCourseId.value !== courseId) return
+    if (signal.aborted || uploadCourseId.value !== courseId) return
     uploadChaptersError.value = error.message || '章节读取失败'
   }
 }

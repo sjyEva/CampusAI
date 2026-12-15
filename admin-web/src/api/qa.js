@@ -1,4 +1,4 @@
-import request from './request.js'
+import request, { courseRead } from './request.js'
 
 const timeoutMs = 45000
 
@@ -11,7 +11,7 @@ export function listQaRecords(token, courseId, { page = 1, pageSize = 20, status
   const params = new URLSearchParams({ page: String(page), pageSize: String(pageSize) })
   if (status) params.set('status', status)
   if (feedback) params.set('feedback', feedback)
-  return request({ url: `${recordsPath(courseId)}?${params}`, token, signal, timeoutMs })
+  return courseRead({ url: `${recordsPath(courseId)}?${params}`, token, signal, timeoutMs })
 }
 
 export function getQaRecord(token, courseId, questionId, signal) {

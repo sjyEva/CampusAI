@@ -1,11 +1,11 @@
-import request, { ApiError } from './request.js'
+import request, { ApiError, courseRead } from './request.js'
 
 function coursePath(courseId, path) {
   return `/campusai/courses/${encodeURIComponent(courseId)}/rag${path}`
 }
 
 export function listCourseMaterials(token, courseId, signal) {
-  return request({ url: coursePath(courseId, '/materials'), token, signal })
+  return courseRead({ url: coursePath(courseId, '/materials'), token, signal })
 }
 
 export function materialUploadError(file) {

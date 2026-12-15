@@ -1,4 +1,4 @@
-import request from './request.js'
+import request, { courseRead } from './request.js'
 
 const timeoutMs = 45000
 
@@ -7,7 +7,7 @@ function coursePath(courseId, path) {
 }
 
 export function listQuestions(token, courseId, signal) {
-  return request({ url: coursePath(courseId, '/questions'), token, signal, timeoutMs })
+  return courseRead({ url: coursePath(courseId, '/questions'), token, signal, timeoutMs })
 }
 
 export function saveQuestion(token, courseId, id, form) {
@@ -32,7 +32,7 @@ export function deleteQuestion(token, courseId, id) {
 }
 
 export function listPracticeAttempts(token, courseId, signal) {
-  return request({
+  return courseRead({
     url: coursePath(courseId, '/practice-attempts'),
     token,
     signal,

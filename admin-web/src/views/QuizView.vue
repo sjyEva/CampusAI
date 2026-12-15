@@ -1,5 +1,5 @@
 <script setup>
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { listChapters } from '../api/courses.js'
 import { deleteQuestion, listPracticeAttempts, listQuestions, saveQuestion } from '../api/practice.js'
@@ -26,6 +26,10 @@ const chapters = ref([])
 const chaptersError = ref('')
 const typeText = { single: '单选', boolean: '判断' }
 let listRequest
+onBeforeUnmount(() => {
+  listRequest?.abort()
+  listRequest = undefined
+})
 
 function emptyForm(courseId = '') {
   return {
@@ -41,13 +45,20 @@ function emptyForm(courseId = '') {
 }
 
 watch([visibleCourses, coursesLoading], () => {
-  if (!coursesLoading.value) refresh()
+  rows.value = []
+  attempts.value = []
+  if (coursesLoading.value) listRequest?.abort()
+  else refresh()
 }, { deep: true, immediate: true })
 
 onMounted(load)
 
-watch(() => form.value.courseId, () => {
-  if (editing.value) loadChapters()
+watch([editing, () => form.value.courseId], ([open], [wasOpen], onCleanup) => {
+  if (!open) return
+  if (wasOpen) form.value.chapterId = ''
+  const controller = new AbortController()
+  onCleanup(() => controller.abort())
+  loadChapters(controller.signal)
 })
 
 watch(() => form.value.type, (type) => {
@@ -126,17 +137,17 @@ async function refresh() {
   }
 }
 
-async function loadChapters() {
+async function loadChapters(signal) {
   const courseId = form.value.courseId
   chapters.value = []
   chaptersError.value = ''
   if (!courseId) return
   try {
-    const result = await listChapters(getToken(), courseId)
-    if (form.value.courseId !== courseId) return
+    const result = await listChapters(getToken(), courseId, signal)
+    if (signal.aborted || form.value.courseId !== courseId) return
     chapters.value = Array.isArray(result.data) ? result.data : []
   } catch (error) {
-    if (form.value.courseId !== courseId) return
+    if (signal.aborted || form.value.courseId !== courseId) return
     chaptersError.value = error.message || '章节读取失败'
   }
 }
@@ -160,7 +171,6 @@ function openQuestion(row) {
     form.value = emptyForm(courseId)
   }
   editing.value = true
-  loadChapters()
 }
 
 function addOption() {
@@ -261,18 +271,22 @@ function optionText(item, index) {
       <el-button class="btn-ghost" @click="coursesError ? load({ force: true }) : refresh()">重新加载</el-button>
     </div>
     <div class="sheet">
-      <table class="data">
+      <table class="data quiz-table">
+        <colgroup>
+          <col><col style="width: 68px"><col style="width: 17%"><col style="width: 21%">
+          <col style="width: 10%"><col style="width: 160px">
+        </colgroup>
         <thead>
           <tr><th>题目</th><th>题型</th><th>课程</th><th>章节</th><th>答案</th><th>操作</th></tr>
         </thead>
         <tbody>
-          <tr v-if="!listing && !listError && rows.length === 0"><td colspan="6">这门课还没有题目。</td></tr>
+          <tr v-if="!coursesLoading && !coursesError && !listing && !listError && rows.length === 0"><td colspan="6">这门课还没有题目。</td></tr>
           <tr v-for="row in rows" :key="`${row.courseId}-${row.id}`">
-            <td>{{ row.content?.prompt }}</td>
+            <td class="clip" :title="row.content?.prompt">{{ row.content?.prompt }}</td>
             <td>{{ typeText[row.content?.type] || row.content?.type }}</td>
-            <td>{{ row.courseName }}</td>
-            <td>{{ row.chapterTitle || '不限章节' }}</td>
-            <td>{{ answerText(row) }}</td>
+            <td class="clip" :title="row.courseName">{{ row.courseName }}</td>
+            <td class="clip" :title="row.chapterTitle">{{ row.chapterTitle || '不限章节' }}</td>
+            <td class="clip" :title="answerText(row)">{{ answerText(row) }}</td>
             <td>
               <button class="link" type="button" :disabled="busy" @click="openQuestion(row)">编辑</button>
               <button class="link" type="button" :disabled="busy" @click="deleteRow = row">删除</button>
@@ -285,16 +299,21 @@ function optionText(item, index) {
     <section class="block">
       <h3>学生作答</h3>
       <div class="sheet">
-        <table class="data">
+        <table class="data quiz-table">
+          <colgroup>
+            <col style="width: 110px"><col style="width: 16%"><col>
+            <col style="width: 48px"><col style="width: 64px">
+            <col style="width: 108px"><col style="width: 84px">
+          </colgroup>
           <thead>
             <tr><th>学生</th><th>课程</th><th>章节</th><th>成绩</th><th>对题</th><th>时间</th><th>操作</th></tr>
           </thead>
           <tbody>
-            <tr v-if="!listing && attempts.length === 0"><td colspan="7">还没有学生提交练习。</td></tr>
+            <tr v-if="!coursesLoading && !coursesError && !listing && !listError && attempts.length === 0"><td colspan="7">还没有学生提交练习。</td></tr>
             <tr v-for="row in attempts" :key="row.id">
-              <td>{{ row.studentUsername }}</td>
-              <td>{{ row.courseName }}</td>
-              <td>{{ row.chapterTitle || '全部章节' }}</td>
+              <td class="clip" :title="row.studentUsername">{{ row.studentUsername }}</td>
+              <td class="clip" :title="row.courseName">{{ row.courseName }}</td>
+              <td class="clip" :title="row.chapterTitle">{{ row.chapterTitle || '全部章节' }}</td>
               <td>{{ row.score }}</td>
               <td>{{ row.correct }}/{{ row.total }}</td>
               <td>{{ formatWhen(row.createdAt) }}</td>
@@ -370,3 +389,18 @@ function optionText(item, index) {
     </el-dialog>
   </div>
 </template>
+
+<style scoped>
+table.data.quiz-table {
+  min-width: 0;
+  table-layout: fixed;
+}
+.quiz-table th,
+.quiz-table td {
+  padding-inline: clamp(4px, 0.6vw, 9px);
+}
+.quiz-table .clip {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+</style>

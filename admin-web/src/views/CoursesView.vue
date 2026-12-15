@@ -1,5 +1,5 @@
 <script setup>
-import { ref, watch } from 'vue'
+import { onBeforeUnmount, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import {
   createChapter,
@@ -43,6 +43,12 @@ const chapterCounts = ref({})
 const owners = ref({})
 const invitations = ref({})
 let countRequest = 0
+let countController
+onBeforeUnmount(() => {
+  countRequest++
+  countController?.abort()
+  cancelChapterRequest()
+})
 const joinOpen = ref(false)
 const joinCourse = ref(null)
 
@@ -59,6 +65,9 @@ function isAdmin() {
 }
 
 async function recount() {
+  countController?.abort()
+  countController = new AbortController()
+  const { signal } = countController
   const request = ++countRequest
   const token = getToken()
   const materials = {}
@@ -66,19 +75,19 @@ async function recount() {
   const ownerMap = {}
   await Promise.all(visibleCourses.value.map(async (course) => {
     try {
-      const result = await listCourseMaterials(token, course.id)
+      const result = await listCourseMaterials(token, course.id, signal)
       materials[course.id] = Array.isArray(result.data) ? result.data.length : 0
     } catch {
       materials[course.id] = '—'
     }
     try {
-      const result = await listChapters(token, course.id)
+      const result = await listChapters(token, course.id, signal)
       chapterMap[course.id] = Array.isArray(result.data) ? result.data.length : 0
     } catch {
       chapterMap[course.id] = '—'
     }
     try {
-      const result = await getCourseManagement(token, course.id)
+      const result = await getCourseManagement(token, course.id, signal)
       if (request !== countRequest || token !== getToken()) return
       ownerMap[course.id] = result.data.teacherUsername
       invitations.value[course.id] = { code: result.data.joinCode }
@@ -375,7 +384,7 @@ async function makeJoinCode() {
     <el-button class="btn-ghost" @click="load">重新加载</el-button>
   </div>
   <div v-else class="sheet">
-  <table class="data">
+  <table class="data course-list">
     <thead>
       <tr><th>课程</th><th>编号</th><th>负责人</th><th>章节</th><th>资料</th><th>加入码</th><th>操作</th></tr>
     </thead>
@@ -384,9 +393,9 @@ async function makeJoinCode() {
         <td colspan="7">当前账号在此范围内没有可见课程。</td>
       </tr>
       <tr v-for="course in visibleCourses" :key="course.id">
-        <td>{{ course.name }}</td>
-        <td>{{ course.courseCode }}</td>
-        <td>{{ ownerLabel(course) }}</td>
+        <td :title="course.name">{{ course.name }}</td>
+        <td :title="course.courseCode">{{ course.courseCode }}</td>
+        <td :title="ownerLabel(course)">{{ ownerLabel(course) }}</td>
         <td>{{ chapterCounts[course.id] ?? '—' }}</td>
         <td>{{ materialCounts[course.id] ?? '—' }}</td>
         <td>

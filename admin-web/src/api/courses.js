@@ -1,4 +1,4 @@
-import request from './request.js'
+import request, { courseRead } from './request.js'
 
 export function listCourses(token, signal) {
   return request({ url: '/campusai/courses', token, signal })
@@ -9,11 +9,11 @@ export function getCourse(token, id, signal) {
 }
 
 export function listChapters(token, id, signal) {
-  return request({ url: `/campusai/courses/${encodeURIComponent(id)}/chapters`, token, signal })
+  return courseRead({ url: `/campusai/courses/${encodeURIComponent(id)}/chapters`, token, signal })
 }
 
-export function getCourseManagement(token, id) {
-  return request({ url: `/campusai/courses/${encodeURIComponent(id)}/management`, token })
+export function getCourseManagement(token, id, signal) {
+  return courseRead({ url: `/campusai/courses/${encodeURIComponent(id)}/management`, token, signal })
 }
 
 export function createCourse(token, form) {
