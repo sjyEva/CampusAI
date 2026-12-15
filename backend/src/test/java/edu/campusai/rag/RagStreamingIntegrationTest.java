@@ -100,6 +100,22 @@ class RagStreamingIntegrationTest {
         } finally { PROVIDER.release.countDown(); }
     }
 
+    @Test void inventedNumberWithRealQuoteIsAbsentFromTheFinalStreamResult() throws Exception {
+        PROVIDER.mode.set("unsupported-number");
+        PROVIDER.release.countDown();
+        try (var input = open("残差连接")) {
+            List<Event> events = remaining(input);
+            assertTrue(events.stream().anyMatch(e -> e.name.equals("delta") && e.data.toString().contains("97%")));
+            Event done = events.stream().filter(e -> e.name.equals("done")).findFirst().orElseThrow();
+            assertEquals("retrieval_only", done.data.path("status").asText());
+            assertEquals("invalid_citation", done.data.path("reason").asText());
+            assertEquals(ORIGINAL, done.data.path("evidence").get(0).path("source").path("text").asText());
+            assertFalse(done.data.toString().contains("97%"));
+            assertTrue(done.data.path("claims").isEmpty());
+            assertTrue(done.data.path("citations").isEmpty());
+        }
+    }
+
     @Test void providerAbstentionReturnsNoEvidenceWhileRetainingRelatedOriginals() throws Exception {
         PROVIDER.mode.set("abstain");
         try (var input = open("残差连接")) {
@@ -250,7 +266,8 @@ class RagStreamingIntegrationTest {
                         } else {
                             delta(out, "{\"claims\":[{\"text\":\"残差"); release.await(6, TimeUnit.SECONDS);
                             String quote = mode.get().equals("invalid") ? "找不到的引文" : evidence.path("text").asText();
-                            delta(out, "连接有助于训练。\",\"chunkId\":" + json.writeValueAsString(evidence.path("id").asText()) + ",\"quote\":" + json.writeValueAsString(quote) + "}]}");
+                            String ending = mode.get().equals("unsupported-number") ? "连接使准确率达到97%" : "连接有助于训练";
+                            delta(out, ending + "。\",\"chunkId\":" + json.writeValueAsString(evidence.path("id").asText()) + ",\"quote\":" + json.writeValueAsString(quote) + "}]}");
                         }
                         out.write("data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n".getBytes(StandardCharsets.UTF_8)); out.flush();
                     } catch (InterruptedException exception) { Thread.currentThread().interrupt(); }

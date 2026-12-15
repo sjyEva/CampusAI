@@ -48,6 +48,17 @@ public class Bm25Engine {
             "(?<![A-Za-z0-9_+#])[A-Za-z][A-Za-z0-9]*(?:[./_\\-][A-Za-z0-9]+|[+#]+[A-Za-z0-9]*)*(?![A-Za-z0-9_+#])");
     private static final Pattern NAMED_VERSION = Pattern.compile(
             "(?<![A-Za-z0-9_])([A-Za-z][A-Za-z0-9+#._-]*)[ \\t]+([vV]?\\d+(?:\\.\\d+)*)(?![A-Za-z0-9_])");
+    private static final Pattern HOW_TO = Pattern.compile("如何|怎样|怎么");
+    // A contrast or English sentence boundary can end an omission without a comma.
+    private static final Pattern SCOPE_BREAK = Pattern.compile("(?<!不)但|而是|却|然而|\\.(?=\\s)");
+    // Capture the omission itself. An introductory topic is part of the scope
+    // statement, not an independent explanation of the requested procedure.
+    private static final Pattern SCOPE_EXCLUSION = Pattern.compile(
+            "(?:本(?:章|节|段|文|页|资料|讲义|课程|课件)|此处)"
+                    + "(?:(?:仅|只|主要)?(?:讲解|介绍|说明|给出|讨论|关注|描述|涵盖)[^，,。；;！？!?\\n]*[，,])?\\h*"
+                    + "((?:不|未|没有)(?:给出|介绍|涉及|展开|提供|解释|讨论|涵盖|讲解|描述|列出|包含)"
+                    + "[^，,。；;！？!?\\n]*"
+                    + "(?:[，,]\\h*(?:不能|不可|无法)[^，,。；;！？!?\\n]*(?:推断|推导|得出|确定|判断)[^，,。；;！？!?\\n]*)?)");
     // Reviewed full-name/identifier equivalence, not a general synonym guess.
     // Use the same canonical token for scoring and mandatory identifier checks.
     // Generic processor names, other acronyms and versions remain distinct.
@@ -104,6 +115,7 @@ public class Bm25Engine {
         }
         var evidenceRequirement = CandidateEvidenceConstraints.forQuery(query,
                 text -> tokenize(text, analyzer));
+        boolean howTo = HOW_TO.matcher(query).find() && !CandidateEvidenceConstraints.asksAboutCoverage(query);
 
         List<IndexedDocument> index = new ArrayList<>(documents.size());
         Map<String, Integer> documentFrequencies = new HashMap<>();
@@ -129,7 +141,8 @@ public class Bm25Engine {
             }
             index.add(new IndexedDocument(document.id(), frequencies, tokens.size(),
                     identifiers.isEmpty() || identifierInventory(document.text()).containsAll(identifiers),
-                    evidenceRequirement.evaluate(document.text()).accepted()));
+                    evidenceRequirement.evaluate(document.text()).accepted()
+                            && (!howTo || supportsMethod(document.text(), queryTerms, identifiers, analyzer))));
             totalLength += tokens.size();
         }
         if (index.isEmpty()) {
@@ -163,6 +176,35 @@ public class Bm25Engine {
                 .sorted(Comparator.comparingDouble(Hit::score).reversed().thenComparing(Hit::id))
                 .limit(limit)
                 .toList();
+    }
+
+    // A paragraph saying which topics it omits cannot supply method evidence
+    // just by naming them. Keep the original BM25 score and source text, and
+    // recheck lexical support only when such a statement actually occurs.
+    private boolean supportsMethod(String text, Set<String> queryTerms, Set<String> identifiers,
+                                   SmartChineseAnalyzer analyzer) {
+        Matcher exclusions = SCOPE_EXCLUSION.matcher(text);
+        if (!exclusions.find()) return true;
+        // Mark boundaries only in this local evidence check, never in the source.
+        exclusions.reset(SCOPE_BREAK.matcher(text).replaceAll("。$0"));
+        // An unrelated omission should not change eligibility of other topics.
+        boolean relevant = false;
+        while (exclusions.find()) {
+            if (tokenize(exclusions.group(1), analyzer).stream().anyMatch(queryTerms::contains)) {
+                relevant = true;
+                break;
+            }
+        }
+        if (!relevant) return true;
+        String remaining = exclusions.replaceAll(" ");
+        // Preserve PDF line wraps and headings, separating complete paragraphs.
+        for (String paragraph : remaining.split("(?<=[。！？!?])\\s*\\n")) {
+            if (!identifiers.isEmpty() && !identifierInventory(paragraph).containsAll(identifiers)) continue;
+            Set<String> terms = new HashSet<>(tokenize(paragraph, analyzer));
+            terms.retainAll(queryTerms);
+            if ((double) terms.size() / queryTerms.size() >= minimumCoverage) return true;
+        }
+        return false;
     }
 
     /**

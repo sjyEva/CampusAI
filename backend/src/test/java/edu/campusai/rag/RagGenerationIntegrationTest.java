@@ -138,6 +138,27 @@ class RagGenerationIntegrationTest {
     }
 
     @Test
+    void providerTimeoutReturnsOnlyCurrentEvidence() throws Exception {
+        uploadAndPublish(1, "notes.txt", TEXT);
+        Gate gate = new Gate();
+        PROVIDER.gate.set(gate);
+        try {
+            JsonNode response = ask("残差连接");
+            assertEquals(0, gate.entered.getCount());
+            assertEquals(200, response.path("code").asInt());
+            JsonNode result = response.path("data");
+            assertEquals("retrieval_only", result.path("status").asText());
+            assertEquals("timeout", result.path("reason").asText());
+            assertEquals(TEXT, result.path("evidence").get(0).path("source").path("text").asText());
+            assertTrue(result.path("claims").isEmpty());
+            assertTrue(result.path("citations").isEmpty());
+            assertFalse(result.path("answer").asText().contains(GENERATED));
+        } finally {
+            gate.release.countDown();
+        }
+    }
+
+    @Test
     void unpublishedSourcesAreDiscardedAfterModelReturns() throws Exception {
         String material = uploadAndPublish(1, "notes.txt", TEXT);
         JsonNode result = askDuring(() -> publication(1, material, false));

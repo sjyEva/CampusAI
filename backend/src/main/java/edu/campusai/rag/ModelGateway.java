@@ -54,6 +54,8 @@ public class ModelGateway {
             不使用外部知识，不编造资料或来源。不要调用工具，不要输出链接、HTML、Markdown、引用编号或代码围栏。
             仅返回 JSON 对象：{"claims":[{"text":"一条有依据的说明","chunkId":"本次证据ID","quote":"支持该说明的连续原文"}]}。
             每条说明必须只有一个证据 ID；quote 必须是不少于四个字符的逐字连续原文，并且足以支持说明。
+            每条说明只陈述一个结论，保留适用对象和条件。数字、正负号、数量级和单位必须在同一条 quote 中完整出现。
+            不要自行推算、换算单位或把其他对象的数字移入本条。优先引用包含条件和结论的完整原句。
             最多八条说明。每条 text 不超过 1200 字符。不要自行添加 [1] 等引用编号，服务端会生成。
             原文不足以回答时返回 {"claims":[]}。不要补充任何 JSON 之外的文字。
             """;
@@ -330,9 +332,14 @@ public class ModelGateway {
         try {
             JsonNode envelope = json.reader().with(DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
                     .with(JsonParser.Feature.STRICT_DUPLICATE_DETECTION).readTree(response);
-            JsonNode choice = envelope.path("choices").path(0);
+            JsonNode choices = envelope.path("choices");
+            if (envelope.hasNonNull("error") || !choices.isArray() || choices.size() != 1) {
+                return fallback("invalid_response");
+            }
+            JsonNode choice = choices.get(0);
             if (!"stop".equals(choice.path("finish_reason").asText())
-                    || choice.path("message").hasNonNull("tool_calls")) {
+                    || choice.path("message").hasNonNull("tool_calls")
+                    || choice.path("message").hasNonNull("function_call")) {
                 return fallback("invalid_response");
             }
             JsonNode content = choice.path("message").path("content");
@@ -371,6 +378,9 @@ public class ModelGateway {
                 if (text.isBlank() || text.length() > 1200 || text.matches("(?s).*[\\[\\]【】<>].*")
                         || text.codePoints().anyMatch(c -> Character.isISOControl(c) && c != '\n' && c != '\t')) {
                     return fallback("invalid_response");
+                }
+                if (!ClaimQuantities.supported(text, source, quoteStart, quoteEnd)) {
+                    return fallback("invalid_citation");
                 }
                 if (!ids.contains(id)) ids.add(id);
                 sentences.add(text + " [" + (ids.indexOf(id) + 1) + "]");

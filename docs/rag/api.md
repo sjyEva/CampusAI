@@ -12,7 +12,7 @@
 | `POST /materials` | multipart `file`，可选 `chapterId` | 新建并同步解析；仅负责课程的教师/管理员；无效章节拒绝且不创建资料 |
 | `PATCH /materials/{id}/chapter` | `{"chapterId":102,"expectedVersion":1}`；两字段必填，`chapterId:null` 清除关联 | 同课程章节归属；仅管理者；保留资料 UUID、内容版本和引用 |
 | `PUT /materials/{id}` | multipart `file`；query `version` | 替换内容；变更后须重新发布；仅管理者 |
-| `POST /materials/{id}/reprocess` | query `version` | 重处理保存的文件；同内容成功状态幂等；仅管理者 |
+| `POST /materials/{id}/reprocess` | query `version` | 重处理保存的文件，当前解析版本且同内容成功时幂等；仅管理者 |
 | `PATCH /materials/{id}/publication` | `{"published":true,"expectedVersion":1}`，严格布尔值和正整数 | 发布/下架后资料状态；仅管理者 |
 | `DELETE /materials/{id}` | query `version` | 删除资料与片段；仅管理者 |
 | `GET /materials/{id}/file` | query `version`，可选请求头 `Range` | 完整附件返回 200，单字节范围返回 206。学生只能访问当前已发布且 READY 的资料 |
@@ -149,7 +149,9 @@ PPT/PPTX 使用 `slideNumber`（原文件实际从 1 开始的幻灯片序号）
 
 上述是字段结构示例，实际回退响应的 `evidence` 包含真实 `SearchHit`。`generated` 时 `answer` 内的 `[1]` 对应 `citations[0]`，引用只由服务端从本次候选映射；前端必须按纯文本显示回答和原文，不能直接插入 HTML。
 
-`generated` 还返回逐条声明 `claims`，各项为 `{"text":"说明正文","citationNumber":1,"chunkId":"片段UUID","quote":"经校验的逐字引文","quoteStart":0,"quoteEnd":8}`。索引是原片段 `text` 的 UTF-16 左闭右开范围，Java 的 `substring` 和 JavaScript 的 `slice` 可直接核对；不是页内字符坐标。重复引文定位到第一次出现，不拆开 Unicode 代理对。引文至少四个 Unicode 码点，任一声明不合法时整次回退，所有 `claims` 为空。前端展示每条说明与引文，展开来源时重新授权并核对 `fresh.text.slice(quoteStart,quoteEnd)===quote` 后才高亮。引文可核对仍不代表说明获得语义支持。
+`generated` 还返回逐条声明 `claims`，各项为 `{"text":"说明正文","citationNumber":1,"chunkId":"片段UUID","quote":"经校验的逐字引文","quoteStart":0,"quoteEnd":8}`。索引是原片段 `text` 的 UTF-16 左闭右开范围，Java 的 `substring` 和 JavaScript 的 `slice` 可直接核对；不是页内字符坐标。重复引文定位到第一次出现，不拆开 Unicode 代理对。引文至少四个 Unicode 码点，任一声明不合法时整次回退，所有 `claims` 为空。前端展示每条说明与引文，展开来源时重新授权并核对 `fresh.text.slice(quoteStart,quoteEnd)===quote` 后才高亮。
+
+同步问答与流式终态都按单条声明核验常见阿拉伯数字和单位。即使同一片段中有“乙的命中率为 97%”，也不能在只引用“甲的命中率为 72%”时把甲写成 97%。单位或数字缺少对应依据时，整次返回 `retrieval_only/invalid_citation`，`claims`、`citations` 均为空，`evidence` 仅保留当前仍有权访问的检索片段。流式端必须用 `done` 整体替换草稿。数值匹配不能验证结论方向、对象和因果关系，仍须展示原文供核对。见[检查范围和用例](week4/README.md)。
 
 | status | 含义与界面行为 |
 | --- | --- |
@@ -162,7 +164,7 @@ PPT/PPTX 使用 `slideNumber`（原文件实际从 1 开始的幻灯片序号）
 
 ## 并发和数据库交接
 
-新增 `rag_chunk_location(chunk_id, slide_number, sheet_name, cell_range)`，`chunk_id` 为主键并外键关联 `rag_chunk(id) ON DELETE CASCADE`。启动脚本自动补建，查询使用 LEFT JOIN 兼容旧片段；更换资料、重处理或删除会在原事务中删除对应位置。正式环境的 F 需先落地同一建表语句并验证 MySQL，不要将幻灯片或单元格位置塞入 PDF/段落字段。当前解析契约版本 `office-v2-smartcn-v1`，旧解析版本主动重处理会递增版本并撤下，需核对后重新发布。
+新增 `rag_chunk_location(chunk_id, slide_number, sheet_name, cell_range)`，`chunk_id` 为主键并外键关联 `rag_chunk(id) ON DELETE CASCADE`。启动脚本自动补建，查询使用 LEFT JOIN 兼容旧片段；更换资料、重处理或删除会在原事务中删除对应位置。正式环境的 F 需先落地同一建表语句并验证 MySQL，不要将幻灯片或单元格位置塞入 PDF/段落字段。当前解析契约版本为 `office-v3-smartcn-v1`。正常读取不触发升级。旧版本主动重处理或 PUT 同名同内容文件时会重建片段、递增版本并撤下，核对后需重新发布。
 
 上传、文件替换和重处理的服务入口需要在外层数据库事务之外调用。后端在锁外准备文件和解析结果，再用短 READ_COMMITTED 事务核对权限与版本并提交。发布、下架、章节关联和删除只锁定必要的元数据。旧客户端省略版本时，替换使用本次上传的文件，重处理使用提交时仍为当前版本的原件。若重处理期间文件被替换，会丢弃旧结果并重读，最多尝试三次，持续换版返回 409。显式指定版本的请求遇到换版直接返回 409。问答编排本身不持有数据库事务，模型结束后重新读取课程权限及候选资格。
 

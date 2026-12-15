@@ -107,6 +107,45 @@ class RagApiTest {
     }
 
     @Test
+    void legacyChunksStayPublishedUntilExplicitReprocessingAndThenUpgradeOnlyOnce() throws Exception {
+        String prefix = "课".repeat(DocumentParser.MAX_CHUNK_CHARS - 3);
+        String suffix = "75%，" + TEXT;
+        String id = upload("lesson.txt", (prefix + "93." + suffix).getBytes(StandardCharsets.UTF_8)).path("id").asText();
+        String path = BASE + "/materials/" + id;
+        publish(id, true);
+        // Recreate the v2 boundary at the decimal point, keeping the original bytes and SHA-256.
+        jdbc.sql("UPDATE rag_material SET parser_version='office-v2-smartcn-v1' WHERE id=?").param(id).update();
+        jdbc.sql("UPDATE rag_chunk SET text=? WHERE material_id=? AND ordinal=1").param(prefix + "93.").param(id).update();
+        jdbc.sql("UPDATE rag_chunk SET text=? WHERE material_id=? AND ordinal=2").param(suffix).param(id).update();
+
+        JsonNode oldSource = search().path("hits").get(0).path("source");
+        String oldId = oldSource.path("chunkId").asText();
+        assertEquals(1, oldSource.path("version").asInt());
+        assertEquals(suffix, data(get(BASE + "/sources/" + oldId), student).path("text").asText());
+        assertTrue(data(get(path), student).path("published").asBoolean());
+
+        JsonNode rebuilt = data(post(path + "/reprocess").param("version", "1"), teacher);
+        assertEquals(2, rebuilt.path("version").asInt());
+        assertEquals("READY", rebuilt.path("parseStatus").asText());
+        assertFalse(rebuilt.path("published").asBoolean());
+        assertEquals(RagMaterialService.PARSER_VERSION,
+                jdbc.sql("SELECT parser_version FROM rag_material WHERE id=?").param(id).query(String.class).single());
+        assertTrue(search().path("hits").isEmpty());
+        check(get(BASE + "/sources/" + oldId), student, 404);
+        check(post(path + "/reprocess").param("version", "1"), teacher, 409);
+
+        publish(id, true);
+        JsonNode current = search().path("hits").get(0).path("source");
+        assertEquals("93." + suffix, current.path("text").asText());
+        assertNotEquals(oldId, current.path("chunkId").asText());
+        check(get(BASE + "/sources/" + oldId), student, 404);
+        JsonNode retry = data(post(path + "/reprocess").param("version", "2"), teacher);
+        assertEquals(2, retry.path("version").asInt());
+        assertTrue(retry.path("published").asBoolean());
+        assertEquals(current, data(get(BASE + "/sources/" + current.path("chunkId").asText()), student));
+    }
+
+    @Test
     void malformedReplacementLeavesFailedStateAndNoOldOrPartialChunks() throws Exception {
         String id = upload("lesson.txt", TEXT.getBytes(StandardCharsets.UTF_8)).path("id").asText();
         publish(id, true);

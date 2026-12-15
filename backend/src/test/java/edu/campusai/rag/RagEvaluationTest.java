@@ -13,6 +13,7 @@ import java.util.ArrayList;
 import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -20,6 +21,19 @@ import static org.assertj.core.api.Assertions.assertThat;
 /** Fixed developer-authored diagnostic set, not an independently held-out benchmark. */
 class RagEvaluationTest {
     private static final String QUESTIONS_SHA256 = "db2a6a4c442d2098683d68290e97483720d581ac361c2aabe04665ee5863e616";
+
+    @Test
+    void scoresOnlyTheFirstMatchingChunkAndKeepsMissesInTheDenominator() {
+        List<String> gold = List.of("a", "b");
+        Totals totals = new Totals();
+        assertThat(totals.recordSupported(List.of("b", "a"), gold)).isEqualTo(1);
+        assertThat(totals.recordSupported(List.of("x", "a", "b"), gold)).isEqualTo(2);
+        assertThat(totals.recordSupported(List.of("x", "y", "b"), gold)).isEqualTo(3);
+        assertThat(totals.recordSupported(List.of(), gold)).isNull();
+        assertThat(totals.firstHits).isEqualTo(1);
+        assertThat(totals.hits).isEqualTo(3);
+        assertThat(totals.mrrAt3()).isEqualTo((1 + 0.5 + 1.0 / 3) / 4);
+    }
 
     @Test
     void recordsFrozenFortyQuestionEvaluationUsingTheProductionParserAndRanker() throws Exception {
@@ -80,12 +94,9 @@ class RagEvaluationTest {
             long queryStarted = System.nanoTime();
             List<Bm25Engine.Hit> hits = engine.search(documents.get(courseId), question.path("question").asText(), 3);
             double elapsedMs = (System.nanoTime() - queryStarted) / 1_000_000.0;
-            boolean hitAt3 = supported && hits.stream().anyMatch(hit -> goldChunkIds.contains(hit.id()));
+            Integer rank = null;
             if (supported) {
-                summary.supported++;
-                if (hitAt3) {
-                    summary.hits++;
-                }
+                rank = summary.recordSupported(hits.stream().map(Bm25Engine.Hit::id).toList(), goldChunkIds);
             } else {
                 summary.unsupported++;
                 if (hits.isEmpty()) {
@@ -102,7 +113,9 @@ class RagEvaluationTest {
             row.put("expectedQuote", supported ? quote : null);
             row.put("goldChunkIds", goldChunkIds);
             row.put("top3", hits);
-            row.put("hitAt3", supported ? hitAt3 : null);
+            row.put("firstRelevantRank", rank);
+            row.put("hitAt1", supported ? rank != null && rank == 1 : null);
+            row.put("hitAt3", supported ? rank != null : null);
             row.put("emptyOnUnsupported", supported ? null : hits.isEmpty());
             row.put("elapsedMs", elapsedMs);
             results.add(row);
@@ -123,8 +136,12 @@ class RagEvaluationTest {
         Map<String, Object> splitSummaries = new LinkedHashMap<>();
         for (Map.Entry<String, Totals> entry : totals.entrySet()) {
             Totals count = entry.getValue();
-            splitSummaries.put(entry.getKey(), Map.of("supportedQuestions", count.supported, "hitAt3Count", count.hits,
+            splitSummaries.put(entry.getKey(), Map.of("supportedQuestions", count.supported,
+                    "hitAt1Count", count.firstHits,
+                    "hitAt1", count.supported == 0 ? 0 : (double) count.firstHits / count.supported,
+                    "hitAt3Count", count.hits,
                     "hitAt3", count.supported == 0 ? 0 : (double) count.hits / count.supported,
+                    "mrrAt3", count.mrrAt3(),
                     "unsupportedQuestions", count.unsupported, "unsupportedEmptyCount", count.correctEmpty,
                     "unsupportedFalsePositiveCount", count.unsupported - count.correctEmpty));
         }
@@ -151,21 +168,25 @@ class RagEvaluationTest {
         text.append("运行时间：").append(report.get("executedAt")).append("。\n\n")
                 .append(report.get("provenance")).append("\n\n")
                 .append("本次只评估真实解析及 BM25 检索，不代表生成答案正确率或真实模型供应商可用性。")
-                .append("命中要求前三个片段包含标注原文且段落范围覆盖标注位置。无依据题单独统计，未计入 Hit@3 分母。\n\n")
-                .append("| 集合 | 有依据题 Hit@3 | 无依据题返回空结果 | 无依据题误召回 |\n|---|---|---|---|\n");
+                .append("命中要求片段包含标注原文且段落范围覆盖标注位置。Hit@1、Hit@3 和 MRR@3 均按有依据题计算。")
+                .append("MRR@3 取前三条中首个命中排名的倒数再求平均，未命中计 0。\n\n")
+                .append("| 集合 | Hit@1 | Hit@3 | MRR@3 | 无依据题返回空结果 | 无依据题误召回 |\n|---|---|---|---|---|---|\n");
         for (Map.Entry<String, Totals> entry : totals.entrySet()) {
             Totals count = entry.getValue();
-            text.append("| ").append(entry.getKey()).append(" | ").append(count.hits).append("/")
-                    .append(count.supported).append(" | ").append(count.correctEmpty).append("/")
+            text.append("| ").append(entry.getKey()).append(" | ").append(count.firstHits).append("/")
+                    .append(count.supported).append(" | ").append(count.hits).append("/").append(count.supported)
+                    .append(" | ").append(String.format(Locale.ROOT, "%.4f", count.mrrAt3()))
+                    .append(" | ").append(count.correctEmpty).append("/")
                     .append(count.unsupported).append(" | ").append(count.unsupported - count.correctEmpty).append(" |\n");
         }
         text.append("\n参数：k1=1.2，b=0.75，最低检索词覆盖率=0.5，片段上限=700 字符，TopK=3。\n\n")
                 .append("片段数量：").append(report.get("chunkCounts")).append("。语料规模较小且由开发者自编，结果只证明本固定样例的行为，不外推到真实课程效果。\n\n")
-                .append("| 编号 | 集合 | 问题 | 有依据 | 命中 / 正确空结果 |\n|---|---|---|---|---|\n");
+                .append("| 编号 | 集合 | 问题 | 有依据 | 首次命中排名 | 命中 / 正确空结果 |\n|---|---|---|---|---|---|\n");
         for (Map<String, Object> row : results) {
             boolean supported = (boolean) row.get("supported");
             text.append("| ").append(row.get("id")).append(" | ").append(row.get("split")).append(" | ")
                     .append(row.get("question")).append(" | ").append(supported ? "是" : "否").append(" | ")
+                    .append(row.get("firstRelevantRank") == null ? "—" : row.get("firstRelevantRank")).append(" | ")
                     .append(supported ? row.get("hitAt3") : row.get("emptyOnUnsupported")).append(" |\n");
         }
         text.append("\n逐题原文、来源片段编号、得分、检索词覆盖率和耗时见同目录 JSON。词项覆盖只是词面启发式；相关术语出现并不保证资料回答了问题。\n");
@@ -181,8 +202,29 @@ class RagEvaluationTest {
 
     private static class Totals {
         private int supported;
+        private int firstHits;
         private int hits;
+        private double reciprocalSum;
         private int unsupported;
         private int correctEmpty;
+
+        private Integer recordSupported(List<String> top3, List<String> goldChunkIds) {
+            supported++;
+            for (int i = 0; i < top3.size(); i++) {
+                if (goldChunkIds.contains(top3.get(i))) {
+                    if (i == 0) {
+                        firstHits++;
+                    }
+                    hits++;
+                    reciprocalSum += 1.0 / (i + 1);
+                    return i + 1;
+                }
+            }
+            return null;
+        }
+
+        private double mrrAt3() {
+            return supported == 0 ? 0 : reciprocalSum / supported;
+        }
     }
 }

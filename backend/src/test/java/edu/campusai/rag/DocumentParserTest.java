@@ -20,6 +20,8 @@ import org.apache.poi.xwpf.usermodel.XWPFDocument;
 import org.apache.poi.xwpf.usermodel.XWPFParagraph;
 import org.apache.poi.xwpf.usermodel.XWPFTable;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -108,6 +110,42 @@ class DocumentParserTest {
             assertEquals(1, chunk.paragraphStart());
             assertEquals(1, chunk.paragraphEnd());
         }
+    }
+
+    @Test
+    void sentenceBreakTakesPriorityOverDecimalAndIdentifierDots() {
+        String first = "讲义".repeat(220) + "See the summary.";
+        String next = "圆周率约为3.14，安装JDK17.0.12后引入org.apache.lucene包" + "示例".repeat(150);
+        List<ParsedChunk> chunks = parser.parse("lecture.txt", (first + next).getBytes(StandardCharsets.UTF_8));
+
+        assertEquals(List.of(first, next), chunks.stream().map(ParsedChunk::text).toList());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"CPU2_cache", "C++17", "JDK17.0.12", "org.apache.lucene", "TCP/IP", "93.75%"})
+    void keepsTechnicalTokensIntactAtEveryInternalCut(String token) {
+        for (int cut = 1; cut < token.length(); cut++) {
+            String prefix = "课".repeat(DocumentParser.MAX_CHUNK_CHARS - cut);
+            String suffix = token + "的说明";
+            List<ParsedChunk> chunks = parser.parse("lecture.txt",
+                    ("\n" + prefix + suffix).getBytes(StandardCharsets.UTF_8));
+
+            assertEquals(List.of(prefix, suffix), chunks.stream().map(ParsedChunk::text).toList(), "cut " + cut);
+            for (ParsedChunk chunk : chunks) {
+                assertEquals(2, chunk.paragraphStart());
+                assertEquals(2, chunk.paragraphEnd());
+            }
+        }
+    }
+
+    @Test
+    void tokenLongerThanTheLimitStillMakesProgressWithoutOverlap() {
+        String text = "abc.".repeat(DocumentParser.MAX_CHUNK_CHARS) + "尾";
+        List<ParsedChunk> chunks = parser.parse("long.txt", text.getBytes(StandardCharsets.UTF_8));
+
+        assertEquals(5, chunks.size());
+        assertEquals(text, String.join("", chunks.stream().map(ParsedChunk::text).toList()));
+        assertTrue(chunks.stream().allMatch(chunk -> chunk.text().length() <= DocumentParser.MAX_CHUNK_CHARS));
     }
 
     @Test

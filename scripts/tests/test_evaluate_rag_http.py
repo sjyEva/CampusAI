@@ -38,6 +38,7 @@ class FakeClient:
         self.material = {"id": "material-1", "courseId": 1, "version": 1, "filename": "lecture.txt",
                          "chunkCount": 1, "chapterId": None, "parseStatus": "READY", "published": True}
         self.hit = {"source": source(), "score": 2.5, "coverage": 0.75}
+        self.extra_hits = []
         self.negative_hit = False
         self.change_after = False
         self.change_source = False
@@ -63,13 +64,16 @@ class FakeClient:
                 return {"sources": [source()], "nextOffset": 0}
             if self.paged and params["offset"] == 0:
                 return {"sources": [source("intro", "导论介绍课程范围。", 1, 1)], "nextOffset": 4}
-            return {"sources": [source()], "nextOffset": None}
+            return {"sources": [source()] + [hit["source"] for hit in self.extra_hits], "nextOffset": None}
         if path.endswith("/search"):
             if self.fail_search:
                 raise runner.EvaluationError("network failure")
-            hits = [copy.deepcopy(self.hit)] if "原子性" in params["q"] or self.negative_hit else []
+            hits = copy.deepcopy(self.extra_hits + [self.hit]) if "原子性" in params["q"] or self.negative_hit else []
             return {"status": "ok" if hits else "no_evidence", "hits": hits}
         if "/sources/" in path:
+            for hit in self.extra_hits:
+                if path.endswith("/" + hit["source"]["chunkId"]):
+                    return copy.deepcopy(hit["source"])
             return source(text="changed text") if self.change_source else copy.deepcopy(self.hit["source"])
         raise AssertionError(path)
 
@@ -88,12 +92,46 @@ class EvaluationTests(unittest.TestCase):
         report = self.run_report(client)
         self.assertTrue(report["validRun"])
         self.assertTrue(report["allExpectationsMet"])
-        self.assertEqual(report["summary"]["development"], {"supportedQuestions": 1, "hitAt3Count": 1,
+        self.assertEqual(report["questions"][0]["firstRelevantRank"], 1)
+        self.assertTrue(report["questions"][0]["hitAt1"])
+        self.assertEqual(report["summary"]["development"], {"supportedQuestions": 1,
+                         "hitAt1Count": 1, "hitAt1": 1.0, "mrrAt3": 1.0, "hitAt3Count": 1,
                          "hitAt3": 1.0, "unsupportedQuestions": 1, "unsupportedEmptyCount": 1,
                          "unsupportedFalsePositiveCount": 0, "requestErrors": 0})
         self.assertTrue(any("/sources/" in path for path, _ in client.calls))
         self.assertTrue(all(path.endswith(("/materials", "/preview", "/search")) or "/sources/" in path
                             for path, _ in client.calls))
+
+    def test_first_matching_rank_uses_order_and_only_counts_once(self):
+        for rank in (2, 3):
+            with self.subTest(rank=rank):
+                client = FakeClient()
+                client.material["chunkCount"] = 3
+                client.extra_hits = [dict(client.hit, source=source("wrong-page", start=9, end=10)),
+                                     dict(client.hit, source=source("other-gold") if rank == 2
+                                          else source("wrong-text", "导论介绍课程范围。"))]
+                report = self.run_report(client)
+                self.assertTrue(report["allExpectationsMet"])
+                row = report["questions"][0]
+                self.assertEqual(row["firstRelevantRank"], rank)
+                self.assertFalse(row["hitAt1"])
+                self.assertTrue(row["hitAt3"])
+                summary = report["summary"]["development"]
+                self.assertEqual(summary["hitAt1"], 0)
+                self.assertAlmostEqual(summary["mrrAt3"], 1 / rank)
+
+    def test_misses_lower_mean_and_unsupported_questions_do_not(self):
+        client = FakeClient()
+        client.material["chunkCount"] = 2
+        client.extra_hits = [dict(client.hit, source=source("intro", "导论介绍课程范围。", 1, 1))]
+        data = dataset()
+        data["questions"].append(dict(data["questions"][0], id="S2", question="怎样避免部分提交？"))
+        report = self.run_report(client, data)
+        self.assertFalse(report["allExpectationsMet"])
+        self.assertIsNone(report["questions"][2]["firstRelevantRank"])
+        summary = report["summary"]["development"]
+        self.assertEqual(summary["hitAt3"], 0.5)
+        self.assertEqual(summary["mrrAt3"], 0.25)
 
     def test_no_evidence_false_positive_is_preserved(self):
         client = FakeClient()
@@ -101,12 +139,18 @@ class EvaluationTests(unittest.TestCase):
         report = self.run_report(client)
         self.assertTrue(report["validRun"])
         self.assertFalse(report["allExpectationsMet"])
+        self.assertIsNone(report["questions"][1]["firstRelevantRank"])
+        self.assertIsNone(report["questions"][1]["hitAt1"])
+        self.assertEqual(report["summary"]["development"]["mrrAt3"], 1)
         self.assertEqual(report["summary"]["development"]["unsupportedFalsePositiveCount"], 1)
 
     def test_quote_without_correct_location_is_not_a_hit(self):
         client = FakeClient()
         client.hit["source"] = source(start=9, end=10)
         report = self.run_report(client)
+        self.assertIsNone(report["questions"][0]["firstRelevantRank"])
+        self.assertFalse(report["questions"][0]["hitAt1"])
+        self.assertEqual(report["summary"]["development"]["mrrAt3"], 0)
         self.assertFalse(report["questions"][0]["hitAt3"])
 
     def test_boolean_page_or_slide_is_not_a_numeric_gold_location(self):
@@ -159,6 +203,8 @@ class EvaluationTests(unittest.TestCase):
         with self.assertRaisesRegex(runner.EvaluationError, "Request/source"):
             runner.evaluate(client, dataset(), "all", report)
         self.assertIn("Source changed", report["questions"][0]["error"])
+        self.assertNotIn("firstRelevantRank", report["questions"][0])
+        self.assertEqual(report["summary"]["development"]["mrrAt3"], 0)
 
     def test_request_error_is_not_correct_empty_or_false_positive(self):
         client = FakeClient()
@@ -167,6 +213,7 @@ class EvaluationTests(unittest.TestCase):
         with self.assertRaises(runner.EvaluationError):
             runner.evaluate(client, dataset(), "all", report)
         summary = report["summary"]["development"]
+        self.assertEqual((summary["supportedQuestions"], summary["hitAt1"], summary["mrrAt3"]), (1, 0, 0))
         self.assertEqual((summary["unsupportedEmptyCount"], summary["unsupportedFalsePositiveCount"],
                           summary["requestErrors"]), (0, 0, 2))
 
@@ -203,6 +250,8 @@ class EvaluationTests(unittest.TestCase):
         data["questions"][1]["split"] = "acceptance"
         report = {"validRun": False}
         runner.evaluate(FakeClient(), data, "acceptance", report)
+        self.assertIsNone(report["summary"]["acceptance"]["hitAt1"])
+        self.assertIsNone(report["summary"]["acceptance"]["mrrAt3"])
         self.assertIsNone(report["summary"]["acceptance"]["hitAt3"])
         self.assertEqual(report["summary"]["acceptance"]["unsupportedQuestions"], 1)
         with self.assertRaisesRegex(runner.EvaluationError, "no questions"):

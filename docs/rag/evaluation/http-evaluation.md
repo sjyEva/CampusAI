@@ -48,12 +48,17 @@ python scripts/evaluate-rag-http.py `
 ## 如何看结果
 
 - `validRun=true`：题集标注、接口响应和前后语料检查完成，可以解读本轮指标；不表示所有问题答对。
-- `allExpectationsMet`：本轮每道有依据题均命中、每道无依据题均返回空结果时为 true。不设法隐藏失败。
-- `hitAt3`：前三个结果包含标注引文及对应位置的有依据问题数，除以有依据问题总数。无依据题不计入这个分母。
+- 每道有依据题都在前三条命中且每道无依据题均返回空结果时，`allExpectationsMet` 为 true。新增排名指标不改变原验收条件。
+- `questions[].firstRelevantRank` 记录前三条中首个同时匹配资料、版本、引文和位置的片段排名，从 1 开始。多个片段符合时只取最靠前的一个。未命中和无依据题均为 `null`，用 `supported` 区分。逐题的 `hitAt1` 和 `hitAt3` 记录是否在第一条和前三条命中，无依据题两项均为 `null`。
+- 每个分组按全部有依据题计算 `hitAt1`、`hitAt3` 和 `mrrAt3`。前两项分别用 `hitAt1Count` 和 `hitAt3Count` 除以 `supportedQuestions`。MRR@3 是首个正确片段的排名倒数之和除以同一分母，未命中计 0。HTTP 分组仅含无依据题时，三项均为 `null`。
 - `unsupportedEmptyCount` / `unsupportedFalsePositiveCount`：分别记录无依据题正确空结果和误召回数量；HTTP 错误、业务错误或 `sources_changed` 不算正确空结果。
 - `questions`：保留每题结果和完整 `top3`，便于定位误召回、错页码或未命中。返回的每条来源还会通过 `/sources/{chunkId}` 重新读取并逐项核对。
 
-发生请求或来源错误，脚本仍尽可能记录后续题目和前后检查，但 `validRun=false`，不得用部分成功题冒充完整验收。退出码 0 表示运行有效，即使指标含失败题；退出码 2 表示评估条件或过程无效。输出路径已存在时在发出任何网络请求前失败。
+例如四道有依据题分别在第 1、2、3 条命中和未命中，Hit@1 为 1/4，Hit@3 为 3/4，MRR@3 为 `(1 + 1/2 + 1/3 + 0) / 4 ≈ 0.4583`。将正确片段从第 3 条提升到第 1 条时，Hit@3 保持不变，Hit@1 和 MRR@3 都会提高。
+
+本地固定样例测试 `RagEvaluationTest` 的 `backend/target/rag-evaluation-results.json` 和同名 Markdown 使用相同的排名口径。历史报告未记录新字段时，缺失值不能当作 0。计算方法参考 [BEIR](https://github.com/beir-cellar/beir/blob/main/beir/retrieval/evaluation.py#L125-L147) 和 [LlamaIndex 的 Hit、MRR](https://github.com/run-llama/llama_index/blob/main/llama-index-core/llama_index/core/evaluation/retrieval/metrics.py#L72-L158)。
+
+发生请求或来源错误，脚本仍尽可能记录后续题目和前后检查。出错题只记录错误和耗时等诊断信息，保留在原分母中，不计入命中或正确空结果。此时 `validRun=false`，不得用部分成功题冒充完整验收。退出码 0 表示运行有效，即使指标含失败题；退出码 2 表示评估条件或过程无效。输出路径已存在时在发出任何网络请求前失败。
 
 前后检查能发现已发布资料集合、版本及相关元数据变化；它不是数据库事务快照，不能证明检查间隙绝无短暂下架又发布。因此运行期间应由团队冻结测试课程。该工具评估真实检索与来源读取，不衡量生成答案正确率、模型服务可用性或正式小程序操作体验。记录的耗时含网络和来源复查，不是纯 BM25 计算性能。
 
