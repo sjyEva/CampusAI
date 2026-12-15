@@ -38,9 +38,7 @@ final class QaTypes {
                      @JsonInclude(JsonInclude.Include.NON_NULL) String questionId) {}
 
     record Summary(String questionId, String question, Instant createdAt, String originalStatus, String feedback,
-                   @JsonInclude(JsonInclude.Include.NON_NULL) Long studentUserId,
-                   @JsonInclude(JsonInclude.Include.NON_NULL) String studentName,
-                   @JsonInclude(JsonInclude.Include.NON_NULL) String studentNo) {}
+                   @JsonInclude(JsonInclude.Include.NON_NULL) Long studentUserId) {}
 
     record Detail(@JsonUnwrapped Summary summary, Answer result) {}
 
