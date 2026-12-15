@@ -6,6 +6,40 @@ export class ApiError extends Error {
   }
 }
 
+// Limit course list reads across pages. Start the network timeout only after admission.
+const waiting = new Set()
+let activeReads = 0
+
+function drainReads() {
+  while (activeReads < 3 && waiting.size) {
+    const next = waiting.values().next().value
+    waiting.delete(next)
+    activeReads++
+    next()
+  }
+}
+
+export function courseRead(options) {
+  const { signal } = options
+  return new Promise((resolve, reject) => {
+    function cancel() {
+      waiting.delete(start)
+      reject(signal.reason)
+    }
+    function start() {
+      signal?.removeEventListener('abort', cancel)
+      request(options).then(resolve, reject).finally(() => {
+        activeReads--
+        drainReads()
+      })
+    }
+    if (signal?.aborted) return cancel()
+    signal?.addEventListener('abort', cancel, { once: true })
+    waiting.add(start)
+    drainReads()
+  })
+}
+
 export default async function request({ url, method = 'get', data, body, token, signal, timeoutMs = 10000, responseType = 'json', range, readBinary }) {
   const headers = { Accept: readBinary || responseType === 'blob' ? '*/*' : 'application/json' }
   if (token) headers.Authorization = `Bearer ${token}`

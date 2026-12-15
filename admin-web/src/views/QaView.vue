@@ -1,5 +1,5 @@
 <script setup>
-import { onMounted, ref, watch } from 'vue'
+import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { getQaRecord, listQaRecords } from '../api/qa.js'
 import PageHead from '../components/PageHead.vue'
@@ -34,13 +34,21 @@ const filters = [
   { label: '未反馈', value: 'feedback:unrated' },
 ]
 let listRequest
+let detailRequest
+const maxConcurrentCourses = 2
 
 watch([visibleCourses, coursesLoading], () => {
+  closeDetail()
+  listRequest?.abort()
   page.value = 1
   if (!coursesLoading.value) refresh()
 }, { deep: true, immediate: true })
 
 onMounted(load)
+onBeforeUnmount(() => {
+  listRequest?.abort()
+  closeDetail()
+})
 
 function query() {
   const [kind, value] = filter.value.split(':')
@@ -71,32 +79,38 @@ function feedbackClass(value) {
   return 'st'
 }
 
+function studentLabel(row) {
+  const number = String(row.studentNo ?? '').trim()
+  const name = String(row.studentName ?? '').trim()
+  if (!number || !name || number === name) return '学生信息缺失'
+  return [number, name].join(' ')
+}
+
 async function refresh() {
   const token = getToken()
   const courses = visibleCourses.value
   if (!token || coursesLoading.value) return
   listRequest?.abort()
-  const request = new AbortController()
-  listRequest = request
+  rows.value = []
   if (courses.length === 0) {
-    rows.value = []
+    listRequest = undefined
     total.value = 0
     pageCount.value = 1
     listError.value = ''
     listing.value = false
     return
   }
+  const request = new AbortController()
+  listRequest = request
   listing.value = true
   listError.value = ''
   try {
     const failures = []
-    const groups = await Promise.all(courses.map(async (course) => {
+    const params = { page: page.value, pageSize, ...query() }
+    const groups = []
+    async function loadCourse(course) {
       try {
-        const result = await listQaRecords(token, course.id, {
-          page: page.value,
-          pageSize,
-          ...query(),
-        }, request.signal)
+        const result = await listQaRecords(token, course.id, params, request.signal)
         const data = result.data || {}
         return {
           total: Number(data.total) || 0,
@@ -111,15 +125,21 @@ async function refresh() {
         failures.push(error.message || '问答记录加载失败')
         return null
       }
-    }))
-    if (listRequest !== request || token !== getToken()) return
+    }
+    for (let i = 0; i < courses.length; i += maxConcurrentCourses) {
+      if (request.signal.aborted || token !== getToken()) return
+      const batch = courses.slice(i, i + maxConcurrentCourses)
+      groups.push(...await Promise.all(batch.map(loadCourse)))
+    }
+    if (request.signal.aborted || token !== getToken()) return
     const loaded = groups.filter(Boolean)
     rows.value = loaded.flatMap((group) => group.items)
     total.value = loaded.reduce((sum, group) => sum + group.total, 0)
     pageCount.value = Math.max(1, ...loaded.map((group) => Math.ceil(group.total / pageSize)), 1)
-    listError.value = failures.length && loaded.length === 0 ? failures[0] : (failures[0] && loaded.length ? failures[0] : '')
+    listError.value = failures[0] || ''
   } catch (error) {
-    if (listRequest !== request || token !== getToken()) return
+    if (request.signal.aborted || token !== getToken()) return
+    request.abort()
     if (error.name === 'AbortError') return
     if (await redirectIfUnauthorized(error, router, token)) return
     rows.value = []
@@ -134,25 +154,42 @@ async function refresh() {
 }
 
 async function openDetail(row) {
+  detailRequest?.abort()
+  const request = new AbortController()
+  detailRequest = request
   detailOpen.value = true
   detailLoading.value = true
   detailError.value = ''
   detail.value = { ...row, result: null }
   const token = getToken()
   try {
-    const result = await getQaRecord(token, row.courseId, row.questionId)
-    if (!detailOpen.value) return
-    detail.value = { ...row, ...result.data }
+    const result = await getQaRecord(token, row.courseId, row.questionId, request.signal)
+    if (request.signal.aborted || token !== getToken()) return
+    const { studentNo, studentName } = result.data
+    for (const item of rows.value) {
+      if (item === row || (studentNo && item.studentNo === studentNo)) {
+        item.studentNo = studentNo
+        item.studentName = studentName
+      }
+    }
+    detail.value = { ...row, ...result.data, studentNo, studentName }
   } catch (error) {
+    if (request.signal.aborted || token !== getToken()) return
     if (await redirectIfUnauthorized(error, router, token)) return
     detailError.value = error.message || '详情读取失败'
     toast(detailError.value)
   } finally {
-    detailLoading.value = false
+    if (detailRequest === request) {
+      detailLoading.value = false
+      detailRequest = undefined
+    }
   }
 }
 
 function closeDetail() {
+  detailRequest?.abort()
+  detailRequest = undefined
+  detailLoading.value = false
   detailOpen.value = false
   detail.value = null
   detailError.value = ''
@@ -172,16 +209,25 @@ function closeDetail() {
       <el-button class="btn-ghost" @click="coursesError ? load({ force: true }) : refresh()">重新加载</el-button>
     </div>
     <div class="sheet">
-      <table class="data">
+      <table class="data qa-records">
+        <colgroup>
+          <col>
+          <col style="width: 12%">
+          <col style="width: 18%">
+          <col style="width: 15%">
+          <col style="width: 11%">
+          <col style="width: 12%">
+          <col style="width: 92px">
+        </colgroup>
         <thead>
           <tr><th>问题</th><th>课程</th><th>学生</th><th>回答状态</th><th>反馈</th><th>时间</th><th>操作</th></tr>
         </thead>
         <tbody>
-          <tr v-if="!listing && !listError && rows.length === 0"><td colspan="7">没有符合条件的记录。</td></tr>
+          <tr v-if="!coursesLoading && !coursesError && !listing && !listError && rows.length === 0"><td colspan="7">没有符合条件的记录。</td></tr>
           <tr v-for="row in rows" :key="`${row.courseId}-${row.questionId}`">
-            <td>{{ row.question }}</td>
+            <td class="qa-question" :title="row.question">{{ row.question }}</td>
             <td>{{ row.courseName }}</td>
-            <td>{{ row.studentUserId ?? '—' }}</td>
+            <td>{{ studentLabel(row) }}</td>
             <td :class="statusClass(row.originalStatus)">{{ answerStatusText[row.originalStatus] || row.originalStatus }}</td>
             <td :class="feedbackClass(row.feedback)">{{ feedbackLabel(row.feedback) }}</td>
             <td>{{ formatWhen(row.createdAt) }}</td>
@@ -200,7 +246,7 @@ function closeDetail() {
     <el-dialog :model-value="detailOpen" title="问答详情" width="560px" class="glass-dialog" align-center @close="closeDetail">
       <template v-if="detail">
         <p class="dialog-note"><b>问题：</b>{{ detail.question }}</p>
-        <p class="dialog-note">{{ detail.courseName }} · 学生 {{ detail.studentUserId ?? '—' }} · {{ formatWhen(detail.createdAt) }}</p>
+        <p class="dialog-note">{{ detail.courseName }} · {{ studentLabel(detail) }} · {{ formatWhen(detail.createdAt) }}</p>
         <p class="dialog-note">完成时：{{ answerStatusText[detail.originalStatus] || detail.originalStatus }} · 反馈：{{ feedbackLabel(detail.feedback) }}</p>
         <p v-if="detailLoading" class="dialog-note">正在读取当前来源…</p>
         <p v-else-if="detailError" class="error" role="alert">{{ detailError }}</p>
@@ -226,3 +272,28 @@ function closeDetail() {
     </el-dialog>
   </div>
 </template>
+
+<style scoped>
+table.data.qa-records {
+  min-width: 0;
+  table-layout: fixed;
+}
+
+.qa-records th,
+.qa-records td {
+  padding-inline: clamp(5px, 0.65vw, 12px);
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: 1.5;
+}
+
+.qa-records td.qa-question {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.qa-records td:last-child .link {
+  white-space: nowrap;
+}
+</style>

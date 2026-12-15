@@ -1,6 +1,7 @@
 <script setup>
 import { computed } from 'vue'
 import { useRouter } from 'vue-router'
+import RankingPreview from '../components/RankingPreview.vue'
 import MaterialWatchPanel from '../components/MaterialWatchPanel.vue'
 import PageHead from '../components/PageHead.vue'
 import { useLearningFeed } from '../composables/learningFeed.js'
@@ -145,7 +146,7 @@ function retry() {
     <button v-if="error || listError" class="text-btn" type="button" @click="retry">重新加载</button>
     <div v-else class="scope-pills">
       <span>{{ listing && !picture ? '正在读取课程' : updating ? '正在更新' : scopeLabel }}</span>
-      <em v-for="course in shownCourses" :key="course.id">{{ course.courseCode }} {{ course.name }}</em>
+      <em v-for="course in shownCourses" :key="course.id" :title="[course.courseCode, course.name].join(' ')">{{ course.courseCode }} {{ course.name }}</em>
     </div>
 
     <template v-if="picture">
@@ -180,16 +181,18 @@ function retry() {
           <h3>哪里没学会</h3>
           <div class="pad">
             <p class="callout">{{ chapterCallout }}</p>
-            <div v-if="picture.accuracyKnown" class="gap-chart">
-              <div v-for="row in picture.chapters" :key="row.chapter" class="gap-row">
-                <span class="bar-name">{{ row.chapter }}</span>
-                <span class="gap-track">
-                  <span class="gap-fill" :class="{ low: row.chapter === picture.weak.chapter }" :style="{ width: `${row.rate}%` }" />
-                  <span class="gap-line" :style="{ left: `${picture.mean}%` }" />
-                </span>
-                <span class="gap-value" :class="{ low: row.chapter === picture.weak.chapter }">{{ signed(row.delta) }}</span>
+            <RankingPreview v-if="picture.accuracyKnown" :items="picture.chapters" title="哪里没学会" v-slot="{ items }">
+              <div class="gap-chart">
+                <div v-for="row in items" :key="row.chapter" class="gap-row">
+                  <span class="bar-name" :title="row.chapter">{{ row.chapter }}</span>
+                  <span class="gap-track">
+                    <span class="gap-fill" :class="{ low: row.chapter === picture.weak.chapter }" :style="{ width: `${row.rate}%` }" />
+                    <span class="gap-line" :style="{ left: `${picture.mean}%` }" />
+                  </span>
+                  <span class="gap-value" :class="{ low: row.chapter === picture.weak.chapter }">{{ signed(row.delta) }}</span>
+                </div>
               </div>
-            </div>
+            </RankingPreview>
             <p v-if="officialFresh" class="quiet">
               统计接口的课程正确率是 {{ officialAccuracy }}<template v-if="picture.official.answeredCount">（正确 {{ picture.official.correctCount }} / 作答 {{ picture.official.answeredCount }}）</template>。
               <template v-if="picture.accuracyKnown">竖线是练习记录里的章节均值 {{ picture.mean }}%，本学期提交 {{ picture.exercises }} 次。</template>
@@ -201,12 +204,14 @@ function retry() {
           <h3>热门问题</h3>
           <div class="pad">
             <p class="callout">{{ hotCallout }}</p>
-            <ul v-if="officialFresh && picture.official.hot.length" class="hot-share">
-              <li v-for="item in picture.official.hot" :key="item.question">
-                <span>{{ item.question }}</span>
-                <b>{{ item.count }} 次 · {{ item.share }}%</b>
-              </li>
-            </ul>
+            <RankingPreview v-if="officialFresh && picture.official.hot.length" :items="picture.official.hot" title="热门问题" v-slot="{ items }">
+              <ul class="hot-share">
+                <li v-for="item in items" :key="item.question">
+                  <span :title="item.question">{{ item.question }}</span>
+                  <b>{{ item.count }} 次 · {{ item.share }}%</b>
+                </li>
+              </ul>
+            </RankingPreview>
             <p class="quiet">按学生已保存的提问原文计数，没有依据的提问也计入。接口不标记哪一条缺少依据。</p>
           </div>
         </section>

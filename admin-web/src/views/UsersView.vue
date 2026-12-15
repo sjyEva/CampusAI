@@ -1,5 +1,5 @@
 <script setup>
-import { onMounted, ref, watch } from 'vue'
+import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { listAdminUsers, updateAdminUser } from '../api/accounts.js'
 import PageHead from '../components/PageHead.vue'
@@ -27,6 +27,10 @@ const draftEnabled = ref(true)
 const savingUser = ref(false)
 const roleText = { admin: '系统管理员', teacher: '教师', student: '学生' }
 let listRequest
+onBeforeUnmount(() => {
+  listRequest?.abort()
+  listRequest = undefined
+})
 
 onMounted(refresh)
 
@@ -67,13 +71,13 @@ async function refresh() {
       page: page.value,
       pageSize,
     }, request.signal)
-    if (listRequest !== request) return
+    if (listRequest !== request || token !== getToken()) return
     const data = result.data || {}
     rows.value = Array.isArray(data.items) ? data.items : []
     total.value = Number(data.total) || 0
     pageCount.value = Math.max(1, Math.ceil(total.value / pageSize))
   } catch (error) {
-    if (listRequest !== request) return
+    if (listRequest !== request || token !== getToken()) return
     if (error.name === 'AbortError') return
     if (await redirectIfUnauthorized(error, router, token)) return
     rows.value = []
@@ -176,15 +180,15 @@ async function saveUser() {
       <el-button class="btn-ghost" @click="refresh">重新加载</el-button>
     </div>
     <div class="sheet">
-      <table class="data">
+      <table class="data accounts">
         <thead>
           <tr><th>昵称</th><th>账号</th><th>角色</th><th>状态</th><th>操作</th></tr>
         </thead>
         <tbody>
           <tr v-if="!listing && !listError && rows.length === 0"><td colspan="5">没有符合条件的账号。</td></tr>
           <tr v-for="row in rows" :key="row.userId">
-            <td>{{ row.nickName }}</td>
-            <td>{{ row.userName }}</td>
+            <td :title="row.nickName">{{ row.nickName }}</td>
+            <td :title="row.userName">{{ row.userName }}</td>
             <td>{{ roleText[row.role] || row.role }}</td>
             <td :class="row.enabled ? 'st-ok' : 'st'">{{ row.enabled ? '启用' : '停用' }}</td>
             <td>

@@ -1,10 +1,10 @@
-import request from './request.js'
+import { courseRead } from './request.js'
 
 const timeoutMs = 45000
 
 export function getCourseStatistics(token, courseId, from, until, signal) {
   const params = new URLSearchParams({ from, until })
-  return request({
+  return courseRead({
     url: `/campusai/courses/${encodeURIComponent(courseId)}/statistics?${params}`,
     token,
     signal,
@@ -13,7 +13,7 @@ export function getCourseStatistics(token, courseId, from, until, signal) {
 }
 
 export function listMaterialStatistics(token, courseId, signal) {
-  return request({
+  return courseRead({
     url: `/campusai/courses/${encodeURIComponent(courseId)}/materials/statistics`,
     token,
     signal,

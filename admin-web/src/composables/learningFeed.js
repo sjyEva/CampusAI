@@ -1,4 +1,4 @@
-import { onMounted, ref, watch } from 'vue'
+import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { loadLearning } from '../learning.js'
 import { getToken } from '../session.js'
 import { redirectIfUnauthorized } from '../utils/authError.js'
@@ -51,6 +51,11 @@ export function useLearningFeed(router, period = ref('本学期')) {
   watch([scope.visibleCourses, scope.loading, period], () => {
     if (!scope.loading.value) refresh()
   }, { deep: true, immediate: true })
+
+  onBeforeUnmount(() => {
+    current?.abort()
+    current = undefined
+  })
 
   onMounted(() => {
     scope.load()
