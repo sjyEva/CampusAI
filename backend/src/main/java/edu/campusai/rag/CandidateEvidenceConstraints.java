@@ -26,7 +26,7 @@ public final class CandidateEvidenceConstraints {
     // power, sampling rate and frame rate have other units. Only explicit ratio
     // wording and common fractional measures opt into this percentage check.
     private static final Pattern RATIO = Pattern.compile(
-            "百分比|百分率|百分之|占比|比例|%|(?:命中|覆盖|正确|错误|成功|失败|通过|准确|召回|利用|丢包)率");
+            "百分比|百分率|百分之|占比|比例|%|(?:命中|覆盖|正确|错误|成功|失败|通过|准确|召回|利用|使用|占用|丢包)率");
     private static final Pattern VALUE_REQUEST = Pattern.compile("多少|几|数值|百分比|百分率|占比|比例|是什么");
     private static final Pattern CONCEPT = Pattern.compile(
             "^(?:什么是|何为)|(?:含义|定义|概念|作用|意义)(?:是?什么|如何|[？?]?$)");

@@ -48,21 +48,19 @@ public class Bm25Engine {
             "(?<![A-Za-z0-9_+#])[A-Za-z][A-Za-z0-9]*(?:[./_\\-][A-Za-z0-9]+|[+#]+[A-Za-z0-9]*)*(?![A-Za-z0-9_+#])");
     private static final Pattern NAMED_VERSION = Pattern.compile(
             "(?<![A-Za-z0-9_])([A-Za-z][A-Za-z0-9+#._-]*)[ \\t]+([vV]?\\d+(?:\\.\\d+)*)(?![A-Za-z0-9_])");
-    private static final Pattern HOW_TO = Pattern.compile("如何|怎样|怎么");
+    private static final Pattern HOW_TO = Pattern.compile("如何|怎样|怎么|(?:方法|公式|步骤)(?:是什么|有哪些|是怎样的)");
+    private static final Pattern ENGLISH_SUFFIX = Pattern.compile(
+            "-(?:based|related|specific|enabled|driven|only|compatible)$");
     // A contrast or English sentence boundary can end an omission without a comma.
     private static final Pattern SCOPE_BREAK = Pattern.compile("(?<!不)但|而是|却|然而|\\.(?=\\s)");
     // Capture the omission itself. An introductory topic is part of the scope
     // statement, not an independent explanation of the requested procedure.
     private static final Pattern SCOPE_EXCLUSION = Pattern.compile(
-            "(?:本(?:章|节|段|文|页|资料|讲义|课程|课件)|此处)"
+            "(?:本(?:章|节|段|文|页|课程)|(?:本|该|这份)?(?:资料|讲义|课件)|此处)"
                     + "(?:(?:仅|只|主要)?(?:讲解|介绍|说明|给出|讨论|关注|描述|涵盖)[^，,。；;！？!?\\n]*[，,])?\\h*"
                     + "((?:不|未|没有)(?:给出|介绍|涉及|展开|提供|解释|讨论|涵盖|讲解|描述|列出|包含)"
                     + "[^，,。；;！？!?\\n]*"
                     + "(?:[，,]\\h*(?:不能|不可|无法)[^，,。；;！？!?\\n]*(?:推断|推导|得出|确定|判断)[^，,。；;！？!?\\n]*)?)");
-    // Reviewed full-name/identifier equivalence, not a general synonym guess.
-    // Use the same canonical token for scoring and mandatory identifier checks.
-    // Generic processor names, other acronyms and versions remain distinct.
-    private static final Map<String, String> REVIEWED_CHINESE_ALIASES = Map.of("中央处理器", "CPU");
     private static final Set<String> ORDINARY_ENGLISH_WORDS = Set.of(
             "a", "i", "an", "the", "and", "or", "not", "is", "are", "was", "were", "be", "been", "being",
             "of", "to", "in", "on", "at", "for", "from", "with", "by", "as", "it", "its", "this", "that",
@@ -114,7 +112,7 @@ public class Bm25Engine {
             return List.of();
         }
         var evidenceRequirement = CandidateEvidenceConstraints.forQuery(query,
-                text -> tokenize(text, analyzer));
+                text -> tokenize(text, analyzer, identifiers));
         boolean howTo = HOW_TO.matcher(query).find() && !CandidateEvidenceConstraints.asksAboutCoverage(query);
 
         List<IndexedDocument> index = new ArrayList<>(documents.size());
@@ -126,7 +124,7 @@ public class Bm25Engine {
                     || document.text() == null || !ids.add(document.id())) {
                 throw new IllegalArgumentException("检索片段必须包含唯一编号和原文");
             }
-            List<String> tokens = tokenize(document.text(), analyzer);
+            List<String> tokens = tokenize(document.text(), analyzer, identifiers);
             if (tokens.isEmpty()) {
                 continue;
             }
@@ -190,7 +188,7 @@ public class Bm25Engine {
         // An unrelated omission should not change eligibility of other topics.
         boolean relevant = false;
         while (exclusions.find()) {
-            if (tokenize(exclusions.group(1), analyzer).stream().anyMatch(queryTerms::contains)) {
+            if (tokenize(exclusions.group(1), analyzer, identifiers).stream().anyMatch(queryTerms::contains)) {
                 relevant = true;
                 break;
             }
@@ -200,7 +198,7 @@ public class Bm25Engine {
         // Preserve PDF line wraps and headings, separating complete paragraphs.
         for (String paragraph : remaining.split("(?<=[。！？!?])\\s*\\n")) {
             if (!identifiers.isEmpty() && !identifierInventory(paragraph).containsAll(identifiers)) continue;
-            Set<String> terms = new HashSet<>(tokenize(paragraph, analyzer));
+            Set<String> terms = new HashSet<>(tokenize(paragraph, analyzer, identifiers));
             terms.retainAll(queryTerms);
             if ((double) terms.size() / queryTerms.size() >= minimumCoverage) return true;
         }
@@ -215,7 +213,7 @@ public class Bm25Engine {
      * may conservatively be missed, and presence still does not prove support.
      */
     Set<String> requiredIdentifiers(String query) {
-        String normalized = normalizeTechnicalAliases(query);
+        String normalized = CourseTerms.normalize(query, CourseTerms.ALL);
         // Replacing the only Chinese phrase must not make other Latin words in
         // the original mixed-language query lose their existing strictness.
         boolean hasChinese = Normalizer.normalize(query, Normalizer.Form.NFKC).codePoints()
@@ -229,7 +227,7 @@ public class Bm25Engine {
         while (matcher.find()) {
             String identifier = matcher.group();
             String lower = identifier.toLowerCase(Locale.ROOT);
-            boolean explicit = REVIEWED_CHINESE_ALIASES.containsValue(identifier.toUpperCase(Locale.ROOT))
+            boolean explicit = CourseTerms.ALL.contains(lower)
                     || hasChinese || identifier.chars().anyMatch(Character::isDigit)
                     || identifier.matches(".*[./_+#-].*")
                     || identifier.matches(".*[a-z][A-Z].*")
@@ -240,32 +238,41 @@ public class Bm25Engine {
         }
         Matcher versions = NAMED_VERSION.matcher(normalized);
         while (versions.find()) {
+            if (CourseTerms.isQuantity(versions, normalized)) continue;
             String name = versions.group(1);
             String lower = name.toLowerCase(Locale.ROOT);
             if (!ORDINARY_ENGLISH_WORDS.contains(lower) && !QUESTION_STOP_WORDS.contains(lower)
                     && (hasChinese || Character.isUpperCase(name.charAt(0)))) {
                 required.remove(lower);
+                // In "Java v21" the version is part of java21, not a second mandatory name.
+                required.remove(versions.group(2).toLowerCase(Locale.ROOT));
                 required.add(lower + versions.group(2).toLowerCase(Locale.ROOT).replaceFirst("^v", ""));
             }
         }
+        CourseTerms.addProcessorValues(normalized, required);
         return Set.copyOf(required);
     }
 
     private Set<String> identifierInventory(String text) {
-        String normalized = normalizeTechnicalAliases(text).toLowerCase(Locale.ROOT);
+        String normalized = CourseTerms.normalize(text, CourseTerms.ALL);
         Set<String> identifiers = new HashSet<>();
         Matcher matcher = ASCII_IDENTIFIER.matcher(normalized);
         while (matcher.find()) {
-            String identifier = matcher.group();
+            String identifier = matcher.group().toLowerCase(Locale.ROOT);
             identifiers.add(identifier);
-            // "BM25-based" still names BM25; a query for the full identifier
-            // "SHA-256" must nevertheless match that full identifier.
-            if (identifier.indexOf('-') >= 0) identifiers.addAll(List.of(identifier.split("-")));
+            // Only peel grammatical suffixes. CPU-Z and SHA-256 are indivisible names.
+            if (identifier.indexOf('-') >= 0) {
+                identifiers.add(ENGLISH_SUFFIX.matcher(identifier).replaceFirst(""));
+            }
         }
         Matcher versions = NAMED_VERSION.matcher(normalized);
         while (versions.find()) {
-            identifiers.add(versions.group(1) + versions.group(2).replaceFirst("^v", ""));
+            if (!CourseTerms.isQuantity(versions, normalized)) {
+                identifiers.add((versions.group(1) + versions.group(2).replaceFirst("^[vV]", ""))
+                        .toLowerCase(Locale.ROOT));
+            }
         }
+        CourseTerms.addProcessorValues(normalized, identifiers);
         return identifiers;
     }
 
@@ -280,10 +287,14 @@ public class Bm25Engine {
     }
 
     private List<String> tokenize(String text, SmartChineseAnalyzer analyzer) {
+        return tokenize(text, analyzer, CourseTerms.ALL);
+    }
+
+    private List<String> tokenize(String text, SmartChineseAnalyzer analyzer, Set<String> aliases) {
         if (text == null || text.isBlank()) {
             return List.of();
         }
-        String normalized = normalizeTechnicalAliases(text).toLowerCase(Locale.ROOT);
+        String normalized = CourseTerms.normalize(text, aliases).toLowerCase(Locale.ROOT);
         List<String> terms = new ArrayList<>();
         try (TokenStream stream = analyzer.tokenStream("content", normalized)) {
             CharTermAttribute term = stream.addAttribute(CharTermAttribute.class);
@@ -300,16 +311,6 @@ public class Bm25Engine {
             throw new IllegalStateException("中文分词失败", exception);
         }
         return List.copyOf(terms);
-    }
-
-    private static String normalizeTechnicalAliases(String text) {
-        String normalized = Normalizer.normalize(text, Normalizer.Form.NFKC);
-        for (var alias : REVIEWED_CHINESE_ALIASES.entrySet()) {
-            // Delimit the replacement so adjacent Latin/Chinese text cannot
-            // concatenate into a different identifier or distort token counts.
-            normalized = normalized.replace(alias.getKey(), " " + alias.getValue() + " ");
-        }
-        return normalized;
     }
 
     public record Document(String id, String text) {

@@ -151,6 +151,17 @@ class ModelGatewayTest {
     }
 
     @Test
+    void rejectsSwappedProcessorValuesEvenWhenTheWholeQuoteIsGenuine() throws Exception {
+        String source = "中央处理器利用率为 72%，图形处理器利用率为 97%。";
+        var evidence = List.of(new ModelGateway.ModelEvidence(A, source));
+        ModelGateway client = gateway(3);
+        reply(200, completion(List.of(claim("CPU 利用率为 97%。", A, source))));
+        assertFallback(client.generate("CPU 利用率？", evidence), "invalid_citation");
+        replaceReply(200, completion(List.of(claim("CPU 利用率为 72%。", A, source))));
+        assertTrue(client.generate("CPU 利用率？", evidence).generated());
+    }
+
+    @Test
     void rejectsInventedOrTooShortQuote() throws Exception {
         reply(200, completion(List.of(claim("声称有依据", A, "不存在的支持语句"))));
         assertFallback(ask(), "invalid_citation");
