@@ -49,6 +49,11 @@ public class Bm25Engine {
     private static final Pattern NAMED_VERSION = Pattern.compile(
             "(?<![A-Za-z0-9_])([A-Za-z][A-Za-z0-9+#._-]*)[ \\t]+([vV]?\\d+(?:\\.\\d+)*)(?![A-Za-z0-9_])");
     private static final Pattern HOW_TO = Pattern.compile("如何|怎样|怎么|(?:方法|公式|步骤)(?:是什么|有哪些|是怎样的)");
+    private static final Pattern SPACE = Pattern.compile("(?U)\\s+");
+    private static final Pattern KEYWORD_BREAK = Pattern.compile("(?U)[\\s,、]+");
+    private static final Pattern FINAL_PUNCTUATION = Pattern.compile("[!?。.]+$");
+    private static final Pattern HAN_WORD = Pattern.compile("\\p{IsHan}{2,}");
+    private static final Set<String> WEAK_SUFFIXES = Set.of("化", "性");
     private static final Pattern ENGLISH_SUFFIX = Pattern.compile(
             "-(?:based|related|specific|enabled|driven|only|compatible)$");
     // A contrast or English sentence boundary can end an omission without a comma.
@@ -114,6 +119,7 @@ public class Bm25Engine {
         var evidenceRequirement = CandidateEvidenceConstraints.forQuery(query,
                 text -> tokenize(text, analyzer, identifiers));
         boolean howTo = HOW_TO.matcher(query).find() && !CandidateEvidenceConstraints.asksAboutCoverage(query);
+        var topic = topicFor(query, queryTerms, analyzer);
 
         List<IndexedDocument> index = new ArrayList<>(documents.size());
         Map<String, Integer> documentFrequencies = new HashMap<>();
@@ -130,17 +136,19 @@ public class Bm25Engine {
             }
             Map<String, Integer> frequencies = new HashMap<>();
             for (String term : tokens) {
-                frequencies.merge(term, 1, Integer::sum);
+                // Retain only query frequencies. BM25 length still counts every token.
+                if (queryTerms.contains(term)) frequencies.merge(term, 1, Integer::sum);
             }
-            for (String term : queryTerms) {
-                if (frequencies.containsKey(term)) {
-                    documentFrequencies.merge(term, 1, Integer::sum);
-                }
+            for (String term : frequencies.keySet()) {
+                documentFrequencies.merge(term, 1, Integer::sum);
             }
+            boolean eligible = (double) frequencies.size() / queryTerms.size() >= minimumCoverage
+                    && topic.accepts(document.text(), frequencies.keySet())
+                    && (identifiers.isEmpty() || identifierInventory(document.text()).containsAll(identifiers))
+                    && evidenceRequirement.evaluate(document.text()).accepted()
+                    && (!howTo || supportsMethod(document.text(), queryTerms, identifiers, analyzer, topic));
             index.add(new IndexedDocument(document.id(), frequencies, tokens.size(),
-                    identifiers.isEmpty() || identifierInventory(document.text()).containsAll(identifiers),
-                    evidenceRequirement.evaluate(document.text()).accepted()
-                            && (!howTo || supportsMethod(document.text(), queryTerms, identifiers, analyzer))));
+                    eligible));
             totalLength += tokens.size();
         }
         if (index.isEmpty()) {
@@ -151,22 +159,20 @@ public class Bm25Engine {
         for (IndexedDocument document : index) {
             // Apply the explicit evidence constraints before Top K, so an
             // unsupported high-scoring definition cannot displace a usable value.
-            if (!document.containsRequiredIdentifiers() || !document.satisfiesEvidenceConstraint()) continue;
+            if (!document.eligible()) continue;
             double score = 0;
-            int matched = 0;
             for (String term : queryTerms) {
                 int frequency = document.frequencies().getOrDefault(term, 0);
                 if (frequency == 0) {
                     continue;
                 }
-                matched++;
                 int df = documentFrequencies.get(term);
                 double idf = Math.log(1.0 + (index.size() - df + 0.5) / (df + 0.5));
                 double normalization = K1 * (1 - B + B * document.length() / averageLength);
                 score += idf * frequency * (K1 + 1) / (frequency + normalization);
             }
-            double coverage = (double) matched / queryTerms.size();
-            if (score > 0 && coverage >= minimumCoverage) {
+            double coverage = (double) document.frequencies().size() / queryTerms.size();
+            if (score > 0) {
                 hits.add(new Hit(document.id(), score, coverage));
             }
         }
@@ -176,11 +182,46 @@ public class Bm25Engine {
                 .toList();
     }
 
+    // A split suffix ("光栅" + "化") can reach 50% coverage on its own. It
+    // contributes to the score, but cannot by itself establish the topic.
+    private QueryTopic topicFor(String query, Set<String> terms, SmartChineseAnalyzer analyzer) {
+        boolean needsStem = terms.stream().anyMatch(WEAK_SUFFIXES::contains)
+                && terms.stream().anyMatch(term -> HAN_WORD.matcher(term).matches());
+        String normalized = Normalizer.normalize(query, Normalizer.Form.NFKC).strip();
+        var groups = KEYWORD_BREAK.splitAsStream(FINAL_PUNCTUATION.matcher(normalized).replaceAll(""))
+                .filter(group -> !group.isEmpty()).distinct().toList();
+        var ordinary = new QueryTopic(needsStem, List.of(), terms.size());
+        if (groups.size() < 2) return ordinary;
+
+        // Only explicit lists of Chinese compounds. Questions, aliases, single
+        // keywords and mixed identifiers keep their existing matching rules.
+        for (String group : groups) {
+            if (!HAN_WORD.matcher(group).matches()) return ordinary;
+            List<String> words = tokenize(group, analyzer);
+            if (words.size() < 2 || !String.join("", words).equals(group)
+                    || words.stream().anyMatch(w -> !HAN_WORD.matcher(w).matches())) return ordinary;
+        }
+        return new QueryTopic(needsStem, groups, terms.size());
+    }
+
+    private record QueryTopic(boolean needsStem, List<String> compounds, int termCount) {
+        boolean accepts(String text, Set<String> matched) {
+            if (needsStem && WEAK_SUFFIXES.containsAll(matched)) return false;
+            // All terms can occur in a paraphrase, e.g. 软件的测试 and 需求的分析.
+            // Require a complete compound only for partial matches.
+            if (compounds.isEmpty() || matched.size() == termCount) return true;
+            // Slides may wrap a compound mid-word. Keep punctuation boundaries
+            // so scattered pieces of different phrases cannot form a match.
+            String compact = SPACE.matcher(Normalizer.normalize(text, Normalizer.Form.NFKC)).replaceAll("");
+            return compounds.stream().anyMatch(compact::contains);
+        }
+    }
+
     // A paragraph saying which topics it omits cannot supply method evidence
     // just by naming them. Keep the original BM25 score and source text, and
     // recheck lexical support only when such a statement actually occurs.
     private boolean supportsMethod(String text, Set<String> queryTerms, Set<String> identifiers,
-                                   SmartChineseAnalyzer analyzer) {
+                                   SmartChineseAnalyzer analyzer, QueryTopic topic) {
         Matcher exclusions = SCOPE_EXCLUSION.matcher(text);
         if (!exclusions.find()) return true;
         // Mark boundaries only in this local evidence check, never in the source.
@@ -200,7 +241,7 @@ public class Bm25Engine {
             if (!identifiers.isEmpty() && !identifierInventory(paragraph).containsAll(identifiers)) continue;
             Set<String> terms = new HashSet<>(tokenize(paragraph, analyzer, identifiers));
             terms.retainAll(queryTerms);
-            if ((double) terms.size() / queryTerms.size() >= minimumCoverage) return true;
+            if ((double) terms.size() / queryTerms.size() >= minimumCoverage && topic.accepts(paragraph, terms)) return true;
         }
         return false;
     }
@@ -319,7 +360,6 @@ public class Bm25Engine {
     public record Hit(String id, double score, double coverage) {
     }
 
-    private record IndexedDocument(String id, Map<String, Integer> frequencies, int length,
-                                   boolean containsRequiredIdentifiers, boolean satisfiesEvidenceConstraint) {
+    private record IndexedDocument(String id, Map<String, Integer> frequencies, int length, boolean eligible) {
     }
 }

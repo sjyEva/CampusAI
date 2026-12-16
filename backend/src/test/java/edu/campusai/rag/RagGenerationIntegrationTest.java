@@ -104,6 +104,16 @@ class RagGenerationIntegrationTest {
     }
 
     @Test
+    void suffixOnlyEvidenceDoesNotStartGeneration() throws Exception {
+        uploadAndPublish(1, "model.txt", "软件的模型化与可视化。");
+        JsonNode absent = ask("光栅化").path("data");
+        assertEquals(0, PROVIDER.requests.get());
+        assertEquals("no_evidence", absent.path("status").asText());
+        assertTrue(absent.path("evidence").isEmpty());
+        assertTrue(absent.path("citations").isEmpty());
+    }
+
+    @Test
     void noEvidenceNeverCallsProviderAndProviderFailureRetainsOnlyVerifiedOriginals() throws Exception {
         uploadAndPublish(1, "notes.txt", TEXT);
         JsonNode absent = ask("火星殖民地人口").path("data");
