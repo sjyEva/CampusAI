@@ -33,10 +33,15 @@ C 的真实模式从返回值取 `questionId`，历史和投票请求使用同�
 
 ## 后台用户与角色
 
+创建教师、个人改密和管理员重置的完整请求、响应和验证记录见[账号维护](account-credentials.md)及 [OpenAPI](account-credentials.openapi.yaml)。
+
 | 方法与路径 | 请求和结果 |
 | --- | --- |
 | `GET /campusai/admin/users` | 管理员可按 `q` 搜索用户名或昵称，可按 `role` 和 `enabled` 筛选。每项返回 `userId`、`userName`、`nickName`、`role`、`enabled`、`managed`。 |
 | `PATCH /campusai/admin/users/{userId}` | 管理员提交 `role`、`enabled` 中至少一项。角色为 `student`、`teacher` 或 `admin`，状态为布尔值。成功返回更新后的公开账号字段。 |
+| `PUT /campusai/profile/password` | 学生、教师、管理员提交 `oldPassword` 和 `newPassword`。公开演示的固定账号除外。 |
+| `POST /campusai/admin/teachers` | 管理员提交 `username`、`nickName`、`password`。创建成功后教师可直接登录。 |
+| `PUT /campusai/admin/users/{userId}/password` | 管理员提交 `newPassword`，仅可重置其他可管理账号。不会启用已停用的用户。 |
 
 注册账号原有 ID、昵称和密码哈希保存在 `campus_account`。`campus_account_access` 保存后台维护的角色、启用状态和会话版本。已有账号在没有对应权限行时按启用的学生账号处理。配置账号显示为 `managed=false`。尝试修改配置账号、修改自身角色或启用状态、禁用仍负责课程的教师，或移除其教师角色，返回业务 `409`。先通过课程维护接口改派教师，再修改账号。角色或启用状态实际变更后，原令牌失效，重新启用需要重新登录。D 使用 `managed` 决定账号能否通过管理界面编辑，个人信息仍用 `/campusai/profile`。
 

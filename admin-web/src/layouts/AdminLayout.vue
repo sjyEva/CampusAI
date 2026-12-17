@@ -1,6 +1,7 @@
 <script setup>
 import { computed, onMounted, ref, watch } from 'vue'
 import { RouterLink, RouterView, useRoute, useRouter } from 'vue-router'
+import CredentialDialog from '../components/CredentialDialog.vue'
 import { useCourseLoader } from '../composables/courseLoader.js'
 import { resetCourseScope } from '../composables/courseScope.js'
 import { profile, signOut } from '../session.js'
@@ -10,6 +11,7 @@ const route = useRoute()
 const router = useRouter()
 const { load } = useCourseLoader(router)
 const leaving = ref(false)
+const changingPassword = ref(false)
 
 const groups = computed(() => {
   const items = [
@@ -99,9 +101,12 @@ async function handleSignOut() {
             <div class="meta-name">{{ profile?.nickName }}</div>
             <div class="meta-role">{{ roleLabel }}</div>
           </div>
-          <button class="wire" type="button" :disabled="leaving" @click="handleSignOut">
-            {{ leaving ? '退出中' : '退出' }}
-          </button>
+          <div class="session-actions">
+            <button class="wire" type="button" :disabled="leaving" @click="changingPassword = true">修改密码</button>
+            <button class="wire" type="button" :disabled="leaving" @click="handleSignOut">
+              {{ leaving ? '退出中' : '退出' }}
+            </button>
+          </div>
         </div>
       </aside>
       <section class="main">
@@ -110,5 +115,6 @@ async function handleSignOut() {
         </div>
       </section>
     </div>
+    <CredentialDialog v-if="changingPassword" mode="change" @close="changingPassword = false" />
   </div>
 </template>

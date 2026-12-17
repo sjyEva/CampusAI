@@ -2,9 +2,11 @@
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { listAdminUsers, updateAdminUser } from '../api/accounts.js'
+import CredentialDialog from '../components/CredentialDialog.vue'
 import PageHead from '../components/PageHead.vue'
 import { getToken, profile, saveNickname } from '../session.js'
 import { redirectIfUnauthorized } from '../utils/authError.js'
+import { canManageAccount } from '../utils/credentials.js'
 import { toast } from '../utils/toast.js'
 
 const router = useRouter()
@@ -25,6 +27,7 @@ const editingUser = ref(null)
 const draftRole = ref('student')
 const draftEnabled = ref(true)
 const savingUser = ref(false)
+const credentials = ref(null)
 const roleText = { admin: '系统管理员', teacher: '教师', student: '学生' }
 let listRequest
 onBeforeUnmount(() => {
@@ -34,10 +37,7 @@ onBeforeUnmount(() => {
 
 onMounted(refresh)
 
-watch([role, enabled], () => {
-  page.value = 1
-  refresh()
-})
+watch([role, enabled], search)
 
 function changePage(next) {
   page.value = next
@@ -91,8 +91,15 @@ async function refresh() {
   }
 }
 
-function canEdit(row) {
-  return row.managed && row.userName !== profile.value?.userName
+function showCreatedTeacher(username) {
+  q.value = username
+  // Changing either filter already triggers one search through the watcher.
+  if (role.value || enabled.value) {
+    role.value = ''
+    enabled.value = ''
+  } else {
+    search()
+  }
 }
 
 function openNickname() {
@@ -153,7 +160,7 @@ async function saveUser() {
 
 <template>
   <div class="desk-page">
-    <PageHead title="用户与角色" en="Accounts" description="管理员维护角色和启用状态。教师权限仍受负责课程约束。">
+    <PageHead title="用户与角色" en="Accounts" description="创建教师账号，维护用户角色、密码和启用状态。">
       <el-input v-model="q" class="tool-search" placeholder="用户名或昵称" clearable @keyup.enter="search" />
       <el-select v-model="role" class="tool-status" placeholder="全部角色">
         <el-option label="全部角色" value="" />
@@ -167,7 +174,10 @@ async function saveUser() {
         <el-option label="停用" value="false" />
       </el-select>
       <el-button class="btn-ghost" @click="search">查询</el-button>
-      <el-button type="primary" @click="openNickname">修改昵称</el-button>
+      <el-button class="btn-ghost" @click="openNickname">修改昵称</el-button>
+      <el-button v-if="profile?.role === 'admin'" type="primary" @click="credentials = { mode: 'create' }">
+        创建教师账号
+      </el-button>
     </PageHead>
     <div class="meta">
       <span>当前登录 <b>{{ profile?.nickName }}</b></span>
@@ -191,8 +201,11 @@ async function saveUser() {
             <td :title="row.userName">{{ row.userName }}</td>
             <td>{{ roleText[row.role] || row.role }}</td>
             <td :class="row.enabled ? 'st-ok' : 'st'">{{ row.enabled ? '启用' : '停用' }}</td>
-            <td>
-              <button v-if="canEdit(row)" class="link" type="button" @click="openUser(row)">调整</button>
+            <td class="row-actions">
+              <template v-if="canManageAccount(profile, row)">
+                <button class="link" type="button" @click="openUser(row)">调整</button>
+                <button class="link" type="button" @click="credentials = { mode: 'reset', target: row }">重置密码</button>
+              </template>
               <span v-else class="st">不可改</span>
             </td>
           </tr>
@@ -204,7 +217,10 @@ async function saveUser() {
       <span>第 {{ page }} / {{ pageCount }} 页，共 {{ total }} 条</span>
       <button class="text-btn" type="button" :disabled="page >= pageCount" @click="changePage(page + 1)">下一页</button>
     </div>
-    <p class="foot">配置账号和当前登录账号不能在这里改角色。仍负责课程的教师要先在课程页改派，否则更新会被拒绝。昵称仍走个人资料接口。</p>
+    <p class="foot">预置账号和当前账号不能在列表中调整或重置密码。修改自己的密码请使用侧栏入口。停用教师或变更其角色前，请先改派该教师负责的课程。</p>
+
+    <CredentialDialog v-if="credentials" :mode="credentials.mode" :target="credentials.target"
+      @created="showCreatedTeacher" @close="credentials = null" />
 
     <el-dialog v-model="editingName" title="修改昵称" width="480px" class="glass-dialog" align-center>
       <p class="dialog-note">只改当前登录账号的显示名，1 至 20 字。角色和启用状态不能在这里改。</p>

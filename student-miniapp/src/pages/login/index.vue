@@ -82,6 +82,7 @@ export default {
     }
     this.showLoginForm = options?.signedOut !== '1'
     if (options?.expired === '1') this.notice = '登录状态已过期，请重新登录。'
+    if (options?.passwordChanged === '1') this.notice = '密码已修改，请用新密码登录。'
     if (this.showLoginForm) this.loadCaptcha()
   },
   methods: {
@@ -159,6 +160,7 @@ export default {
       }
 
       this.error = ''
+      this.notice = ''
       this.submitting = true
       try {
         const result = await login(credentials)

@@ -25,6 +25,17 @@ class DemoAccountsTest {
     private final PasswordEncoder encoder = new BCryptPasswordEncoder(4);
 
     @Test
+    void onlyPublicDemoFixturesHaveFixedPasswords() {
+        DemoAccounts demo = new DemoAccounts(encoder, DEV_PASSWORD, publicEnvironment());
+        DemoAccounts local = new DemoAccounts(encoder, DEV_PASSWORD, new MockEnvironment());
+        for (var account : demo.configuredAccounts()) {
+            assertThat(demo.hasFixedPassword(account.userId())).isTrue();
+            assertThat(local.hasFixedPassword(account.userId())).isFalse();
+        }
+        assertThat(demo.hasFixedPassword(1L << 52)).isFalse();
+    }
+
+    @Test
     void privateQaKeepsTheSecondTeacherAndSupportsTheCommonTestPassword() {
         MockEnvironment env = new MockEnvironment();
         env.setActiveProfiles("week2-qa");

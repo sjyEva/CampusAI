@@ -1,10 +1,10 @@
 <template>
   <view class="study-field password-row">
-    <input class="password-input" :value="modelValue" :password="!visible" :placeholder="placeholder"
+    <input class="password-input" :value="modelValue" :password="!visible" :placeholder="placeholder" :disabled="disabled"
       :aria-label="label" :maxlength="maxlength" @input="$emit('update:modelValue', $event.detail.value)"
       @confirm="$emit('confirm', $event.detail.value)" />
     <button class="study-text-btn password-toggle" :aria-label="(visible ? '隐藏' : '显示') + label"
-      :aria-pressed="visible" @tap="visible = !visible">
+      :disabled="disabled" :aria-pressed="visible" @tap="visible = !visible">
       <view aria-hidden="true" class="eye" :class="{ 'eye-closed': !visible }">
         <view v-if="visible" class="eye-pupil" />
         <view v-else class="eye-lashes" />
@@ -20,6 +20,7 @@ defineProps({
   modelValue: { type: String, default: '' },
   placeholder: { type: String, default: '' },
   label: { type: String, default: '密码' },
+  disabled: Boolean,
   maxlength: { type: Number, default: 140 }
 })
 defineEmits(['update:modelValue', 'confirm'])
