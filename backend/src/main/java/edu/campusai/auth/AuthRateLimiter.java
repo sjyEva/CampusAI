@@ -5,12 +5,9 @@ import java.util.ArrayDeque;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.function.LongSupplier;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.context.properties.ConfigurationProperties;
-import org.springframework.stereotype.Component;
 
-@Component
-public class RegistrationRateLimiter {
+public class AuthRateLimiter {
     private final Limits limits;
     private final LongSupplier nanoTime;
     private final long windowNanos;
@@ -18,12 +15,11 @@ public class RegistrationRateLimiter {
     private final Map<String, ArrayDeque<Long>> byUsername = new HashMap<>();
     private final Map<String, ArrayDeque<Long>> byAddress = new HashMap<>();
 
-    @Autowired
-    public RegistrationRateLimiter(Limits limits) {
+    AuthRateLimiter(Limits limits) {
         this(limits, System::nanoTime);
     }
 
-    RegistrationRateLimiter(Limits limits, LongSupplier nanoTime) {
+    AuthRateLimiter(Limits limits, LongSupplier nanoTime) {
         this.limits = limits;
         this.nanoTime = nanoTime;
         this.windowNanos = limits.window().toNanos();
@@ -71,12 +67,14 @@ public class RegistrationRateLimiter {
 
     private record Attempt(String username, String address, long time) {}
 
-    @ConfigurationProperties("campusai.registration")
+    @ConfigurationProperties("campusai")
+    public record Settings(Limits registration, Limits login) {}
+
     public record Limits(Duration window, int attemptsPerUsername, int attemptsPerIp) {
         public Limits {
             if (window == null || window.isZero() || window.isNegative()
                     || attemptsPerUsername < 1 || attemptsPerIp < 1) {
-                throw new IllegalArgumentException("campusai.registration requires a positive window and attempt limits");
+                throw new IllegalArgumentException("Authentication rate limits require a positive window and attempt limits");
             }
         }
     }

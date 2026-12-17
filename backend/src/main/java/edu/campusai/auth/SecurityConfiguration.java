@@ -31,8 +31,18 @@ import org.springframework.security.web.authentication.UsernamePasswordAuthentic
 import org.springframework.web.filter.OncePerRequestFilter;
 
 @Configuration
-@EnableConfigurationProperties(RegistrationRateLimiter.Limits.class)
+@EnableConfigurationProperties(AuthRateLimiter.Settings.class)
 public class SecurityConfiguration {
+    @Bean
+    AuthRateLimiter registrationRateLimiter(AuthRateLimiter.Settings settings) {
+        return new AuthRateLimiter(settings.registration());
+    }
+
+    @Bean
+    AuthRateLimiter loginRateLimiter(AuthRateLimiter.Settings settings) {
+        return new AuthRateLimiter(settings.login());
+    }
+
     @Bean
     PasswordEncoder passwordEncoder() {
         return new BCryptPasswordEncoder();

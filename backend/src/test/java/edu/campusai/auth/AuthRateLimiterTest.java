@@ -10,11 +10,11 @@ import org.junit.jupiter.api.Test;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-class RegistrationRateLimiterTest {
+class AuthRateLimiterTest {
     private static final Duration WINDOW = Duration.ofMinutes(10);
     private final AtomicLong time = new AtomicLong();
-    private final RegistrationRateLimiter limiter = new RegistrationRateLimiter(
-            new RegistrationRateLimiter.Limits(WINDOW, 5, 600), time::get);
+    private final AuthRateLimiter limiter = new AuthRateLimiter(
+            new AuthRateLimiter.Limits(WINDOW, 5, 600), time::get);
 
     @Test
     void campusAddressAdmitsSixHundredAttemptsAcrossDistinctUsernames() {

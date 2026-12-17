@@ -8,6 +8,7 @@ import java.util.Map;
 import edu.campusai.auth.DemoAccounts.Account;
 import edu.campusai.web.ApiResult;
 import jakarta.servlet.http.HttpServletRequest;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.authentication.AuthenticationManager;
@@ -28,14 +29,17 @@ public class AuthController {
     private final AuthenticationManager authenticationManager;
     private final SessionTokens tokens;
     private final Accounts accounts;
-    private final RegistrationRateLimiter registrationRateLimiter;
+    private final AuthRateLimiter registrationRateLimiter;
+    private final AuthRateLimiter loginRateLimiter;
 
     public AuthController(AuthenticationManager authenticationManager, SessionTokens tokens, Accounts accounts,
-                          RegistrationRateLimiter registrationRateLimiter) {
+                          @Qualifier("registrationRateLimiter") AuthRateLimiter registrationRateLimiter,
+                          @Qualifier("loginRateLimiter") AuthRateLimiter loginRateLimiter) {
         this.authenticationManager = authenticationManager;
         this.tokens = tokens;
         this.accounts = accounts;
         this.registrationRateLimiter = registrationRateLimiter;
+        this.loginRateLimiter = loginRateLimiter;
     }
 
     @PostMapping("/register")
@@ -43,12 +47,16 @@ public class AuthController {
         String username = Accounts.normalizeUsername(request.username());
         Duration retryAfter = registrationRateLimiter.reserve(username, httpRequest.getRemoteAddr());
         if (!retryAfter.isZero()) {
-            long seconds = retryAfter.toSeconds() + (retryAfter.getNano() == 0 ? 0 : 1);
-            return ResponseEntity.status(429).header(HttpHeaders.RETRY_AFTER, Long.toString(seconds))
-                    .body(ApiResult.error(429, "注册请求过于频繁，请在 " + seconds + " 秒后重试")
-                            .with("retryAfterSeconds", seconds));
+            return rateLimited("注册", retryAfter);
         }
         return ResponseEntity.ok(createStudent(request, username));
+    }
+
+    private static ResponseEntity<ApiResult> rateLimited(String action, Duration retryAfter) {
+        long seconds = retryAfter.toSeconds() + (retryAfter.getNano() == 0 ? 0 : 1);
+        return ResponseEntity.status(429).header(HttpHeaders.RETRY_AFTER, Long.toString(seconds))
+                .body(ApiResult.error(429, action + "请求过于频繁，请在 " + seconds + " 秒后重试")
+                        .with("retryAfterSeconds", seconds));
     }
 
     private ApiResult createStudent(Registration request, String username) {
@@ -70,17 +78,22 @@ public class AuthController {
     }
 
     @PostMapping("/login")
-    public ApiResult login(@RequestBody LoginRequest request) {
+    public ResponseEntity<ApiResult> login(@RequestBody LoginRequest request, HttpServletRequest httpRequest) {
+        String username = Accounts.normalizeUsername(request.username());
+        Duration retryAfter = loginRateLimiter.reserve(username, httpRequest.getRemoteAddr());
+        if (!retryAfter.isZero()) {
+            return rateLimited("登录", retryAfter);
+        }
         if (request.username() == null || request.username().isBlank()
                 || request.password() == null || request.password().isBlank()) {
-            return ApiResult.error(400, "请输入账号和密码");
+            return ResponseEntity.ok(ApiResult.error(400, "请输入账号和密码"));
         }
         try {
             Authentication result = authenticationManager.authenticate(
                     UsernamePasswordAuthenticationToken.unauthenticated(request.username(), request.password()));
-            return ApiResult.success().with("token", tokens.issue(result));
+            return ResponseEntity.ok(ApiResult.success().with("token", tokens.issue(result)));
         } catch (BadCredentialsException | DisabledException error) {
-            return ApiResult.error(401, "账号或密码错误");
+            return ResponseEntity.ok(ApiResult.error(401, "账号或密码错误"));
         }
     }
 
