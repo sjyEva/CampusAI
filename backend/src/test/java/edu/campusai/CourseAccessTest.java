@@ -3,12 +3,13 @@ package edu.campusai;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import edu.campusai.auth.AuthController;
 import edu.campusai.auth.Accounts;
-import edu.campusai.auth.RegistrationRateLimiter;
+import edu.campusai.auth.AuthRateLimiter;
 import edu.campusai.auth.SessionTokens;
 import edu.campusai.web.ApiExceptionHandler;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.system.CapturedOutput;
@@ -212,11 +213,14 @@ class CourseAccessTest {
     @ExtendWith(OutputCaptureExtension.class)
     void internalFailuresAreLoggedAndReturnOnlyThePublicMessage(
             @Autowired SessionTokens tokens, @Autowired Accounts accounts,
-            @Autowired RegistrationRateLimiter registrationRateLimiter, CapturedOutput output) throws Exception {
+            @Autowired @Qualifier("registrationRateLimiter") AuthRateLimiter registrationRateLimiter,
+            @Autowired @Qualifier("loginRateLimiter") AuthRateLimiter loginRateLimiter,
+            CapturedOutput output) throws Exception {
         for (RuntimeException failure : new RuntimeException[] {
                 new InternalAuthenticationServiceException("auth-provider-test-diagnostic"),
                 new DataAccessResourceFailureException("database-test-diagnostic")}) {
-            var controller = new AuthController(request -> { throw failure; }, tokens, accounts, registrationRateLimiter);
+            var controller = new AuthController(request -> { throw failure; }, tokens, accounts,
+                    registrationRateLimiter, loginRateLimiter);
             MockMvc isolated = MockMvcBuilders.standaloneSetup(controller)
                     .setControllerAdvice(new ApiExceptionHandler()).build();
             var result = isolated.perform(post("/login").contentType(MediaType.APPLICATION_JSON)

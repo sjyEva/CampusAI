@@ -226,6 +226,8 @@ pwsh -NoProfile -File ./scripts/verify-api.ps1 -BaseUrl http://127.0.0.1:8081
 
 注册使用滚动窗口。同一规范化用户名默认 10 分钟内最多提交 5 次，同一来源 IP 默认最多 600 次。提交成功和业务校验失败均占用配额。超限请求在计算密码哈希和写库前返回，等待时间同时在 `Retry-After` 和 JSON 的 `retryAfterSeconds` 中以秒给出。
 
+登录使用独立的滚动窗口，默认 5 分钟内同一规范化用户名最多尝试 20 次，同一来源 IP 最多 600 次。登录成功和失败均占用额度，超限在密码验证前返回。可通过 `CAMPUSAI_LOGIN_WINDOW`、`CAMPUSAI_LOGIN_ATTEMPTS_PER_USERNAME` 和 `CAMPUSAI_LOGIN_ATTEMPTS_PER_IP` 调整。额度保存在进程内，来源 IP 取后端识别的客户端地址。使用反向代理时，通过可信代理配置传递客户端地址，否则同一代理下的请求共用 IP 额度。
+
 在后端启动环境中使用 `CAMPUSAI_REGISTRATION_ATTEMPTS_PER_USERNAME`、`CAMPUSAI_REGISTRATION_ATTEMPTS_PER_IP` 和 `CAMPUSAI_REGISTRATION_WINDOW` 调整两个额度和时间窗口，修改后重启生效。计数保存在当前后端进程中。多实例部署需在可信入口统一限流。
 
 IP 取自服务端识别的连接来源。有反向代理时，应由 Tomcat 的原生转发支持接收可信代理覆盖后的客户端地址。将 `server.forward-headers-strategy` 设为 `native`，`server.tomcat.remoteip.remote-ip-header` 设为代理实际提供的地址头，并用 `server.tomcat.remoteip.internal-proxies` 仅匹配即时代理。现有本机公网演示启动器已为回环 Cloudflare 代理配置 `CF-Connecting-IP`。直连场景沿用直接连接的地址。
@@ -246,7 +248,7 @@ IP 取自服务端识别的连接来源。有反向代理时，应由 Tomcat 的
 | 200 | 403 | 当前角色无权执行操作 | 提示权限不足，保留登录态 |
 | 200 | 404 | 课程、资料或引用不存在，或对当前用户不可见 | 提示资源不可用，返回列表或刷新来源 |
 | 200 | 409 | 注册账号重复或已预留 | 提示更换账号，允许重新提交 |
-| 429 | 429 | 注册用户名或来源 IP 达到窗口额度 | 等待 `Retry-After` 指示的秒数后重试 |
+| 429 | 429 | 登录或注册的用户名或来源 IP 达到各自窗口额度 | 等待 `Retry-After` 指示的秒数后重试 |
 | 200 | 409 | 资料版本冲突或解析状态不允许发布 | 刷新资料，核对版本或解析状态后再操作 |
 | 404 | 404 | 请求的接口或静态资源路径不存在 | 核对接口地址 |
 | 405 | 405 | 已有接口不支持当前 HTTP 方法 | 核对方法，可查看响应头 `Allow` |
