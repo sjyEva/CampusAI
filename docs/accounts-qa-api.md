@@ -15,8 +15,8 @@
 | `GET /qa/history` | 已选本课的学生 | 查询本人历史。每项字段为 `questionId`、`question`、`createdAt`、`originalStatus`、`feedback`。 |
 | `GET /qa/history/{questionId}` | 已选本课的记录本人 | 返回历史摘要以及 `result`。结果字段沿用 `Answer`。 |
 | `PUT /qa/history/{questionId}/feedback` | 已选本课的记录本人 | JSON 请求 `{"feedback":"helpful"}` 或 `{"feedback":"unhelpful"}`。返回 `{questionId,feedback}`。重复写同一值保持原反馈，更换选项更新该条记录。 |
-| `GET /qa/records` | 本课负责教师、管理员 | 返回本课程记录，摘要额外包含 `studentUserId`。可传 `status`，取下述原始结果状态之一。可传 `feedback=helpful`、`unhelpful` 或 `unrated`。 |
-| `GET /qa/records/{questionId}` | 本课负责教师、管理员 | 返回管理端摘要和 `result`，按当前来源可见性处理正文和引用。 |
+| `GET /qa/records` | 本课负责教师、管理员 | 返回本课程记录，摘要额外包含 `studentUserId`、`studentName`（当前账号昵称）、`studentNo`（账号用户名，用作学号展示）。姓名或学号为空时省略对应字段，管理端列表和详情统一显示“学生信息缺失”。信息完整时显示“学号 姓名”，页面不展示内部 ID。可传 `status`，取下述原始结果状态之一。可传 `feedback=helpful`、`unhelpful` 或 `unrated`。 |
+| `GET /qa/records/{questionId}` | 本课负责教师、管理员 | 返回管理端摘要和 `result`，按当前来源可见性处理正文和引用。摘要同样带上学生姓名与学号字段。 |
 
 记录按 `createdAt`、`questionId` 倒序，时间使用 UTC ISO 8601，尚未反馈时 `feedback=null`。记录写入发生在普通回答或 SSE `done` 返回之前，仅收录已经完成的学生问答。客户端重试同一问时使用相同 `requestId`。同一学生在同一课程用同一 ID 提交同一问题只保留一条记录。同 ID 换问题返回业务 `409`。服务端读取已完成的重复请求时仍会复核课程和来源。
 

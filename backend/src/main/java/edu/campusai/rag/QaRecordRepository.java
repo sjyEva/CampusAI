@@ -13,12 +13,16 @@ import java.util.Optional;
 
 @Repository
 class QaRecordRepository {
-    private static final String SUMMARY_COLUMNS = "question_id, question, created_at, original_status, feedback, student_user_id";
-    private static final String SELECT_RECORD = "SELECT " + SUMMARY_COLUMNS + ", result_json FROM campus_qa_record";
+    private static final String SUMMARY_COLUMNS =
+            "q.question_id, q.question, q.created_at, q.original_status, q.feedback, q.student_user_id";
+    private static final String ACCOUNT_COLUMNS = ", a.username AS student_no, a.nickname AS student_name";
+    private static final String FROM_RECORDS = " FROM campus_qa_record q";
+    private static final String ACCOUNT_JOIN = " LEFT JOIN campus_account a ON a.user_id = q.student_user_id";
+    private static final String SELECT_RECORD = "SELECT " + SUMMARY_COLUMNS + ", q.result_json" + FROM_RECORDS;
     private static final String FILTER = """
-             WHERE course_id = :course AND (:student IS NULL OR student_user_id = :student)
-               AND (:status IS NULL OR original_status = :status)
-               AND (:feedback IS NULL OR feedback = :feedback OR (:feedback = 'unrated' AND feedback IS NULL))
+             WHERE q.course_id = :course AND (:student IS NULL OR q.student_user_id = :student)
+               AND (:status IS NULL OR q.original_status = :status)
+               AND (:feedback IS NULL OR q.feedback = :feedback OR (:feedback = 'unrated' AND q.feedback IS NULL))
             """;
     private final JdbcClient jdbc;
 
@@ -33,10 +37,13 @@ class QaRecordRepository {
     }
 
     Optional<Record> detail(long courseId, Long studentId, String questionId) {
-        return jdbc.sql(SELECT_RECORD + " WHERE course_id=:course AND question_id=:id"
-                        + " AND (:student IS NULL OR student_user_id=:student)")
+        boolean management = studentId == null;
+        String sql = "SELECT " + SUMMARY_COLUMNS + (management ? ACCOUNT_COLUMNS : "") + ", q.result_json"
+                + FROM_RECORDS + (management ? ACCOUNT_JOIN : "")
+                + " WHERE q.course_id=:course AND q.question_id=:id AND (:student IS NULL OR q.student_user_id=:student)";
+        return jdbc.sql(sql)
                 .param("course", courseId).param("id", questionId).param("student", studentId, Types.BIGINT)
-                .query((row, index) -> new Record(summary(row, studentId == null), row.getString("result_json"))).optional();
+                .query((row, index) -> new Record(summary(row, management), row.getString("result_json"))).optional();
     }
 
     void insert(long courseId, long studentId, String requestId, String questionId, String question,
@@ -50,12 +57,15 @@ class QaRecordRepository {
     }
 
     Page page(long courseId, Long studentId, String status, String feedback, int page, int pageSize, boolean management) {
-        long total = filter(jdbc.sql("SELECT COUNT(*) FROM campus_qa_record" + FILTER), courseId, studentId, status, feedback)
-                .query(Long.class).single();
+        String countSql = "SELECT COUNT(*)" + FROM_RECORDS + FILTER;
+        long total = filter(jdbc.sql(countSql), courseId, studentId, status, feedback).query(Long.class).single();
         long offset = (long) (page - 1) * pageSize;
-        List<Summary> items = offset >= total ? List.of() : filter(jdbc.sql("SELECT " + SUMMARY_COLUMNS
-                        + " FROM campus_qa_record" + FILTER + " ORDER BY created_at DESC, question_id DESC LIMIT :limit OFFSET :offset"),
-                courseId, studentId, status, feedback).param("limit", pageSize).param("offset", offset)
+        if (offset >= total) return new Page(List.of(), page, pageSize, total);
+        String listSql = "SELECT " + SUMMARY_COLUMNS + (management ? ACCOUNT_COLUMNS : "")
+                + FROM_RECORDS + (management ? ACCOUNT_JOIN : "") + FILTER
+                + " ORDER BY q.created_at DESC, q.question_id DESC LIMIT :limit OFFSET :offset";
+        List<Summary> items = filter(jdbc.sql(listSql), courseId, studentId, status, feedback)
+                .param("limit", pageSize).param("offset", offset)
                 .query((row, index) -> summary(row, management)).list();
         return new Page(items, page, pageSize, total);
     }
@@ -64,7 +74,7 @@ class QaRecordRepository {
         String scope = " WHERE course_id=:course AND student_user_id=:student AND question_id=:id";
         jdbc.sql("UPDATE campus_qa_record SET feedback=:feedback" + scope)
                 .param("course", courseId).param("student", studentId).param("id", id).param("feedback", feedback).update();
-        return jdbc.sql("SELECT " + SUMMARY_COLUMNS + " FROM campus_qa_record" + scope)
+        return jdbc.sql("SELECT " + SUMMARY_COLUMNS + FROM_RECORDS + scope)
                 .param("course", courseId).param("student", studentId).param("id", id)
                 .query((row, index) -> summary(row, false)).optional();
     }
@@ -76,8 +86,23 @@ class QaRecordRepository {
     }
 
     private static Summary summary(ResultSet row, boolean management) throws SQLException {
+        Long studentUserId = null;
+        String studentName = null;
+        String studentNo = null;
+        if (management) {
+            long id = row.getLong("student_user_id");
+            studentUserId = row.wasNull() ? null : id;
+            studentNo = blankToNull(row.getString("student_no"));
+            studentName = blankToNull(row.getString("student_name"));
+        }
         return new Summary(row.getString("question_id"), row.getString("question"), row.getTimestamp("created_at").toInstant(),
-                row.getString("original_status"), row.getString("feedback"), management ? row.getLong("student_user_id") : null);
+                row.getString("original_status"), row.getString("feedback"), studentUserId, studentName, studentNo);
+    }
+
+    private static String blankToNull(String value) {
+        if (value == null) return null;
+        String trimmed = value.trim();
+        return trimmed.isEmpty() ? null : trimmed;
     }
 
     record Record(Summary summary, String resultJson) {}
