@@ -1,6 +1,5 @@
 package edu.campusai.auth;
 
-import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
@@ -52,7 +51,7 @@ public class AuthController {
         return ResponseEntity.ok(createStudent(request, username));
     }
 
-    private static ResponseEntity<ApiResult> rateLimited(String action, Duration retryAfter) {
+    static ResponseEntity<ApiResult> rateLimited(String action, Duration retryAfter) {
         long seconds = retryAfter.toSeconds() + (retryAfter.getNano() == 0 ? 0 : 1);
         return ResponseEntity.status(429).header(HttpHeaders.RETRY_AFTER, Long.toString(seconds))
                 .body(ApiResult.error(429, action + "请求过于频繁，请在 " + seconds + " 秒后重试")
@@ -62,15 +61,9 @@ public class AuthController {
     private ApiResult createStudent(Registration request, String username) {
         String nickname = strip(request.nickName());
         String password = request.password();
-        if (username.isEmpty()) {
-            return ApiResult.error(400, "账号须为 3 至 32 位字母、数字或下划线");
-        }
-        if (password == null || password.isBlank() || password.length() < 8
-                || password.getBytes(StandardCharsets.UTF_8).length > 72) {
-            return ApiResult.error(400, "密码至少 8 个字符，UTF-8 编码后最多 72 字节");
-        }
-        if (!validNickname(nickname)) {
-            return ApiResult.error(400, "请输入 1 至 20 字的昵称");
+        String error = AccountInput.registrationError(username, nickname, password);
+        if (error != null) {
+            return ApiResult.error(400, error);
         }
         return accounts.registerStudent(username, nickname, password)
                 ? ApiResult.success()
@@ -121,7 +114,7 @@ public class AuthController {
     public ApiResult updateProfile(Authentication principal, @RequestBody ProfileUpdate request) {
         Account account = accounts.authenticated(principal);
         String nickname = strip(request.nickName());
-        if (!validNickname(nickname)) {
+        if (!AccountInput.validNickname(nickname)) {
             return ApiResult.error(400, "请输入 1 至 20 字的昵称");
         }
         accounts.updateNickname(account.userName(), nickname);
@@ -136,10 +129,6 @@ public class AuthController {
 
     private static String strip(String value) {
         return value == null ? "" : value.strip();
-    }
-
-    private static boolean validNickname(String nickname) {
-        return !nickname.isBlank() && nickname.length() <= 20;
     }
 
     @GetMapping("/getRouters")

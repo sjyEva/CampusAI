@@ -44,6 +44,11 @@ public class SecurityConfiguration {
     }
 
     @Bean
+    AuthRateLimiter passwordChangeRateLimiter(AuthRateLimiter.Settings settings) {
+        return new AuthRateLimiter(settings.login());
+    }
+
+    @Bean
     PasswordEncoder passwordEncoder() {
         return new BCryptPasswordEncoder();
     }

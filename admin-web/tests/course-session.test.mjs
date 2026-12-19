@@ -4,7 +4,7 @@ import { ApiError } from '../src/api/request.js'
 import { useCourseLoader } from '../src/composables/courseLoader.js'
 import { resetCourseScope, useCourseScope } from '../src/composables/courseScope.js'
 import { clearSession, getToken, profile } from '../src/session.js'
-import { redirectIfUnauthorized } from '../src/utils/authError.js'
+import { endSession, redirectIfUnauthorized } from '../src/utils/authError.js'
 
 const tokenKey = 'campusai-admin-token'
 const originalStorage = globalThis.sessionStorage
@@ -156,6 +156,21 @@ test('a 401 delivered to its handler after an account switch cannot revoke the n
   assert.equal(handled, true)
   assertTeacherSession()
   assert.deepEqual(scope.courses.value, teacherCourses)
+})
+
+test('a password change ends only the matching session, clears its courses and opens login', async () => {
+  authenticate('teacher')
+  scope.courses.value = teacherCourses
+  scope.selectedId.value = '1'
+  await endSession(router, 'admin-session')
+  assertTeacherSession()
+  assert.deepEqual(scope.courses.value, teacherCourses)
+  await endSession(router, getToken())
+  assert.equal(getToken(), null)
+  assert.equal(profile.value, null)
+  assert.deepEqual(scope.courses.value, [])
+  assert.equal(scope.selectedId.value, 'all')
+  assert.deepEqual(navigations, [{ name: 'login' }])
 })
 
 for (const status of [200, 401]) {

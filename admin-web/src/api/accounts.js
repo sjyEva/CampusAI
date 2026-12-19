@@ -18,3 +18,33 @@ export function updateAdminUser(token, userId, patch) {
     timeoutMs,
   })
 }
+
+export function changePassword(token, oldPassword, newPassword) {
+  return request({
+    url: '/campusai/profile/password',
+    method: 'put',
+    token,
+    data: { oldPassword, newPassword },
+    timeoutMs,
+  })
+}
+
+export function createTeacher(token, username, nickName, password) {
+  return request({
+    url: '/campusai/admin/teachers',
+    method: 'post',
+    token,
+    data: { username, nickName, password },
+    timeoutMs,
+  })
+}
+
+export function resetUserPassword(token, userId, newPassword) {
+  return request({
+    url: `/campusai/admin/users/${encodeURIComponent(userId)}/password`,
+    method: 'put',
+    token,
+    data: { newPassword },
+    timeoutMs,
+  })
+}

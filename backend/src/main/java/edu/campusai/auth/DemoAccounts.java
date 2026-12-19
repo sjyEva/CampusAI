@@ -71,6 +71,10 @@ public class DemoAccounts {
         return USERS.stream().anyMatch(account -> account.userId() == userId);
     }
 
+    boolean hasFixedPassword(long userId) {
+        return publicDemo && isReservedId(userId);
+    }
+
     List<Account> configuredAccounts() {
         return USERS;
     }

@@ -34,6 +34,10 @@ public class Accounts implements UserDetailsService {
     }
 
     public boolean registerStudent(String username, String nickname, String password) {
+        return insertAccount(username, nickname, password).isPresent();
+    }
+
+    Optional<Long> insertAccount(String username, String nickname, String password) {
         boolean hasStudentData = jdbc.sql("""
                 SELECT EXISTS (
                     SELECT 1 FROM campus_course_enrollment WHERE LOWER(student_username) = ?
@@ -42,7 +46,7 @@ public class Accounts implements UserDetailsService {
                 )
                 """).params(username, username).query(Boolean.class).single();
         if (hasStudentData) {
-            return false;
+            return Optional.empty();
         }
 
         // The miniapp keys local notes by userId. Keep IDs stable and avoid sequence reuse
@@ -52,9 +56,9 @@ public class Accounts implements UserDetailsService {
             jdbc.sql("INSERT INTO campus_account (user_id, username, nickname, password_hash) VALUES (?, ?, ?, ?)")
                     .params(userId, username, nickname, encoder.encode(password))
                     .update();
-            return true;
+            return Optional.of(userId);
         } catch (DuplicateKeyException error) {
-            return false;
+            return Optional.empty();
         }
     }
 

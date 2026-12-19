@@ -4,7 +4,8 @@
     <scroll-view scroll-y class="drawer" :style="{ paddingTop: status + 'px' }">
       <view class="drawer-content">
         <view class="drawer-title" :class="{ 'is-home': current === 'home' }">
-          <button v-if="current !== 'home'" class="study-text-btn study-back drawer-back" aria-label="返回个人中心" @tap="back">
+          <button v-if="current !== 'home'" class="study-text-btn study-back drawer-back" :disabled="savingPassword"
+            :aria-label="current === 'password' ? '返回编辑个人信息' : '返回个人中心'" @tap="back">
             <view class="study-back-icon" /><text>返回</text>
           </button>
           <view v-if="current === 'home'" class="study-heading">
@@ -41,22 +42,23 @@
               @tap="saveIdentity">保存修改</button>
           </view>
           <view class="profile-account">
-            <button class="menu-row" @tap="openView('password')">
+            <button class="menu-row" :disabled="savingProfile" @tap="openView('password')">
               <text>修改密码</text><view class="study-arrow" />
             </button>
           </view>
         </template>
         <template v-else-if="current === 'password'">
-          <view v-if="session.mode === 'demo'" class="study-stack">
-            <view class="study-note">模拟接口。初始演示密码为 {{ initialDemoPassword }}，退出演示或重启后恢复。</view>
-            <PasswordField v-model="passwords.oldPassword" :maxlength="64" label="当前密码" placeholder="当前密码" />
-            <PasswordField v-model="passwords.newPassword" :maxlength="64" label="新密码" placeholder="新密码（8 至 64 字符）" />
-            <PasswordField v-model="passwords.confirmPassword" :maxlength="64" label="确认新密码"
+          <view class="study-stack">
+            <view v-if="session.mode === 'demo'" class="study-note">模拟接口。初始演示密码为 {{ initialDemoPassword }}，退出演示或重启后恢复。</view>
+            <view v-else class="study-note">新密码至少 8 个字符，UTF-8 编码后最多 72 字节。修改后所有设备都需要重新登录。</view>
+            <PasswordField v-model="passwords.oldPassword" :disabled="savingPassword" :maxlength="passwordLimit" label="当前密码" placeholder="当前密码" />
+            <PasswordField v-model="passwords.newPassword" :disabled="savingPassword" :maxlength="passwordLimit" label="新密码"
+              :placeholder="session.mode === 'demo' ? '新密码（8 至 64 字符）' : '新密码'" />
+            <PasswordField v-model="passwords.confirmPassword" :disabled="savingPassword" :maxlength="passwordLimit" label="确认新密码"
               placeholder="再次输入新密码" @confirm="savePassword" />
             <view v-if="passwordError" class="study-error" role="alert">{{ passwordError }}</view>
-            <button class="study-btn is-primary" @tap="savePassword()">保存密码</button>
+            <button class="study-btn is-primary" :disabled="savingPassword" :loading="savingPassword" @tap="savePassword()">保存密码</button>
           </view>
-          <view v-else class="study-note">真实改密接口待接入。演示模式可体验改密流程。</view>
         </template>
         <template v-else-if="current === 'favorites' || current === 'library'">
           <StudyCourseFilter v-model="courseFilters[current]" :options="filterOptions" />
@@ -108,7 +110,7 @@ import PasswordField from './PasswordField.vue'
 import StudyCourseFilter from './StudyCourseFilter.vue'
 import UsageGuide from './UsageGuide.vue'
 import { courseFavoriteState, refreshCourseFavorites, saveStudyFavorite, studyFavorites } from '../api/favorites.js'
-import { changeDemoPassword, initialDemoPassword, signOut, syncStudentNickname } from '../api/session.js'
+import { changeStudentPassword, initialDemoPassword, signOut, syncStudentNickname } from '../api/session.js'
 import { demoCourseList, studyCourses } from '../api/study.js'
 import { getWorkspace, localDate, saveProfile, searchEntries } from '../api/workspace.js'
 import { chooseAvatar } from '../utils/files.js'
@@ -137,6 +139,8 @@ const loadingProfile = ref(false)
 const savingProfile = ref(false)
 const leaving = ref(false)
 const passwords = reactive({ oldPassword: '', newPassword: '', confirmPassword: '' })
+const savingPassword = ref(false)
+const passwordLimit = computed(() => props.session.mode === 'demo' ? 64 : 140)
 const passwordError = ref('')
 const selectedFeedback = ref(null)
 const queries = reactive({ favorites: '', library: '' })
@@ -200,23 +204,43 @@ async function loadFilterCourses() {
 }
 
 function close() {
-  if (!leaving.value) emit('close')
+  if (leaving.value || savingPassword.value) return
+  clearPasswords()
+  emit('close')
+}
+
+function clearPasswords() {
+  Object.assign(passwords, { oldPassword: '', newPassword: '', confirmPassword: '' })
+  passwordError.value = ''
 }
 
 function back() {
+  if (savingPassword.value) return
   if (current.value === 'password') {
-    Object.assign(passwords, { oldPassword: '', newPassword: '', confirmPassword: '' })
-    passwordError.value = ''
+    clearPasswords()
     current.value = 'profile'
   } else current.value = current.value === 'feedback-detail' ? 'feedback' : 'home'
 }
 
-function savePassword(confirmPassword = passwords.confirmPassword) {
+async function savePassword(confirmPassword = passwords.confirmPassword) {
+  if (savingPassword.value || current.value !== 'password') return
+  savingPassword.value = true
+  passwordError.value = ''
+  const session = props.session
   try {
-    changeDemoPassword(props.session, { ...passwords, confirmPassword })
-    back()
-    tell('演示密码已修改')
-  } catch (error) { passwordError.value = error.message }
+    await changeStudentPassword(session, { ...passwords, confirmPassword })
+    clearPasswords()
+    if (session.mode === 'demo') {
+      current.value = 'profile'
+      tell('演示密码已修改')
+    } else {
+      emit('close')
+      uni.reLaunch({ url: '/pages/login/index?passwordChanged=1', fail: () => tell('密码已修改，请重新打开登录页') })
+    }
+  } catch (error) {
+    if (error.code === 401) clearPasswords()
+    passwordError.value = error.message
+  } finally { savingPassword.value = false }
 }
 
 function viewFeedback(item) {
