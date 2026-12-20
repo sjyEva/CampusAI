@@ -139,6 +139,61 @@ class CourseDeletionTest {
         assertFixture(305, 0);
     }
 
+    @Test
+    void chapterDeletionPreservesOrderAndPracticeSnapshots() throws Exception {
+        seed(310, "teacher");
+        seed(311, "teacher2");
+        String teacher = login("teacher");
+        String student = login("student");
+        String admin = login("admin");
+        deleteChapter(student, 310, 310, 403);
+        deleteChapter(teacher, 311, 311, 404);
+        deleteChapter(admin, 310, 311, 404);
+        assertFixture(310, 1);
+        assertFixture(311, 1);
+
+        jdbc.sql("INSERT INTO campus_course_chapter VALUES (313,310,'middle',3),(312,310,'last',7)").update();
+        deleteChapter(teacher, 310, 313, 200);
+        deleteChapter(teacher, 310, 313, 404);
+        for (String actor : List.of(teacher, student)) {
+            mvc.perform(get("/campusai/courses/310/chapters").header(HttpHeaders.AUTHORIZATION, actor))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.code").value(200))
+                    .andExpect(jsonPath("$.data.length()").value(2))
+                    .andExpect(jsonPath("$.data[0].id").value(310))
+                    .andExpect(jsonPath("$.data[0].sortOrder").value(0))
+                    .andExpect(jsonPath("$.data[1].id").value(312))
+                    .andExpect(jsonPath("$.data[1].sortOrder").value(7));
+        }
+        assertCount("rag_material", "course_id", 310, 1);
+        assertCount("campus_question", "course_id", 310, 1);
+        deleteChapter(admin, 310, 310, 200);
+        assertCount("campus_course_chapter", "id", 312, 1);
+        assertCount("rag_material", "course_id", 310, 0);
+        assertCount("campus_question", "course_id", 310, 0);
+        for (String table : List.of("rag_material_chapter", "rag_chunk", "campus_material_favorite", "campus_material_visit")) {
+            assertCount(table, "material_id", "m310", 0);
+        }
+        assertCount("campus_practice", "chapter_id", 310, 1);
+        assertCount("campus_practice_item", "question_id", "q310", 1);
+        assertFixture(311, 1);
+    }
+
+    @Test
+    void crossCourseReferenceRollsBackChapterAndContentDeletion() throws Exception {
+        seed(314, "teacher");
+        seed(315, "teacher2");
+        jdbc.sql("UPDATE campus_question SET chapter_id=314 WHERE id='q315'").update();
+        deleteChapter(login("teacher"), 314, 314, 409);
+        assertFixture(314, 1);
+        assertFixture(315, 1);
+    }
+
+    private void deleteChapter(String token, long course, long chapter, int code) throws Exception {
+        mvc.perform(delete("/campusai/courses/{course}/chapters/{chapter}", course, chapter)
+                        .header(HttpHeaders.AUTHORIZATION, token))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.code").value(code));
+    }
+
     private void deleteCourse(String token, long id, int code) throws Exception {
         mvc.perform(delete("/campusai/courses/{id}", id).header(HttpHeaders.AUTHORIZATION, token))
                 .andExpect(status().isOk())

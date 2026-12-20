@@ -4,6 +4,7 @@ import { useRouter } from 'vue-router'
 import {
   createChapter,
   createCourse,
+  deleteChapter,
   deleteCourse,
   getCourse,
   getCourseManagement,
@@ -30,6 +31,8 @@ const deleteError = ref('')
 const chaptersOpen = ref(false)
 const chapterLoading = ref(false)
 const chapterError = ref('')
+const chapterToDelete = ref(null)
+const chapterDeleteError = ref('')
 const chapterCourse = ref(null)
 const chapters = ref([])
 const chapterDrafts = ref({})
@@ -274,6 +277,31 @@ async function confirmDelete() {
   } catch (err) {
     if (await redirectIfUnauthorized(err, router, token)) return
     deleteError.value = err.message || '删除课程失败'
+  } finally {
+    saving.value = false
+  }
+}
+
+async function confirmChapterDelete() {
+  const course = chapterCourse.value
+  const chapter = chapterToDelete.value
+  if (!course || !chapter || saving.value) return
+  const token = getToken()
+  saving.value = true
+  chapterDeleteError.value = ''
+  try {
+    await deleteChapter(token, course.id, chapter.id)
+    if (token !== getToken()) return
+    chapterToDelete.value = null
+    chapters.value = chapters.value.filter(row => row.id !== chapter.id)
+    delete chapterDrafts.value[chapter.id]
+    chapterCounts.value[course.id] = chapters.value.length
+    materialCounts.value[course.id] = '—'
+    void recount()
+    toast('章节已删除')
+  } catch (err) {
+    if (await redirectIfUnauthorized(err, router, token)) return
+    chapterDeleteError.value = err.message || '删除章节失败，请刷新后重试'
   } finally {
     saving.value = false
   }
@@ -530,7 +558,9 @@ async function makeJoinCode() {
             <td><div class="chapter-actions"><button class="link" type="button" :disabled="saving" @click="saveChapter(chapter)">保存</button>
               <button class="link" type="button" :disabled="saving || !index" @click="moveChapter(index, index-1)">上移</button>
               <button class="link" type="button" :disabled="saving || index === chapters.length-1" @click="moveChapter(index, index+1)">下移</button>
-              <button class="link" type="button" :disabled="saving || !index" @click="moveChapter(index, 0)">置顶</button></div></td>
+              <button class="link" type="button" :disabled="saving || !index" @click="moveChapter(index, 0)">置顶</button>
+              <button class="link danger" type="button" :disabled="saving" :aria-label="`删除章节：${chapter.title}`"
+                @click="chapterDeleteError = ''; chapterToDelete = chapter">删除</button></div></td>
           </tr>
         </tbody>
       </table>
@@ -547,6 +577,18 @@ async function makeJoinCode() {
     <template #footer>
       <el-button class="btn-ghost" @click="chaptersOpen = false">关闭</el-button>
       <el-button v-if="chapterCourse && !chapterLoading" type="primary" :disabled="saving" @click="addChapter">添加章节</el-button>
+    </template>
+  </el-dialog>
+
+  <el-dialog :model-value="!!chapterToDelete" title="删除章节" width="min(420px, 92vw)" align-center
+    class="glass-dialog" :show-close="!saving" :close-on-click-modal="false" :close-on-press-escape="!saving"
+    @close="chapterToDelete = null">
+    <p class="dialog-note">确定删除「{{ chapterCourse?.name }}」中的「{{ chapterToDelete?.title }}」吗？</p>
+    <p class="dialog-note">本章的全部资料和题库题目将一并删除，无法撤销。学生已有的练习记录会保留。</p>
+    <p v-if="chapterDeleteError" class="error" role="alert">{{ chapterDeleteError }}</p>
+    <template #footer>
+      <el-button :disabled="saving" @click="chapterToDelete = null">取消</el-button>
+      <el-button type="danger" :loading="saving" @click="confirmChapterDelete">确认删除</el-button>
     </template>
   </el-dialog>
 

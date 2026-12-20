@@ -104,7 +104,8 @@ public class RagMaterialService {
 
     @Transactional(isolation = Isolation.READ_COMMITTED)
     public Material assignChapter(Account account, long courseId, String id, Long chapterId, int expectedVersion) {
-        access.manage(account, courseId);
+        // Serialize moves (including unassigning) with deletion of the source chapter.
+        courses.managedForUpdate(account, courseId);
         checkVersion(repository.lockVersion(courseId, id), expectedVersion);
         chapters.requireChapterForWrite(courseId, chapterId);
         chapters.assign(id, chapterId);

@@ -53,7 +53,7 @@
 **关联 1000105、1000103、1000104、1000102。**
 
 - Bug 6。`GET /campusai/courses/{courseId}/chapters` 现有 `id/title/sortOrder`；请确认长标题和同名章节的 ID 稳定，`GET /campusai/courses/{courseId}/rag/materials?chapterId={chapterId}` 与 `GET /campusai/courses/{courseId}/practice?chapterId={chapterId}` 按实际 ID 筛选。学生端已改为 ID 选择和完整文字换行。整门课作答记录的 `items[].chapterTitles` 目前只有章节名称快照，遇到同名或改名时不一定能唯一区分。建议补充 `items[].chapterIds`，前端已经兼容 ID 优先、完整标题回退。
-- Bug 7 和 8。当前已有 `PATCH /campusai/courses/{courseId}/chapters/{chapterId}` 可更新 `sortOrder`，尚未发现章节删除接口。请和 D 确认顺序更新、保存后一致性和删除时的资料及题目关联处理。拟议章节删除入口为 `DELETE /campusai/courses/{courseId}/chapters/{chapterId}`，实际接口路径及异常约定由 B 确认。
+- Bug 7 和 8。`PATCH /campusai/courses/{courseId}/chapters/{chapterId}` 可更新 `sortOrder`。`DELETE /campusai/courses/{courseId}/chapters/{chapterId}` 会一并删除本章资料和题库题目，保留练习快照及其他章节的顺序。D、C 请按[章节删除接口与复测步骤](chapter-deletion.md)核对两端刷新结果。
 - Bug 9。现有单份资料发布及下架接口为 `PATCH /campusai/courses/{courseId}/rag/materials/{materialId}/publication`，删除为 `DELETE /campusai/courses/{courseId}/rag/materials/{materialId}?version={version}`。D 可以组合已有单条接口完成多选的批量发布、下架、删除，逐项显示成功和失败；如需要服务端支持一次原子提交，再与 B、E 约定批量接口。
 
 ## 双端联调 · D 卢冰玲

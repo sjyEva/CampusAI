@@ -105,7 +105,7 @@ CREATE TABLE IF NOT EXISTS rag_chunk_location (
 
 -- Additive week-two metadata: old materials keep their UUID, version and sources.
 -- A chapter may only be assigned through the service after checking course ownership.
--- Deleting a chapter with attached materials is rejected until they are reassigned.
+-- Chapter deletion removes its materials and questions in the same transaction.
 CREATE TABLE IF NOT EXISTS rag_material_chapter (
     material_id VARCHAR(36) PRIMARY KEY,
     chapter_id BIGINT NOT NULL,
