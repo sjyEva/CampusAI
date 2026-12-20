@@ -50,6 +50,8 @@
 
 客户端重新打开资料、切换用户、收到 404/409 或退出登录时，应清除旧预览和来源正文，再从资料详情取当前状态。HTTP 200 的业务错误同样必须处理。文字预览展示解析文本及位置，客户端分别显示 PDF 页码、DOCX 段落区间和 TXT 物理行区间。
 
+TXT 从头阅读时将上一片段结束行初始化为 1。按返回顺序，在当前片段前补上 `paragraphStart - 上一片段的 paragraphEnd` 个换行，再原样追加 `text`，跨页沿用上一页的结束行。两片段位于同一行时直接拼接。从中间页恢复阅读时，首片段前不补换行。新版 TXT 解析保留片段内的空行、空格、制表符和末尾换行，行分隔符统一为 LF。仅按 `chunkId` 排除重复返回的片段，内容相同的不同片段均需保留。
+
 ### 管理端 Office 原版式预览
 
 以当前资料版本发送 `GET /campusai/courses/{courseId}/rag/materials/{id}/file-preview?version=1`。管理端把该路径交给 `request({ url, token, responseType: 'blob', timeoutMs: 45000, signal })`，由请求封装添加 `/api` 前缀和 Bearer 令牌。成功响应为 HTTP 200 和 PDF 字节，携带 `Content-Type: application/pdf`、`Content-Disposition: inline`（UTF-8 `.pdf` 文件名）、`Cache-Control: no-store`、`X-Material-Version` 和 `X-Content-Type-Options: nosniff`。弹窗打开 Blob URL，关闭或切换资料时取消旧请求并释放 URL。原件下载继续请求 `/file`。

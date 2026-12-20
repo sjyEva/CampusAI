@@ -93,7 +93,7 @@ public class RagMaterialService {
             // The course lock orders this commit against concurrent course deletion.
             courses.managedForUpdate(account, courseId);
             chapters.requireChapterForWrite(courseId, chapterId);
-            repository.create(id, courseId, filename, content, digest, version, PARSER_VERSION,
+            repository.create(id, courseId, filename, content, digest, version, parserVersion(filename),
                     parsed.status(), parsed.errorMessage());
             firstPages.insert(id, version, image);
             chapters.assign(id, chapterId);
@@ -187,9 +187,9 @@ public class RagMaterialService {
             }
             int version = current.version() + 1;
             if (replacing) {
-                repository.beginReplacement(id, prepared.filename(), prepared.content(), prepared.digest(), version, PARSER_VERSION);
+                repository.beginReplacement(id, prepared.filename(), prepared.content(), prepared.digest(), version, parserVersion(prepared.filename()));
             } else {
-                repository.beginReprocessing(id, prepared.digest(), version, PARSER_VERSION);
+                repository.beginReprocessing(id, prepared.digest(), version, parserVersion(prepared.filename()));
             }
             repository.clearChunks(id);
             firstPages.replace(id, version, prepared.image());
@@ -200,9 +200,13 @@ public class RagMaterialService {
         });
     }
 
+    static String parserVersion(String filename) {
+        return filename.toLowerCase(java.util.Locale.ROOT).endsWith(".txt") ? "txt-v4-smartcn-v1" : PARSER_VERSION;
+    }
+
     private static boolean matchesReadyFile(MaterialState state, String filename, String digest) {
         return state.parseStatus().equals("READY") && state.sha256().equals(digest)
-                && state.filename().equals(filename) && state.parserVersion().equals(PARSER_VERSION);
+                && state.filename().equals(filename) && state.parserVersion().equals(parserVersion(filename));
     }
 
     private static void requireOutsideTransaction() {

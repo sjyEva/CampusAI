@@ -31,7 +31,7 @@
       </view>
       <view v-if="citation" v-show="readable && (!pdfFallback || previewBatches.length)" class="study-section citation">
         <view class="study-caption">{{ sourceLocation(citation) }} · 原文片段</view>
-        <view class="study-text">{{ citation.text }}</view>
+        <view v-if="!citationInText" class="study-text" :class="{ 'txt-body': txtMode }">{{ citation.text }}</view>
       </view>
       <view v-if="citationError" v-show="readable" class="study-note">{{ citationError }}</view>
       <view v-if="pdfMode" v-show="readable" class="study-section study-stack">
@@ -60,7 +60,12 @@
         <view v-if="pdfFallback" class="study-note">版式预览暂不可用，可阅读提取的正文。</view>
         <button v-if="previewBatches[0]?.offset > 0" class="study-text-btn read-from-start" :disabled="previewPending"
           @tap="readFromStart">从头阅读</button>
-        <view v-for="batch in displayBatches" :key="batch.offset" class="preview-batch study-stack">
+        <view v-if="txtMode" class="study-text txt-body">
+          <text v-for="batch in txtBatches" :key="batch.offset" class="txt-page"><text
+            v-for="part in batch.parts" :key="part.chunkId" class="txt-part"
+            :class="{ 'txt-cited': citation && citation.chunkId === part.chunkId }">{{ part.text }}</text></text>
+        </view>
+        <view v-else v-for="batch in displayBatches" :key="batch.offset" class="preview-batch study-stack">
           <SpreadsheetPreview v-if="spreadsheetMode" :sources="batch.sources" />
           <template v-else>
             <view v-for="source in batch.visibleSources" :key="source.chunkId" class="preview-text">
@@ -134,6 +139,21 @@ const previewPending = ref(false)
 const openEventId = newId()
 const previewError = ref('')
 const previewBatches = shallowRef([])
+const txtMode = computed(() => extensionOf(entry.value?.filename) === 'txt')
+const citationInText = computed(() => txtMode.value && citation.value &&
+  previewBatches.value.some(batch => batch.sources.some(source => source.chunkId === citation.value.chunkId)))
+const txtBatches = computed(() => {
+  // A page can start mid-line. Only insert breaks for physical line gaps.
+  let previous = previewBatches.value[0]?.offset === 0 ? 1 : null
+  return previewBatches.value.map(batch => ({
+    offset: batch.offset,
+    parts: batch.sources.map(source => {
+      const gap = previous == null ? 0 : Math.max(0, source.paragraphStart - previous)
+      previous = source.paragraphEnd
+      return { chunkId: source.chunkId, text: '\n'.repeat(gap) + source.text }
+    })
+  }))
+})
 const displayBatches = computed(() => previewBatches.value.map(batch => ({
   ...batch, visibleSources: batch.sources.filter(source => source.chunkId !== citation.value?.chunkId)
 })))
@@ -437,7 +457,7 @@ function measurePreview() {
   if (!readable.value || !previewBatches.value.length) return
   const batches = previewBatches.value
   const query = uni.createSelectorQuery()
-  query.selectAll('.preview-batch').boundingClientRect()
+  query.selectAll(txtMode.value ? '.txt-page' : '.preview-batch').boundingClientRect()
   query.selectViewport().scrollOffset()
   query.exec(([blocks, viewport]) => {
     if (!alive || !readable.value || batches !== previewBatches.value || !viewport || blocks?.length !== batches.length) return
@@ -599,6 +619,8 @@ async function withOriginal(download) {
 </script>
 
 <style scoped>
+.study-reader .txt-body, .txt-body .txt-page, .txt-body .txt-part { white-space: pre-wrap; overflow-wrap: anywhere; }
+.txt-cited { background: #fff0b8; }
 .demo-paper { box-sizing: border-box; padding: 24px 18px; min-height: 360px; color: #282522; }
 .demo-paper-text { font-size: 14px; line-height: 1.65; white-space: pre-wrap; overflow-wrap: anywhere; }
 </style>

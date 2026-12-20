@@ -351,8 +351,8 @@ public class DocumentParser {
         if (paragraphs.length > MAX_PARAGRAPHS) {
             throw new ParsingException("资料段落数量过多，请按章节拆分后上传");
         }
-        for (int index = 0; index < paragraphs.length; index++) {
-            chunks.add(paragraphs[index], null, index + 1, null);
+        if (!text.isBlank()) {
+            chunks.addTxt(paragraphs);
         }
     }
 
@@ -580,6 +580,45 @@ public class DocumentParser {
                     cells.setFirstColumn(Math.min(cells.getFirstColumn(), cell.getFirstColumn()));
                     cells.setLastColumn(Math.max(cells.getLastColumn(), cell.getLastColumn()));
                 }
+            }
+        }
+
+        // Physical line gaps between chunks are encoded by their line numbers.
+        // Within a chunk keep the original whitespace, including the final newline.
+        private void addTxt(String[] lines) {
+            int last = lines.length - 1;
+            while (lines[last].isEmpty()) last--; // parseTxt already rejected all-blank input
+            for (int i = 0; i <= last; i++) {
+                String line = lines[i];
+                if (line.isEmpty()) continue;
+                int number = i + 1;
+                int gap = current.isEmpty() ? 0 : number - endParagraph;
+                if (current.length() + gap + line.length() > MAX_CHUNK_CHARS) flush();
+                if (!current.isEmpty()) current.append("\n".repeat(gap));
+
+                int offset = 0;
+                while (line.length() - offset > MAX_CHUNK_CHARS) {
+                    int end = splitEnd(line, offset);
+                    result.add(new ParsedChunk(line.substring(offset, end), null, number, number, null));
+                    offset = end;
+                }
+                if (current.isEmpty()) startParagraph = number;
+                current.append(line, offset, line.length());
+                endParagraph = number;
+                // Keep the tail of a split line out of the next line's citation.
+                if (offset > 0 && i < last) flush();
+            }
+            // Final line breaks have no following source from which to infer the gap.
+            int remaining = lines.length - 1 - last;
+            while (remaining > 0) {
+                if (current.length() == MAX_CHUNK_CHARS) {
+                    flush();
+                    startParagraph = endParagraph;
+                }
+                int count = Math.min(remaining, MAX_CHUNK_CHARS - current.length());
+                current.append("\n".repeat(count));
+                remaining -= count;
+                endParagraph += count;
             }
         }
 
