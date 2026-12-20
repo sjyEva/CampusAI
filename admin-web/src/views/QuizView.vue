@@ -1,4 +1,5 @@
 <script setup>
+import { ElDialog } from 'element-plus'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { listChapters } from '../api/courses.js'
@@ -13,6 +14,8 @@ import { toast } from '../utils/toast.js'
 const router = useRouter()
 const { visibleCourses, selectedId, loading: coursesLoading, error: coursesError, load } = useCourseLoader(router)
 const rows = ref([])
+const allQuestions = ref(false)
+const allAttempts = ref(false)
 const attempts = ref([])
 const listError = ref('')
 const listing = ref(false)
@@ -45,6 +48,8 @@ function emptyForm(courseId = '') {
 }
 
 watch([visibleCourses, coursesLoading], () => {
+  allQuestions.value = false
+  allAttempts.value = false
   rows.value = []
   attempts.value = []
   if (coursesLoading.value) listRequest?.abort()
@@ -270,7 +275,11 @@ function optionText(item, index) {
       <p class="error" role="alert">{{ coursesError || listError }}</p>
       <el-button class="btn-ghost" @click="coursesError ? load({ force: true }) : refresh()">重新加载</el-button>
     </div>
-    <div class="sheet">
+    <component v-for="full in [false, true]" :key="full" :is="full ? ElDialog : 'div'"
+        v-bind="full ? { modelValue: allQuestions, title: '全部题目', width: 'min(1100px, 94vw)', class: 'glass-dialog', alignCenter: true, appendToBody: true, destroyOnClose: true } : {}"
+        @update:model-value="allQuestions = $event">
+        <div v-if="!full || allQuestions" :class="{ 'quiz-full-list': full }">
+          <div class="sheet">
       <table class="data quiz-table">
         <colgroup>
           <col><col style="width: 68px"><col style="width: 17%"><col style="width: 21%">
@@ -281,7 +290,7 @@ function optionText(item, index) {
         </thead>
         <tbody>
           <tr v-if="!coursesLoading && !coursesError && !listing && !listError && rows.length === 0"><td colspan="6">这门课还没有题目。</td></tr>
-          <tr v-for="row in rows" :key="`${row.courseId}-${row.id}`">
+          <tr v-for="row in (full ? rows : rows.slice(0, 3))" :key="`${row.courseId}-${row.id}`">
             <td class="clip" :title="row.content?.prompt">{{ row.content?.prompt }}</td>
             <td>{{ typeText[row.content?.type] || row.content?.type }}</td>
             <td class="clip" :title="row.courseName">{{ row.courseName }}</td>
@@ -295,10 +304,17 @@ function optionText(item, index) {
         </tbody>
       </table>
     </div>
+        </div>
+      </component>
 
+    <div v-if="rows.length > 3" class="quiz-show-all"><el-button class="btn-ghost" @click="allQuestions = true">显示全部题目（{{ rows.length }}）</el-button></div>
     <section class="block">
       <h3>学生作答</h3>
-      <div class="sheet">
+      <component v-for="full in [false, true]" :key="full" :is="full ? ElDialog : 'div'"
+        v-bind="full ? { modelValue: allAttempts, title: '全部作答', width: 'min(1100px, 94vw)', class: 'glass-dialog', alignCenter: true, appendToBody: true, destroyOnClose: true } : {}"
+        @update:model-value="allAttempts = $event">
+        <div v-if="!full || allAttempts" :class="{ 'quiz-full-list': full }">
+          <div class="sheet">
         <table class="data quiz-table">
           <colgroup>
             <col style="width: 110px"><col style="width: 16%"><col>
@@ -310,7 +326,7 @@ function optionText(item, index) {
           </thead>
           <tbody>
             <tr v-if="!coursesLoading && !coursesError && !listing && !listError && attempts.length === 0"><td colspan="7">还没有学生提交练习。</td></tr>
-            <tr v-for="row in attempts" :key="row.id">
+            <tr v-for="row in (full ? attempts : attempts.slice(0, 3))" :key="row.id">
               <td class="clip" :title="row.studentUsername">{{ row.studentUsername }}</td>
               <td class="clip" :title="row.courseName">{{ row.courseName }}</td>
               <td class="clip" :title="row.chapterTitle">{{ row.chapterTitle || '全部章节' }}</td>
@@ -322,6 +338,9 @@ function optionText(item, index) {
           </tbody>
         </table>
       </div>
+        </div>
+      </component>
+    <div v-if="attempts.length > 3" class="quiz-show-all"><el-button class="btn-ghost" @click="allAttempts = true">显示全部作答（{{ attempts.length }}）</el-button></div>
     </section>
     <p class="foot">题型只有单选和判断。删除题目不会改掉已经提交的成绩。非负责课程的写入会被拒绝。</p>
 
@@ -391,6 +410,8 @@ function optionText(item, index) {
 </template>
 
 <style scoped>
+.quiz-show-all { display: flex; justify-content: center; padding: 10px; }
+.quiz-full-list { max-height: 65vh; overflow: auto; }
 table.data.quiz-table {
   min-width: 0;
   table-layout: fixed;

@@ -117,7 +117,7 @@ function rememberDrafts(list) {
   const drafts = {}
   for (const chapter of list) drafts[chapter.id] = { title: chapter.title, sortOrder: chapter.sortOrder }
   chapterDrafts.value = drafts
-  newChapter.value = { title: '', sortOrder: list.length }
+  newChapter.value = { title: '', sortOrder: Math.max(0, ...list.map(row => row.sortOrder)) + 1 }
 }
 
 function clearChapterFiles() {
@@ -126,7 +126,12 @@ function clearChapterFiles() {
 }
 
 function onChapterFiles(event) {
-  chapterFiles.value = selectedMaterialFiles(event.target)
+  for (const file of selectedMaterialFiles(event.target)) {
+    if (!chapterFiles.value.some(old => old.name === file.name && old.size === file.size && old.lastModified === file.lastModified)) {
+      chapterFiles.value.push(file)
+    }
+  }
+  event.target.value = ''
 }
 
 async function openChapters(course) {
@@ -158,14 +163,22 @@ async function openChapters(course) {
   }
 }
 
-async function reloadChapters() {
+async function reloadChapters({ preserveDrafts = false } = {}) {
   const course = chapterCourse.value
   if (!course) return
   const token = getToken()
   const chapterList = await listChapters(token, course.id)
   chapters.value = chapterList.data || []
+  const titles = preserveDrafts ? { ...chapterDrafts.value } : null
+  const newTitle = preserveDrafts ? newChapter.value.title : ''
   rememberDrafts(chapters.value)
-  await recount()
+  if (titles) {
+    for (const row of chapters.value) {
+      if (titles[row.id]) chapterDrafts.value[row.id].title = titles[row.id].title
+    }
+    newChapter.value.title = newTitle
+  }
+  chapterCounts.value[course.id] = chapters.value.length
 }
 
 function openCreate() {
@@ -290,7 +303,38 @@ async function saveChapter(chapter) {
   }
 }
 
+const uploadProgress = ref('')
+const dragged = ref(null)
+function startChapterDrag(event, index) {
+  dragged.value = index
+  event.dataTransfer.setData('text/plain', String(index))
+  event.dataTransfer.effectAllowed = 'move'
+}
+async function moveChapter(from, to) {
+  if (saving.value || from == null || from === to || to < 0 || to >= chapters.value.length) return
+  const course = chapterCourse.value
+  const token = getToken()
+  const ordered = [...chapters.value]
+  ordered.splice(to, 0, ...ordered.splice(from, 1))
+  saving.value = true
+  try {
+    for (const [i, row] of ordered.entries()) {
+      if (row.sortOrder !== i + 1) {
+        await updateChapter(token, course.id, row.id, { sortOrder: i + 1 })
+      }
+    }
+    toast('章节顺序已保存')
+  } catch (error) {
+    if (!await redirectIfUnauthorized(error, router, token)) toast('排序未全部完成：' + error.message)
+  } finally {
+    try { await reloadChapters({ preserveDrafts: true }) } catch (error) { toast(error.message || '无法重新读取章节顺序') }
+    saving.value = false
+    dragged.value = null
+  }
+}
+
 async function addChapter() {
+  if (saving.value) return
   const course = chapterCourse.value
   if (!course || !newChapter.value.title.trim()) {
     toast('请填写新章节标题')
@@ -314,9 +358,17 @@ async function addChapter() {
     if (files.length && chapterId == null) {
       failed.push('没有拿到新章节编号，文件没有上传')
     }
-    for (const file of chapterId == null ? [] : files) {
+    if (created.data?.id != null) {
+      chapters.value.push(created.data)
+      chapterDrafts.value[chapterId] = { title: created.data.title, sortOrder: created.data.sortOrder }
+      newChapter.value = { title: '', sortOrder: created.data.sortOrder + 1 }
+      chapterCounts.value[course.id] = chapters.value.length
+    }
+    for (const [i, file] of (chapterId == null ? [] : files).entries()) {
+      uploadProgress.value = `章节已创建，正在上传 ${i + 1}/${files.length}：${file.name}`
       try {
         await uploadMaterial(token, course.id, file, chapterId)
+        if (typeof materialCounts.value[course.id] === 'number') materialCounts.value[course.id]++
       } catch (err) {
         if (err.code === 401) throw err
         failed.push(`${file.name}：${err.message || '上传失败'}`)
@@ -326,16 +378,12 @@ async function addChapter() {
     if (failed.length) toast(`章节已添加。这些文件没有传上：${failed.join('；')}`)
     else if (files.length) toast(`章节已添加，并上传 ${files.length} 个文件`)
     else toast('章节已添加')
-    try {
-      await reloadChapters()
-    } catch (err) {
-      if (await redirectIfUnauthorized(err, router, token)) return
-      toast(err.message || '章节已添加，但列表没有刷新')
-    }
+
   } catch (err) {
     if (await redirectIfUnauthorized(err, router, token)) return
     toast(err.message || '章节添加失败')
   } finally {
+    uploadProgress.value = ''
     saving.value = false
   }
 }
@@ -476,19 +524,23 @@ async function makeJoinCode() {
       <table v-else>
         <thead><tr><th>顺序</th><th>章节</th><th></th></tr></thead>
         <tbody>
-          <tr v-for="chapter in chapters" :key="chapter.id">
-            <td><el-input-number v-model="chapterDrafts[chapter.id].sortOrder" :min="0" :step="1" /></td>
+          <tr v-for="(chapter, index) in chapters" :key="chapter.id" @dragover.prevent @drop.prevent="moveChapter(dragged, index)">
+            <td><span :draggable="!saving" @dragstart="startChapterDrag($event, index)" @dragend="dragged = null" title="拖动调整顺序">☰ {{ index + 1 }}</span></td>
             <td><el-input v-model="chapterDrafts[chapter.id].title" /></td>
-            <td><button class="link" type="button" :disabled="saving" @click="saveChapter(chapter)">保存</button></td>
+            <td><div class="chapter-actions"><button class="link" type="button" :disabled="saving" @click="saveChapter(chapter)">保存</button>
+              <button class="link" type="button" :disabled="saving || !index" @click="moveChapter(index, index-1)">上移</button>
+              <button class="link" type="button" :disabled="saving || index === chapters.length-1" @click="moveChapter(index, index+1)">下移</button>
+              <button class="link" type="button" :disabled="saving || !index" @click="moveChapter(index, 0)">置顶</button></div></td>
           </tr>
         </tbody>
       </table>
       <div class="field"><label>新章节</label><el-input v-model="newChapter.title" placeholder="章节标题" /></div>
-      <div class="field"><label>顺序</label><el-input-number v-model="newChapter.sortOrder" :min="0" :step="1" /></div>
+
       <div class="field">
         <label>本章资料</label>
-        <input ref="chapterFileInput" class="file-picker" type="file" multiple accept=".pdf,.docx,.txt,.ppt,.pptx,.xls,.xlsx" @change="onChapterFiles" />
-        <p v-if="chapterFiles.length" class="dialog-note">将随章节上传：{{ chapterFiles.map((file) => file.name).join('、') }}</p>
+        <input :disabled="saving" ref="chapterFileInput" class="file-picker" type="file" multiple accept=".pdf,.docx,.txt,.ppt,.pptx,.xls,.xlsx" @change="onChapterFiles" />
+        <p v-if="uploadProgress" role="status">{{ uploadProgress }}</p>
+        <div v-for="(file,i) in chapterFiles" :key="i">{{ file.name }} <button class="text-btn" :disabled="saving" @click="chapterFiles.splice(i,1)">移除</button></div>
         <p class="dialog-note">可选。支持文本型 PDF、DOCX、TXT，以及 PPT、PPTX、XLS、XLSX，单个不超过 10MB。</p>
       </div>
     </template>
@@ -507,3 +559,9 @@ async function makeJoinCode() {
   </el-dialog>
   </div>
 </template>
+
+<style scoped>
+.chapter-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.chapter-actions .link { margin: 0; padding-inline: 8px; font-size: 13px; white-space: nowrap; }
+.chapter-actions .link:disabled { opacity: .45; cursor: default; }
+</style>
