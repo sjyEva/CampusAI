@@ -99,6 +99,31 @@ class RagPreviewApiTest {
     }
 
     @Test
+    void txtPagesPreservePhysicalLinesAndRepeatedSentences() throws Exception {
+        String sentence = "本课程示例项目的内部代号是青松计划，每轮迭代持续7天。  ";
+        String original = "标题\n\n\n\n\n" + sentence + "\n\n\n" + sentence.repeat(90) + "😀\n\t末行  \n";
+        String id = publishedText(original.replace("\n", "\r\n"));
+        StringBuilder actual = new StringBuilder();
+        int previousLine = 1;
+        int offset = 0;
+        int ninthLineParts = 0;
+        do {
+            JsonNode page = preview(request(id, 1, offset, 1), student);
+            JsonNode source = page.path("sources").get(0);
+            assertEquals(source, data(get(BASE + "/sources/" + source.path("chunkId").asText()), student));
+            int start = source.path("paragraphStart").asInt();
+            actual.append("\n".repeat(start - previousLine)).append(source.path("text").asText());
+            previousLine = source.path("paragraphEnd").asInt();
+            if (start == 9 && previousLine == 9) ninthLineParts++;
+            if (page.path("nextOffset").isNull()) break;
+            assertTrue(page.path("nextOffset").asInt() > offset);
+            offset = page.path("nextOffset").asInt();
+        } while (true);
+        assertTrue(ninthLineParts > 1);
+        assertEquals(original, actual.toString());
+    }
+
+    @Test
     void exactPageLengthDoesNotAdvertiseAnEmptyNextPage() throws Exception {
         String id = publishedText(String.join("\n", paragraphs(2)));
         JsonNode page = preview(request(id, 1, 0, 2), student);

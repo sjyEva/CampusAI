@@ -128,7 +128,7 @@ class RagApiTest {
         assertEquals(2, rebuilt.path("version").asInt());
         assertEquals("READY", rebuilt.path("parseStatus").asText());
         assertFalse(rebuilt.path("published").asBoolean());
-        assertEquals(RagMaterialService.PARSER_VERSION,
+        assertEquals(RagMaterialService.parserVersion("lesson.txt"),
                 jdbc.sql("SELECT parser_version FROM rag_material WHERE id=?").param(id).query(String.class).single());
         assertTrue(search().path("hits").isEmpty());
         check(get(BASE + "/sources/" + oldId), student, 404);

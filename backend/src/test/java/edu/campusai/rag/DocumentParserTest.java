@@ -90,11 +90,26 @@ class DocumentParserTest {
         List<ParsedChunk> chunks = parser.parse("lecture.txt", bytes);
 
         assertEquals(1, chunks.size());
-        assertEquals("残差连接缓解深层网络训练困难。\n保留原始来源以便核对。", chunks.get(0).text());
+        assertEquals("残差连接缓解深层网络训练困难。\n\n保留原始来源以便核对。\n", chunks.get(0).text());
         assertEquals(3, chunks.get(0).paragraphStart());
-        assertEquals(5, chunks.get(0).paragraphEnd());
+        assertEquals(6, chunks.get(0).paragraphEnd());
         assertNull(chunks.get(0).pageNumber());
         assertNull(chunks.get(0).heading());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"parsing-demo.txt", "course-1-evaluation.txt", "course-2-evaluation.txt"})
+    void txtSamplesRoundTripLineByLine(String filename) throws Exception {
+        var path = java.nio.file.Path.of(System.getProperty("basedir", "."), "../docs/rag/samples", filename);
+        byte[] bytes = java.nio.file.Files.readAllBytes(path);
+        String original = new String(bytes, StandardCharsets.UTF_8).replaceFirst("^\uFEFF", "").replaceAll("\\R", "\n");
+        StringBuilder preview = new StringBuilder();
+        int line = 1;
+        for (ParsedChunk part : parser.parse(filename, bytes)) {
+            preview.append("\n".repeat(part.paragraphStart() - line)).append(part.text());
+            line = part.paragraphEnd();
+        }
+        assertEquals(List.of(original.split("\n", -1)), List.of(preview.toString().split("\n", -1)));
     }
 
     @Test
