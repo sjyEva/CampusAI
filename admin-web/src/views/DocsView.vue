@@ -98,7 +98,7 @@ function present(material, course, titles) {
 
 function matchesStatus(row) {
   if (status.value === '全部状态') return true
-  if (status.value === '已发布') return row.publish === '已发布'
+  if (status.value === '已发布' || status.value === '未发布') return row.publish === status.value
   if (status.value === '解析成功') return row.parse === '成功'
   if (status.value === '解析失败') return row.parse === '失败'
   return row.parse === '解析中'
@@ -111,6 +111,29 @@ const filtered = computed(() => rows.value.filter((row) => {
   const chapterOk = chapter.value === '全部章节' || row.chapterTitle === chapter.value
   return nameOk && chapterOk && matchesStatus(row)
 }))
+
+const selected = ref([])
+watch(filtered, () => { selected.value = [] })
+async function batchPublish(publish) {
+  if (busy.value) return
+  const targets = filtered.value.filter(row => selected.value.includes(row.id) && row.parse === '成功' && row.published !== publish)
+  if (!targets.length) return toast('没有符合此操作条件的资料')
+  if (!window.confirm(`确认${publish ? '发布' : '下架'}这 ${targets.length} 份资料？`)) return
+  await run(async token => {
+    const failed = []
+    let done = 0
+    for (const row of targets) {
+      try {
+        await setMaterialPublished(token, row.courseId, row, publish)
+        done++
+      } catch (error) {
+        if (error.code === 401) throw error
+        failed.push(row.name + '：' + error.message)
+      }
+    }
+    toast(`已完成 ${done} 份` + (failed.length ? '；失败：' + failed.join('、') : ''))
+  })
+}
 
 async function refresh() {
   const token = getToken()
@@ -390,8 +413,8 @@ async function openPreview(row) {
       ? await fetchOfficePreview(getToken(), row.courseId, row, controller.signal)
       : await fetchMaterialFile(getToken(), row.courseId, row, controller.signal)
     if (!active()) return
-    if (kind.slides) {
-      preview.value = { kind: 'slides', row, name: row.name, file: blob, failed, downloadable: true }
+    if (kind.kind === 'office-pdf') {
+      preview.value = { kind: 'slides', continuous: !kind.slides, row, name: row.name, file: blob, failed, downloadable: true }
       return
     }
     if (kind.kind === 'text') {
@@ -422,6 +445,7 @@ async function openPreview(row) {
       <el-option label="解析成功" value="解析成功" />
       <el-option label="解析失败" value="解析失败" />
       <el-option label="已发布" value="已发布" />
+      <el-option label="未发布" value="未发布" />
     </el-select>
     <el-button type="primary" @click="openUpload">上传资料</el-button>
   </PageHead>
@@ -431,14 +455,18 @@ async function openPreview(row) {
     <el-button class="btn-ghost" @click="coursesError ? load({ force: true }) : refresh()">重新加载</el-button>
   </div>
   <div class="sheet">
+  <div v-if="selected.length" class="batch-toolbar"><span>已选 {{ selected.length }} 份</span>
+    <el-button size="small" type="primary" :disabled="busy" @click="batchPublish(true)">批量发布</el-button>
+    <el-button size="small" class="btn-ghost" :disabled="busy" @click="batchPublish(false)">批量下架</el-button>
+  </div>
   <table class="data materials">
     <thead>
-      <tr><th class="col-name">资料名称</th><th class="col-course">课程</th><th class="col-chapter">章节</th><th class="col-type">类型</th><th class="col-publish">资料状态</th><th class="col-actions">操作</th></tr>
+      <tr><th style="width:36px"><input type="checkbox" aria-label="全选当前结果" :disabled="busy || !filtered.length" :checked="filtered.length > 0 && selected.length === filtered.length" @change="selected = $event.target.checked ? filtered.map(row => row.id) : []"></th><th class="col-name">资料名称</th><th class="col-course">课程</th><th class="col-chapter">章节</th><th class="col-type">类型</th><th class="col-publish">资料状态</th><th class="col-actions">操作</th></tr>
     </thead>
     <tbody>
-      <tr v-if="!coursesLoading && !listing && !coursesError && !listError && filtered.length === 0"><td colspan="6">没有符合条件的资料。</td></tr>
+      <tr v-if="!coursesLoading && !listing && !coursesError && !listError && filtered.length === 0"><td colspan="7">没有符合条件的资料。</td></tr>
       <tr v-for="row in filtered" :key="row.id">
-        <td class="col-name">
+        <td><input type="checkbox" v-model="selected" :value="row.id" :disabled="busy" :aria-label="row.name"></td><td class="col-name">
           <div class="material-name" :title="row.name">{{ row.name }}</div>
           <button class="id-copy" type="button" @click="copyId(row)">复制资料 ID</button>
         </td>
@@ -526,8 +554,7 @@ async function openPreview(row) {
       <img class="preview-image" :src="preview.url" :alt="preview.name + ' 第 1 页'" />
     </template>
     <PdfReader v-else-if="preview?.kind === 'reader'" :key="preview.eventId" :load-range="preview.loadRange" @failure="preview.failed" />
-    <PdfReader v-else-if="preview?.kind === 'slides'" :key="preview.row.id" :file="preview.file" @failure="preview.failed" />
-    <iframe v-else-if="preview?.url && preview.kind === 'office-pdf'" class="preview-frame" :src="preview.url" :title="preview.name" />
+    <PdfReader v-else-if="preview?.kind === 'slides'" :key="preview.row.id" :file="preview.file" :continuous="preview.continuous" @failure="preview.failed" />
     <template v-else-if="preview?.kind === 'office-fallback'">
       <p class="dialog-note">{{ preview.note }}</p>
       <template v-if="preview.hasText">
@@ -562,3 +589,9 @@ async function openPreview(row) {
   </el-dialog>
   </div>
 </template>
+
+<style scoped>
+.batch-toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; padding: 10px 14px; }
+.batch-toolbar :deep(.el-button + .el-button) { margin-left: 0; }
+.materials input[type='checkbox'] { accent-color: #171614; cursor: pointer; }
+</style>

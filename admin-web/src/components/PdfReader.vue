@@ -6,7 +6,7 @@ import { chunkSize } from '../api/materials.js'
 import PdfPageCanvas from './PdfPageCanvas.vue'
 
 GlobalWorkerOptions.workerSrc = worker
-const props = defineProps({ loadRange: Function, file: Blob })
+const props = defineProps({ loadRange: Function, file: Blob, continuous: Boolean })
 const emit = defineEmits(['failure'])
 const document = shallowRef(null)
 const scrollArea = ref(null)
@@ -16,6 +16,14 @@ const ratios = ref({})
 const defaultRatio = ref(1)
 let task, observer
 let stopped = false
+
+const target = ref(1)
+function jump() {
+  const page = Number(target.value)
+  if (!Number.isInteger(page) || page < 1 || page > document.value.numPages) return
+  if (scrollArea.value) scrollArea.value.children[page - 1]?.scrollIntoView({ block: 'start' })
+  else current.value = page
+}
 
 function stop() {
   if (stopped) return
@@ -53,14 +61,14 @@ onMounted(async () => {
     task = getDocument({ ...source, isEvalSupported: false })
     const pdf = await task.promise
     if (stopped) return
-    if (!props.file) {
+    if (!props.file || props.continuous) {
       const first = await pdf.getPage(1)
       if (stopped) return
       const viewport = first.getViewport({ scale: 1 })
       defaultRatio.value = viewport.width / viewport.height
     }
     document.value = pdf
-    if (props.file) return
+    if (props.file && !props.continuous) return
     await nextTick()
     if (stopped) return
     observer = new IntersectionObserver(entries => {
@@ -78,9 +86,13 @@ onMounted(async () => {
 </script>
 
 <template>
+  <form v-if="document" class="page-jump" @submit.prevent="jump">
+    <label>跳至 <input v-model="target" aria-label="跳转页码" type="number" required min="1" :max="document.numPages" class="page-input"> / {{ document.numPages }} 页</label>
+    <button class="link" type="submit">跳转</button>
+  </form>
   <p v-if="!document" role="status">正在读取…</p>
-  <div v-else-if="file" class="slides">
-    <div>
+  <div v-else-if="file && !continuous" class="slides">
+    <div class="slide-controls">
       <el-button :disabled="current <= 1" @click="current--">上一张</el-button>
       <span aria-live="polite">第 {{ current }} / {{ document.numPages }} 张</span>
       <el-button :disabled="current >= document.numPages" @click="current++">下一张</el-button>
@@ -97,8 +109,17 @@ onMounted(async () => {
 </template>
 
 <style scoped>
+.page-jump, .page-jump label, .slide-controls {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.page-jump { margin: 8px 0 16px; }
+.page-input { width: 5em; padding: 4px 8px; border: 1px solid #aaa49b; border-radius: 6px; }
+.slide-controls { justify-content: center; margin-bottom: 14px; }
 .slides { text-align: center }
-.slides span { margin: 0 16px }
+.slide-controls :deep(.el-button + .el-button) { margin-left: 0; }
 .slides canvas { margin-top: 12px; max-width: 100%; max-height: 62vh }
 .pdf-scroll { height: 68vh; overflow: auto; overscroll-behavior: contain; background: #eee }
 .pdf-page { position: relative; background: white }
