@@ -64,6 +64,12 @@ public class CourseManagementController {
         return data(courses.chapter(actor(principal), id, chapterId, form));
     }
 
+    @DeleteMapping("/courses/{id}/chapters/{chapterId}")
+    public ApiResult deleteChapter(Authentication principal, @PathVariable long id, @PathVariable long chapterId) {
+        courses.deleteChapter(actor(principal), id, chapterId);
+        return ApiResult.success();
+    }
+
     @GetMapping("/favorites")
     public ApiResult favorites(Authentication principal) {
         return data(favorites.list(actor(principal)));

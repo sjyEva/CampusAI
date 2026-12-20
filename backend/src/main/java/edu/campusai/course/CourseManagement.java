@@ -133,6 +133,31 @@ public class CourseManagement {
         return result;
     }
 
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    public void deleteChapter(Account actor, long courseId, long chapterId) {
+        try {
+            managedForUpdate(actor, courseId);
+            jdbc.sql("SELECT id FROM campus_course_chapter WHERE course_id=? AND id=? FOR UPDATE")
+                    .params(courseId, chapterId).query(Long.class).optional()
+                    .orElseThrow(() -> new RagException(404, "本课程没有这个章节"));
+
+            // Scope both deletes to the course. A stray cross-course FK must roll back the operation.
+            jdbc.sql("""
+                    DELETE FROM rag_material WHERE course_id=? AND id IN
+                        (SELECT material_id FROM rag_material_chapter WHERE chapter_id=?)
+                    """).params(courseId, chapterId).update();
+            // Issued practices own their snapshots, including the original chapter title and answers.
+            jdbc.sql("DELETE FROM campus_question WHERE course_id=? AND chapter_id=?")
+                    .params(courseId, chapterId).update();
+            jdbc.sql("DELETE FROM campus_course_chapter WHERE course_id=? AND id=?")
+                    .params(courseId, chapterId).update();
+        } catch (DataIntegrityViolationException ex) {
+            throw new RagException(409, "章节关联数据冲突，删除已撤销，请检查资料和题目的课程归属");
+        } catch (ConcurrencyFailureException ex) {
+            throw new RagException(409, "章节正在被其他操作修改，请刷新后重试");
+        }
+    }
+
     public Invitation rotate(Account actor, long courseId) {
         managedForUpdate(actor, courseId);
         String code = UUID.randomUUID().toString().replace("-", "").substring(0, 16).toUpperCase(Locale.ROOT);

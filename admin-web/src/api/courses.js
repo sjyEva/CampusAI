@@ -46,6 +46,14 @@ export function updateChapter(token, courseId, chapterId, form) {
   })
 }
 
+export function deleteChapter(token, courseId, chapterId) {
+  return request({
+    url: `/campusai/courses/${encodeURIComponent(courseId)}/chapters/${encodeURIComponent(chapterId)}`,
+    method: 'delete',
+    token,
+  })
+}
+
 export function rotateJoinCode(token, courseId) {
   return request({
     url: `/campusai/courses/${encodeURIComponent(courseId)}/join-code`,
