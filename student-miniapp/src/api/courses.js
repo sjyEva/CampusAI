@@ -1,18 +1,18 @@
 import request from '../utils/request.js'
 
-export function getCourses() {
-  return request({ url: '/campusai/courses' })
+export function getCourses(dedupe = true) {
+  return request({ url: '/campusai/courses', dedupe })
 }
 
 export function getCourse(id, visitId) {
   if (visitId) {
     return request({ url: '/campusai/courses/' + encodeURIComponent(id) + '/visits/' + encodeURIComponent(visitId), method: 'PUT' })
   }
-  return request({ url: '/campusai/courses/' + encodeURIComponent(id) })
+  return request({ url: '/campusai/courses/' + encodeURIComponent(id), dedupe: true })
 }
 
 export function getChapters(id) {
-  return request({ url: '/campusai/courses/' + encodeURIComponent(id) + '/chapters' })
+  return request({ url: '/campusai/courses/' + encodeURIComponent(id) + '/chapters', dedupe: true })
 }
 
 export async function joinCourse(code) {

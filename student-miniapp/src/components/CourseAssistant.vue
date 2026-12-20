@@ -5,19 +5,22 @@
   </button>
   <view v-else class="study-assistant">
     <view class="assistant-head">
+      <button v-if="historyOpen" class="study-text-btn study-back" aria-label="返回问答" @tap="toggleHistory">
+        <view class="study-back-icon" />
+      </button>
       <text class="study-subtitle">课程问答</text>
       <text class="study-tag">{{ session.mode === 'live' ? 'RAG 真实接口' : '演示数据' }}</text>
-      <button class="study-text-btn assistant-close" :aria-pressed="historyOpen"
-        :aria-label="historyOpen ? '返回问答' : '查看本课程问答历史'" @tap="toggleHistory">{{ historyOpen ? '返回问答' : '历史' }}</button>
+      <button v-if="!historyOpen" class="study-text-btn assistant-close" aria-label="查看本课程问答历史" @tap="toggleHistory">历史</button>
       <button class="study-text-btn assistant-close" aria-label="收起课程问答" @tap="closeChat">收起</button>
     </view>
     <view class="study-caption context">{{ context || course.name }}</view>
-    <CourseQuestionHistory v-if="historyOpen" :course="course" :session="session" :active="active"
+    <CourseQuestionHistory v-if="historyOpen" ref="history" :course="course" :session="session" :active="active"
       :revision="chat.turns.length" @feedback="rememberFeedback" />
     <template v-else>
       <scroll-view class="conversation" scroll-y :scroll-into-view="anchor" scroll-with-animation>
         <view v-if="!chat.turns.length" class="study-note">可以就本课程的资料提问。</view>
-        <view v-for="turn in chat.turns" :key="turn.id" class="turn">
+        <button v-if="visibleTurns.length < chat.turns.length" class="study-text-btn" @tap="turnLimit += pageSize">查看更早对话</button>
+        <view v-for="turn in visibleTurns" :key="turn.id" class="turn">
           <view class="question study-text">{{ turn.question }}</view>
           <view class="answer study-text">
             <view class="study-caption">{{ answerStatusLabel(turn) }}</view>
@@ -84,7 +87,11 @@ const props = defineProps({
 const emit = defineEmits(['expanded'])
 const expanded = ref(!!props.startView)
 const historyOpen = ref(props.startView === 'history')
+const history = ref(null)
 const chat = computed(() => historyFor(props.session, props.course))
+const pageSize = 20
+const turnLimit = ref(pageSize)
+const visibleTurns = computed(() => chat.value.turns.slice(-turnLimit.value))
 const examples = computed(() => exampleQuestions(props.session, props.course))
 const anchor = ref('')
 const selected = ref(null)
@@ -118,6 +125,7 @@ function closeChat() {
   inspection = null
   expanded.value = false
   historyOpen.value = false
+  turnLimit.value = pageSize
 }
 
 function toggleHistory() {
@@ -125,6 +133,16 @@ function toggleHistory() {
   historyOpen.value = !historyOpen.value
   if (!historyOpen.value) void scrollDown()
 }
+
+function back() {
+  if (!expanded.value) return false
+  if (historyOpen.value) {
+    if (!history.value?.back()) toggleHistory()
+  } else closeChat()
+  return true
+}
+
+defineExpose({ back })
 
 function rememberFeedback(id, feedback) {
   const turn = chat.value.turns.find(item => item.historyId === id)

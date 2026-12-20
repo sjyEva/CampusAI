@@ -108,8 +108,8 @@ page {
 .study-picker { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .study-textarea { min-height: 96px; }
 .study-tag { flex: none; padding: 3px 6px; border-radius: 4px; background: var(--campus-warm); color: var(--campus-accent); font-size: 11px; }
-.study-back { min-height: 44px; font-size: 13px; font-weight: 600; }
-.study-back-icon { width: 6px; height: 6px; margin-right: 6px; border-bottom: 1.5px solid currentColor; border-left: 1.5px solid currentColor; transform: rotate(45deg); }
+.study-back { justify-content: flex-start; flex: none; width: 44px; min-width: 44px; height: 44px; min-height: 44px; padding: 0 3px; line-height: 1; }
+.study-back-icon { display: block; box-sizing: border-box; flex: none; width: 10px; height: 10px; margin-left: 3px; border-bottom: 2px solid #161513; border-left: 2px solid #161513; transform: rotate(45deg); }
 
 @media (max-width: 355px) {
   .study-page { padding-right: 14px; padding-left: 14px; }

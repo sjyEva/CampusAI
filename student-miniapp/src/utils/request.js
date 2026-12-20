@@ -7,6 +7,8 @@ function responsePayload(data) {
   try { return JSON.parse(data) } catch { return null }
 }
 
+const pendingReads = new Map()
+
 export default function request(options) {
   const token = getToken()
   const header = { Accept: 'application/json' }
@@ -15,13 +17,20 @@ export default function request(options) {
     header.Authorization = 'Bearer ' + token
   }
 
-  return new Promise((resolve, reject) => {
-    uni.request({
+  const method = options.method || 'GET'
+  const timeout = options.timeout || 10000
+  // Share concurrent reads only; permissions and content are checked again on the next request.
+  const key = options.dedupe && method === 'GET' && !options.onTask
+    ? JSON.stringify([config.baseUrl, token || '', needsToken, options.url, options.data, timeout, options.redirectOnUnauthorized])
+    : null
+  if (key && pendingReads.has(key)) return pendingReads.get(key)
+  const pending = new Promise((resolve, reject) => {
+    const task = uni.request({
       url: config.baseUrl + options.url,
-      method: options.method || 'GET',
+      method,
       data: options.data,
       header,
-      timeout: options.timeout || 10000,
+      timeout,
       success(response) {
         const payload = responsePayload(response.data)
         const failedHttp = response.statusCode < 200 || response.statusCode >= 300
@@ -44,6 +53,10 @@ export default function request(options) {
         reject(error)
       },
       fail(error) {
+        if (error?.errMsg?.includes('abort')) {
+          reject(Object.assign(new Error('请求已取消'), { cancelled: true }))
+          return
+        }
         const failure = new Error(error?.errMsg?.includes('timeout')
           ? '等待后端响应超时，请重试'
           : '无法连接后端，请检查服务地址后重试')
@@ -51,5 +64,12 @@ export default function request(options) {
         reject(failure)
       }
     })
+    options.onTask?.(task)
   })
+  if (key) {
+    pendingReads.set(key, pending)
+    const clear = () => { if (pendingReads.get(key) === pending) pendingReads.delete(key) }
+    pending.then(clear, clear)
+  }
+  return pending
 }

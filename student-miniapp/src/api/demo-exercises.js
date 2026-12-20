@@ -70,8 +70,13 @@ export function demoQuestionChapterTitles(questionId) {
   return chapterTitlesByQuestion.get(questionId) || []
 }
 
+export function demoChapterMatches(title, chapterTitle) {
+  const bare = value => String(value || '').replace(/^第\s*\d+\s*章\s*[·：:]\s*/, '').trim()
+  return bare(title) === bare(chapterTitle)
+}
+
 export function demoQuestions(course, chapter) {
   const bank = questions[course.courseCode] || []
   if (!chapter || chapter.id == null) return bank
-  return bank.filter(question => question.chapters.some(title => chapter.title.includes(title)))
+  return bank.filter(question => question.chapters.some(title => demoChapterMatches(title, chapter.title)))
 }

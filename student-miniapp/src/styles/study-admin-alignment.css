@@ -734,8 +734,8 @@ html:has(.login-card) body {
 }
 
 .study-nav .nav {
-  min-height: 68px !important;
-  padding: 14px 16px 13px !important;
+  min-height: var(--study-nav-row, 46px) !important;
+  padding: 0 16px !important;
   align-items: center !important;
   box-sizing: border-box !important;
 }
@@ -1153,7 +1153,7 @@ scroll-view {
 }
 
 .study-nav {
-  background: linear-gradient(180deg, rgba(255,255,255,.22) 0%, rgba(245,246,248,.08) 100%) !important;
+  background: linear-gradient(180deg, #fafbfc 0%, #f1f3f6 100%) !important;
   border-bottom: 1px solid rgba(255,255,255,.42) !important;
   box-shadow: inset 0 1px 0 rgba(255,255,255,.45), 0 8px 22px rgba(22,21,19,.03) !important;
   -webkit-backdrop-filter: blur(48px) saturate(1.9) brightness(1.1) !important;
@@ -2094,10 +2094,10 @@ uni-button[loading][type='primary'][plain] { color: #161513; background-color: t
 /* #ifdef MP-WEIXIN */
 /* 微信端资料预览顶栏。 */
 .study-nav.reader-nav {
-  background: linear-gradient(180deg, rgba(255, 255, 255, .55), rgba(245, 246, 248, .22)) !important;
+  background: linear-gradient(180deg, #fafbfc, #f1f3f6) !important;
   box-shadow: inset 0 1px 0 rgba(255,255,255,.45), 0 8px 22px rgba(22,21,19,.03) !important;
 }
-.study-nav.reader-nav .nav { min-height: 44px !important; padding: 0 12px !important; }
+.study-nav.reader-nav .nav { min-height: var(--study-nav-row, 46px) !important; padding: 0 12px !important; }
 .study-nav.reader-nav .name { font-size: 15px !important; letter-spacing: -.02em !important; line-height: 30px !important; }
 .study-nav.reader-nav .back { justify-content: flex-start; }
 .study-nav.reader-nav .study-back-icon { width: 10px; height: 10px; color: #161513; }

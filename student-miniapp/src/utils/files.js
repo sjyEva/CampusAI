@@ -131,14 +131,6 @@ export async function openOriginal(path, name) {
   return exportOriginal(path, name)
 }
 
-// #ifdef H5
-export async function fileObjectUrl(path) {
-  const blob = await browserFile('get', path)
-  if (!blob) throw new Error('本机预览文件已不可用')
-  return URL.createObjectURL(blob)
-}
-// #endif
-
 export async function exportOriginal(path, name) {
   // #ifdef MP-WEIXIN
   if (typeof wx.shareFileMessage === 'function') {

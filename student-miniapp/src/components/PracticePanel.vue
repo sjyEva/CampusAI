@@ -34,9 +34,7 @@
       </view>
     </template>
     <template v-else>
-      <picker :range="scopes" range-key="title" :value="scopeIndex" :disabled="loading" @change="selectScope">
-        <view class="study-field study-picker"><text>章节范围</text><text>{{ scopes[scopeIndex].title }} ›</text></view>
-      </picker>
+      <StudySelect ref="scopeSelect" label="章节范围" :options="scopes" label-key="title" :value="scopeIndex" :disabled="loading" @change="selectScope" />
       <view v-if="loading" class="study-note" role="status">正在取题…</view>
       <view v-if="notice" class="study-note" role="status">{{ notice }}</view>
       <view class="study-actions">
@@ -53,6 +51,7 @@ import { computed, ref } from 'vue'
 import { getPractice, submitPractice } from '../api/learning.js'
 import { navigate } from '../utils/study-ui.js'
 import PracticeReview from './PracticeReview.vue'
+import StudySelect from './StudySelect.vue'
 
 const props = defineProps({
   course: { type: Object, required: true }, session: { type: Object, required: true },
@@ -60,8 +59,10 @@ const props = defineProps({
 })
 
 const scopeId = ref(null)
+const scopeSelect = ref(null)
 const scopes = computed(() => [{ id: null, title: '全部章节' }, ...props.chapters])
-const scopeIndex = computed(() => Math.max(0, scopes.value.findIndex(scope => scope.id === scopeId.value)))
+const scopeIndex = computed(() => Math.max(0, scopes.value.findIndex(scope => scope.id == null
+  ? scopeId.value == null : scopeId.value != null && String(scope.id) === String(scopeId.value))))
 const loading = ref(false)
 const submitting = ref(false)
 const practice = ref(null)
@@ -73,7 +74,7 @@ const error = ref('')
 const answered = computed(() => practice.value?.questions.filter(question => Number.isInteger(answers.value[question.id])).length || 0)
 
 function selectScope(event) {
-  scopeId.value = scopes.value[Number(event.detail.value)]?.id ?? null
+  scopeId.value = event.option?.id ?? null
   notice.value = ''
   error.value = ''
 }
@@ -122,4 +123,14 @@ async function submit() {
 function openRecords() {
   navigate('/pages/learning/records?tab=practice&courseId=' + encodeURIComponent(props.course.id))
 }
+
+function back() {
+  if (scopeSelect.value?.isOpen()) { scopeSelect.value.close(); return true }
+  if (submitting.value || loading.value) return true
+  if (!practice.value && !result.value) return false
+  reset()
+  return true
+}
+
+defineExpose({ back })
 </script>

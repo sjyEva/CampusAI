@@ -4,7 +4,7 @@
     <view v-if="loadError" class="study-section">
       <view class="study-error">{{ loadError }}</view>
       <view class="study-actions">
-        <button class="study-btn" @tap="load">重新加载</button>
+        <button class="study-btn" @tap="load(true)">重新加载</button>
         <button v-if="getToken()" class="study-btn" @tap="backToDemo">返回演示</button>
       </view>
     </view>
@@ -149,8 +149,8 @@ import { getToken } from '../../utils/auth.js'
 import { markUsageGuideSeen, navigate, needsUsageGuide, queueUsageGuideHomeStep, tell, usageGuideHomeStep } from '../../utils/study-ui.js'
 
 const session = shallowRef(null)
-const workspace = ref(null)
-const courses = ref([])
+const workspace = shallowRef(null)
+const courses = shallowRef([])
 const query = ref('')
 const draft = ref('')
 const loadError = ref('')
@@ -174,6 +174,7 @@ const profileGuideTarget = '#home-study-header .avatar'
 
 let archiveTimer
 let reloadRequested = false
+let reloadFresh = false
 const matchedCourses = computed(() => {
   const keyword = query.value.trim().toLowerCase()
   const list = session.value?.mode === 'demo' ? demoCourseList(workspace.value) : courses.value
@@ -207,9 +208,10 @@ function refreshTodoArchive() {
   }
 }
 
-async function load() {
+async function load(fresh = false) {
   if (loading.value) {
     reloadRequested = true
+    reloadFresh ||= fresh
     return
   }
   loading.value = true
@@ -231,7 +233,7 @@ async function load() {
     workspace.value = getWorkspace(active)
     if (drawerOpen.value) void refreshCourseFavorites(active)
     if (active.mode === 'live') {
-      const updated = await studyCourses(active)
+      const updated = await studyCourses(active, { fresh })
       if (getToken() === active.token) courses.value = updated
     }
   } catch (error) {
@@ -241,7 +243,9 @@ async function load() {
     loading.value = false
     if (reloadRequested) {
       reloadRequested = false
-      void load()
+      const force = reloadFresh
+      reloadFresh = false
+      void load(force)
     }
   }
 }
@@ -252,7 +256,11 @@ function refreshAfterJoin({ course, alreadyJoined, workspace: updatedWorkspace }
   query.value = ''
   if (workspace.value.collapsed.courses) update(setSection, 'courses', false)
   joinOpen.value = false
-  if (active.mode === 'live') void load()
+  if (active.mode === 'live') {
+    // The successful join already returned the course; show it while refreshing the catalogue.
+    if (course && !courses.value.some(item => String(item.id) === String(course.id))) courses.value = [course, ...courses.value]
+    void load(true)
+  }
   tell(alreadyJoined ? '你已加入「' + course.name + '」' : '已加入「' + course.name + '」')
 }
 

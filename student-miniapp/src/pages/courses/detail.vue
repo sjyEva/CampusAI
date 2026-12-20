@@ -1,5 +1,5 @@
 <template>
-  <StudyHeader back title="课程详情" :mode="session?.mode" :show-profile="false" />
+  <StudyHeader back title="课程详情" :mode="session?.mode" :show-profile="false" :before-back="backWithinCourse" />
   <view class="study-page study-detail with-assistant">
     <view v-if="loading" class="study-note">正在加载课程…</view>
     <view v-else-if="loadError" class="study-section">
@@ -34,21 +34,19 @@
             <view class="study-arrow" />
           </button>
           <view class="material-controls study-stack">
-            <picker v-if="chapters.length" :range="chapterOptions" range-key="title" :value="chapterIndex"
-              :disabled="chaptersPending || materialsPending" @change="selectChapter">
-              <view class="study-field study-picker"><text>按章节查看</text><text>{{ chapterOptions[chapterIndex].title }} ›</text></view>
-            </picker>
+            <StudySelect v-if="chapters.length" ref="chapterSelect" label="按章节查看" :options="chapterOptions"
+              label-key="title" :value="chapterIndex" @change="selectChapter" />
             <view v-else-if="chaptersPending" class="study-note">正在读取章节…</view>
             <view v-else-if="!chaptersError" class="study-note">暂无章节，以下显示全部资料。</view>
             <view v-if="chaptersError">
               <view class="study-error">{{ chaptersError }}</view>
-              <button class="study-text-btn" @tap="loadChapters">重试读取章节</button>
+              <button class="study-text-btn" @tap="loadChapters()">重试读取章节</button>
             </view>
           </view>
           <view v-if="materialsPending && !materials.length" class="study-note">正在读取资料…</view>
           <view v-if="materialsError">
             <view class="study-error">{{ materialsError }}</view>
-            <button class="study-btn" @tap="loadMaterials">重新加载资料</button>
+            <button class="study-btn" @tap="loadMaterials()">重新加载资料</button>
           </view>
           <view v-if="materials.length" id="quick-course-materials">
             <MaterialList :items="materials" :favorites="favorites"
@@ -100,9 +98,7 @@
       <view v-else-if="tab === 'feedback'" class="study-section detail-panel-alone study-stack">
         <view class="panel-title"><text class="study-heading detail-section-title">教师反馈</text></view>
         <view class="study-caption">反馈保存于本机，可在个人中心查看。</view>
-        <picker :range="feedbackKinds" :value="kindIndex" @change="kindIndex = Number($event.detail.value)">
-          <view class="study-field study-picker"><text>反馈分类</text><text>{{ feedbackKinds[kindIndex] }} ›</text></view>
-        </picker>
+        <StudySelect ref="feedbackSelect" label="反馈分类" :options="feedbackKinds" :value="kindIndex" @change="kindIndex = $event.detail.value" />
         <view class="feedback-composer">
           <text v-if="!feedback" class="feedback-hint" aria-hidden="true">描述你的问题或建议</text>
           <textarea v-model="feedback" class="feedback-input" maxlength="500" aria-label="反馈内容" :disable-default-padding="true" />
@@ -114,11 +110,11 @@
           <view class="study-text">{{ item.text }}</view>
         </view>
       </view>
-      <PracticePanel v-show="tab === 'practice'" :key="session.owner + ':' + course.id" :course="course"
+      <PracticePanel v-if="practiceMounted" v-show="tab === 'practice'" ref="practicePanel" :key="session.owner + ':' + course.id" :course="course"
         :session="session" :chapters="chapters" />
     </template>
   </view>
-  <CourseAssistant v-if="course && session && !loadError" :session="session" :course="course"
+  <CourseAssistant v-if="course && session && !loadError" ref="assistant" :session="session" :course="course"
     :start-view="assistantStartView" :active="pageActive" :source-epoch="contentEpoch" />
   <GuideSpotlight v-if="showQuickStart" :target="firstMaterialTarget" :step="2" :total="3"
     hint="点一份课程资料打开。" scroll-page @skip="finishQuickStart" />
@@ -128,6 +124,7 @@
 import { computed, ref, shallowRef } from 'vue'
 import { onHide, onLoad, onShow, onUnload } from '@dcloudio/uni-app'
 import StudyHeader from '../../components/StudyHeader.vue'
+import StudySelect from '../../components/StudySelect.vue'
 import CourseAssistant from '../../components/CourseAssistant.vue'
 import GuideSpotlight from '../../components/GuideSpotlight.vue'
 import MaterialList from '../../components/MaterialList.vue'
@@ -142,17 +139,22 @@ import { courseTabs as tabs, markUsageGuideSeen, navigate, needsUsageGuide, newE
 
 const courseId = ref('')
 const visitId = newId()
-const course = ref(null)
+const course = shallowRef(null)
 const session = shallowRef(null)
-const workspace = ref(null)
+const workspace = shallowRef(null)
 const tab = ref('materials')
+const chapterSelect = ref(null)
+const feedbackSelect = ref(null)
+const assistant = ref(null)
+const practicePanel = ref(null)
+const practiceMounted = ref(false)
 const loading = ref(false)
 const loadError = ref('')
-const chapters = ref([])
-const chapterIndex = ref(0)
+const chapters = shallowRef([])
+const selectedChapterId = ref(null)
 const chaptersPending = ref(false)
 const chaptersError = ref('')
-const materials = ref([])
+const materials = shallowRef([])
 const materialsPending = ref(false)
 const materialsError = ref('')
 const checkedAllMaterials = ref(false)
@@ -165,17 +167,22 @@ const firstMaterialTarget = '#quick-course-materials .material-main'
 // #endif
 const keyword = ref('')
 const submittedQuery = ref('')
-const searchResults = ref([])
+const searchResults = shallowRef([])
 const searchPending = ref(false)
 const searchError = ref('')
 const contentEpoch = ref(0)
+let materialSequence = 0
+let materialTask
 let refreshOnShow = false
+let chaptersLoadedAt = 0
+let materialsNeedRefresh = true
 const assistantStartView = ref('')
 const pageActive = ref(true)
 const kindIndex = ref(0)
 const feedback = ref('')
 const feedbackError = ref('')
 const chapterOptions = computed(() => [{ id: null, title: '全部章节' }, ...chapters.value])
+const chapterIndex = computed(() => Math.max(0, chapterOptions.value.findIndex(chapter => sameId(chapter.id, selectedChapterId.value))))
 const personal = computed(() => workspace.value?.library.filter(item => item.courseId === courseId.value) || [])
 const feedbackRows = computed(() => workspace.value?.feedback.filter(item => item.courseId === courseId.value).slice(0, 4) || [])
 const favoriteState = computed(() => courseFavoriteState(session.value))
@@ -199,76 +206,113 @@ onLoad(options => {
   quickStart.value = options.quickStart === '1' && needsUsageGuide()
   if (options.ask === '1') assistantStartView.value = 'chat'
   if (options.ask === 'history') assistantStartView.value = 'history'
-  if (options.tab === 'practice') tab.value = 'practice'
+  if (options.tab === 'practice') selectTab('practice')
   load()
 })
 
-onUnload(() => leaveGuidedCourse(2))
+onUnload(() => { contentEpoch.value++; cancelMaterials(); leaveGuidedCourse(2) })
 
 onHide(() => {
   pageActive.value = false
   refreshOnShow = true
-  if (session.value?.mode === 'live') contentEpoch.value++
+  if (session.value?.mode === 'live' && course.value) {
+    contentEpoch.value++
+    cancelMaterials()
+  }
 })
 
 onShow(async () => {
   pageActive.value = true
   if (!session.value) return
+  if (sessionChanged()) {
+    course.value = null
+    chapters.value = []
+    materials.value = []
+    chaptersLoadedAt = 0
+    materialsNeedRefresh = true
+    checkedAllMaterials.value = false
+    void load()
+    return
+  }
   workspace.value = getWorkspace(session.value)
   void refreshCourseFavorites(session.value)
   if (!refreshOnShow || session.value.mode !== 'live' || !course.value) return
   refreshOnShow = false
 
-  const epoch = ++contentEpoch.value
+  contentEpoch.value++
+  cancelMaterials()
   materialsPending.value = false
   chaptersPending.value = false
   submittedQuery.value = ''
   searchResults.value = []
   searchError.value = ''
   searchPending.value = false
-  if (chapterIndex.value === 0) {
-    void loadChapters()
-    void loadMaterials()
-  } else {
-    await loadChapters()
-    if (epoch === contentEpoch.value) void loadMaterials()
-  }
+  if (!chaptersLoadedAt || Date.now() - chaptersLoadedAt >= 15000) void loadChapters()
+  materialsNeedRefresh = true
+  if (tab.value === 'materials') void loadMaterials()
 })
 
 async function load() {
   if (loading.value) return
   loadError.value = ''
   loading.value = true
+  const epoch = ++contentEpoch.value
   try {
-    session.value = await studentSession()
-    workspace.value = getWorkspace(session.value)
-    course.value = await studyCourse(session.value, courseId.value, visitId)
-    void refreshCourseFavorites(session.value)
-    loadChapters()
-    loadMaterials()
+    const active = await studentSession()
+    if (epoch !== contentEpoch.value) return
+    session.value = active
+    workspace.value = getWorkspace(active)
+    // Each endpoint independently checks the course permission. Start the reads together;
+    // the page remains gated on the course response and fills in sections as they arrive.
+    const target = { id: courseId.value, name: '' }
+    const courseRequest = studyCourse(active, target.id, visitId)
+    void loadChapters(target)
+    if (tab.value === 'materials') void loadMaterials(target)
+    const loadedCourse = await courseRequest
+    if (epoch !== contentEpoch.value || sessionChanged()) return
+    course.value = loadedCourse
+    materials.value = materials.value.map(item => ({ ...item, courseName: course.value.name }))
+    void refreshCourseFavorites(active)
   } catch (error) {
-    loadError.value = error.message
+    if (epoch === contentEpoch.value) {
+      contentEpoch.value++
+      cancelMaterials()
+      course.value = null
+      chapters.value = []
+      chaptersLoadedAt = 0
+      materials.value = []
+      materialsNeedRefresh = true
+      checkedAllMaterials.value = false
+      chaptersPending.value = false
+      materialsPending.value = false
+      loadError.value = error.message
+    }
   } finally {
     loading.value = false
   }
 }
 
-async function loadChapters() {
+function sameId(left, right) {
+  return left == null || right == null ? left == null && right == null : String(left) === String(right)
+}
+
+async function loadChapters(target = course.value) {
   if (chaptersPending.value) return
   chaptersPending.value = true
   chaptersError.value = ''
   const epoch = contentEpoch.value
-  const selectedId = chapterOptions.value[chapterIndex.value]?.id
   try {
-    const updated = await studyChapters(session.value, course.value)
+    const updated = await studyChapters(session.value, target)
     if (epoch !== contentEpoch.value || sessionChanged()) return
+    const selectedId = selectedChapterId.value
     chapters.value = updated
-    const previous = chapterIndex.value
-    chapterIndex.value = Math.max(0, chapterOptions.value.findIndex(chapter => chapter.id === selectedId))
-    if (previous && chapterOptions.value[chapterIndex.value].id !== selectedId) {
+    chaptersLoadedAt = Date.now()
+    if (selectedId != null && !updated.some(chapter => sameId(chapter.id, selectedId))) {
+      selectedChapterId.value = null
       materials.value = []
       checkedAllMaterials.value = false
-      void loadMaterials()
+      materialsNeedRefresh = true
+      if (tab.value === 'materials') void loadMaterials(target)
     }
   } catch (error) {
     if (epoch === contentEpoch.value) chaptersError.value = error.message
@@ -278,9 +322,9 @@ async function loadChapters() {
 }
 
 function selectChapter(event) {
-  const index = Number(event.detail.value)
-  if (materialsPending.value || !chapterOptions.value[index] || index === chapterIndex.value) return
-  chapterIndex.value = index
+  const chapter = event.option || chapterOptions.value[event.detail.value]
+  if (!chapter || sameId(chapter.id, selectedChapterId.value)) return
+  selectedChapterId.value = chapter.id
   materials.value = []
   checkedAllMaterials.value = false
   void loadMaterials()
@@ -290,21 +334,25 @@ function sessionChanged() {
   return session.value?.mode === 'live' && getToken() !== session.value.token
 }
 
-async function loadMaterials() {
-  if (materialsPending.value) return
+async function loadMaterials(target = course.value) {
+  const sequence = ++materialSequence
+  materialTask?.abort?.()
+  materialTask = null
+  materialsNeedRefresh = true
   materialsPending.value = true
   materialsError.value = ''
   const epoch = contentEpoch.value
-  const chapterId = chapterOptions.value[chapterIndex.value].id
+  const chapterId = selectedChapterId.value
   try {
-    const updated = await studyMaterials(session.value, course.value, chapterId)
-    if (epoch === contentEpoch.value && !sessionChanged()) {
-      materials.value = updated
+    const updated = await studyMaterials(session.value, target, chapterId, task => { materialTask = task })
+    if (sequence === materialSequence && epoch === contentEpoch.value && !sessionChanged()) {
+      materials.value = updated.map(item => ({ ...item, courseName: course.value?.name || item.courseName }))
+      materialsNeedRefresh = false
       checkedAllMaterials.value = chapterId === null
       if (checkedAllMaterials.value && !updated.length) leaveGuidedCourse(2)
     }
   } catch (error) {
-    if (epoch === contentEpoch.value) {
+    if (sequence === materialSequence && epoch === contentEpoch.value) {
       if ([401, 403, 404].includes(error.code) || sessionChanged()) {
         materials.value = []
         checkedAllMaterials.value = false
@@ -312,8 +360,18 @@ async function loadMaterials() {
       materialsError.value = error.message
     }
   } finally {
-    if (epoch === contentEpoch.value) materialsPending.value = false
+    if (sequence === materialSequence && epoch === contentEpoch.value) {
+      materialsPending.value = false
+      materialTask = null
+    }
   }
+}
+
+function cancelMaterials() {
+  materialSequence++
+  materialTask?.abort?.()
+  materialTask = null
+  materialsPending.value = false
 }
 
 function finishQuickStart() {
@@ -330,7 +388,17 @@ function leaveGuidedCourse(lastStep) {
 
 function selectTab(id) {
   if (id !== 'materials') finishQuickStart()
+  if (id === 'practice') practiceMounted.value = true
   tab.value = id
+  if (id === 'materials' && course.value && materialsNeedRefresh && !materialsPending.value) void loadMaterials()
+}
+
+function backWithinCourse() {
+  for (const control of [chapterSelect.value, feedbackSelect.value]) {
+    if (control?.isOpen()) { control.close(); return true }
+  }
+  if (assistant.value?.back()) return true
+  return tab.value === 'practice' && !!practicePanel.value?.back()
 }
 
 function previewMaterial(entry) {

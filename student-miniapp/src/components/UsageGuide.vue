@@ -1,10 +1,10 @@
 <template>
-  <view class="tour-rehearsal">
-    <view class="study-nav" :style="{ paddingTop: status + 'px' }">
-      <view class="nav" :style="{ minHeight: rowHeight + 'px' }">
+  <scroll-view id="tour-rehearsal-scroll" class="tour-rehearsal" scroll-y :scroll-top="rehearsalScroll" @scroll="trackRehearsalScroll">
+    <view class="study-nav" :style="{ paddingTop: metrics.status + 'px', '--study-nav-row': metrics.rowHeight + 'px' }">
+      <view class="nav" :style="{ minHeight: metrics.rowHeight + 'px' }">
         <view class="leading">
           <button v-if="!homeView" class="study-text-btn study-back back" aria-label="返回使用引导" @tap="emit('close')">
-            <view class="study-back-icon" /><text>返回</text>
+            <view class="study-back-icon" />
           </button>
           <view v-if="homeView" class="avatar" aria-hidden="true">
             <view class="avatar-face">同</view>
@@ -116,9 +116,7 @@
         <view class="panel-title"><text class="study-heading detail-section-title">教师反馈</text><text class="study-tag">本机演示</text></view>
         <view class="study-caption">反馈保存于本机，可在个人中心查看。</view>
         <view id="tour-feedback-form" class="study-stack">
-          <picker :range="feedbackKinds" :value="kindIndex" @change="kindIndex = Number($event.detail.value)">
-            <view class="study-field study-picker"><text>反馈分类</text><text>{{ feedbackKinds[kindIndex] }} ›</text></view>
-          </picker>
+          <StudySelect label="反馈分类" :options="feedbackKinds" :value="kindIndex" @change="kindIndex = $event.detail.value" />
           <view class="feedback-composer">
             <text v-if="!feedbackDraft" class="feedback-hint" aria-hidden="true">描述你的问题或建议</text>
             <textarea v-model="feedbackDraft" class="feedback-input" maxlength="500" aria-label="反馈内容" :disable-default-padding="true" />
@@ -239,12 +237,8 @@
           :class="{ active: tab === item.id }" :aria-pressed="tab === item.id" @tap="selectRecordTab(item.id)">{{ item.name }}</button>
       </view>
       <view id="tour-record-list" class="study-section study-stack">
-        <picker class="record-chapter-filter" :range="practiceScopes" :value="recordChapterIndex"
-          @change="recordChapterIndex = Number($event.detail.value)">
-          <view class="study-field study-picker" aria-label="按章节筛选">
-            <text>章节</text><text class="record-chapter-name">{{ practiceScopes[recordChapterIndex] }} ›</text>
-          </view>
-        </picker>
+        <StudySelect class="record-chapter-filter" label="章节" :options="practiceScopes" :value="recordChapterIndex"
+          @change="recordChapterIndex = $event.detail.value" />
         <input v-model="recordQuery" class="study-field record-search" type="text" confirm-type="search"
           aria-label="搜索练习记录" placeholder="搜索章节或题目" />
         <text class="study-small">{{ recordVisible ? '1' : '0' }} 条记录</text>
@@ -259,26 +253,31 @@
       </view>
     </view>
 
-    <CourseJoin v-if="screen === 'join'" :session="exampleSession" rehearsal
-      @close="open('catalog')" @rehearsed="confirmJoin" @skip-tour="emit('close')" />
-    <GuideSpotlight v-else :key="excerptOpen + ':' + recordVisible" :target="scene.target" :step="scene.step" :total="module.total"
-      :title="module.name" :hint="hint" :continue-label="scene.complete ? '完成' : ''" exit-label="退出"
-      :keep-clear="showingAssistant ? '#tour-assistant-panel' : ''" :cue-slot="showingAssistant ? '#tour-cue-slot' : ''"
-      @continue="emit('close')" @skip="emit('close')" />
-  </view>
+  </scroll-view>
+  <CourseJoin v-if="screen === 'join'" :session="exampleSession" rehearsal
+    @close="open('catalog')" @rehearsed="confirmJoin" @skip-tour="emit('close')" />
+  <GuideSpotlight v-else :key="excerptOpen + ':' + recordVisible" :target="scene.target" :step="scene.step" :total="module.total"
+    :title="module.name" :hint="hint" :continue-label="scene.complete ? '完成' : ''" exit-label="退出"
+    :keep-clear="showingAssistant ? '#tour-assistant-panel' : ''" :cue-slot="showingAssistant ? '#tour-cue-slot' : ''"
+    scroll-container="#tour-rehearsal-scroll" @scroll-target="rehearsalScroll = $event"
+    @continue="emit('close')" @skip="emit('close')" />
 </template>
 
 <script setup>
-import { computed, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref } from 'vue'
 import CourseJoin from './CourseJoin.vue'
 import GuideSpotlight from './GuideSpotlight.vue'
 import PracticeReview from './PracticeReview.vue'
+import StudySelect from './StudySelect.vue'
 import { feedbackKinds } from '../api/workspace.js'
 import { courseTabs, navigationMetrics, practiceRecordTabs } from '../utils/study-ui.js'
 
 const props = defineProps({ module: { type: Object, required: true } })
 const emit = defineEmits(['close'])
-const { status, rowHeight } = navigationMetrics()
+const metrics = ref(navigationMetrics())
+function refreshMetrics() { metrics.value = navigationMetrics() }
+onMounted(() => uni.onWindowResize?.(refreshMetrics))
+onUnmounted(() => uni.offWindowResize?.(refreshMetrics))
 const exampleSession = { mode: 'demo', owner: 'rehearsal' }
 const scenes = {
   catalog: { page: 'home', step: 1, target: '#tour-catalog-add', hint: '点加号打开加课窗口。' },
@@ -310,6 +309,7 @@ const choices = ['可核对的交付物', '随意选择的时间点']
 const practiceScopes = ['全部章节', '第 1 章 · ' + chapterName]
 
 const screen = ref(props.module.start)
+const rehearsalScroll = ref(0)
 const joined = computed(() => screen.value === 'enrolled')
 const saved = computed(() => screen.value === 'saved')
 const excerptOpen = ref(false)
@@ -348,8 +348,11 @@ const recordVisible = computed(() => {
 
 function open(next) {
   if (scenes[next].page === 'records' && scenes[next].tab !== tab.value) recordQuery.value = ''
+  if (scenes[next].page !== scene.value.page) rehearsalScroll.value = 0
   screen.value = next
 }
+
+function trackRehearsalScroll(event) { rehearsalScroll.value = event.detail.scrollTop }
 
 function confirmJoin() {
   open('enrolled')

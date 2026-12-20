@@ -9,19 +9,6 @@
       "style": { "navigationBarTitleText": "课程详情", "navigationStyle": "custom" }
     },
     {
-      "path": "pages/library/reader",
-      "style": {
-        // #ifdef MP-WEIXIN
-        "navigationStyle": "custom",
-        // #endif
-        "navigationBarTitleText": "资料预览"
-      }
-    },
-    {
-      "path": "pages/library/edit",
-      "style": { "navigationBarTitleText": "个人资料" }
-    },
-    {
       "path": "pages/login/index",
       "style": { "navigationBarTitleText": "连接 CampusAI" }
     },
@@ -31,12 +18,34 @@
         "navigationBarTitleText": "课程问答",
         "disableScroll": true
       }
-    },
-    {
-      "path": "pages/learning/records",
-      "style": { "navigationBarTitleText": "练习记录", "navigationStyle": "custom" }
     }
   ],
+  "subPackages": [
+    {
+      "root": "pages/library",
+      "pages": [
+        {
+          "path": "reader",
+          "style": {
+            // #ifdef MP-WEIXIN
+            "navigationStyle": "custom",
+            // #endif
+            "navigationBarTitleText": "资料预览"
+          }
+        },
+        { "path": "edit", "style": { "navigationBarTitleText": "个人资料" } }
+      ]
+    },
+    {
+      "root": "pages/learning",
+      "pages": [
+        { "path": "records", "style": { "navigationBarTitleText": "练习记录", "navigationStyle": "custom" } }
+      ]
+    }
+  ],
+  "preloadRule": {
+    "pages/courses/detail": { "network": "wifi", "packages": ["pages/library", "pages/learning"] }
+  },
   "globalStyle": {
     "navigationBarBackgroundColor": "#f5f6f8",
     "navigationBarTextStyle": "black",

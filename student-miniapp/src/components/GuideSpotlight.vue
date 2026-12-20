@@ -1,6 +1,7 @@
 <template>
   <view class="tour-spotlight">
-    <view v-for="(panel, index) in panels" :key="index" class="tour-dim" :style="position(panel)" @tap.stop @touchmove.stop.prevent />
+    <view v-if="!cutout" class="tour-dim tour-whole" @tap.stop @touchmove.stop.prevent />
+    <view v-for="(panel, index) in panels" :key="index" class="tour-dim" :style="panelPosition(panel, index)" @tap.stop @touchmove.stop.prevent />
     <view v-if="cutout" class="tour-cutout" :style="position(cutout)" />
     <view class="tour-prompt" :style="promptPosition">
       <view class="tour-prompt-copy" role="status">
@@ -20,6 +21,7 @@
 <script setup>
 import { computed, getCurrentInstance, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { navigationMetrics } from '../utils/study-ui.js'
+import { spotlightBounds, spotlightPanels, spotlightPromptTop } from '../utils/guide-layout.js'
 
 const props = defineProps({
   target: { type: String, required: true },
@@ -31,12 +33,17 @@ const props = defineProps({
   keepClear: { type: String, default: '' },
   cueSlot: { type: String, default: '' },
   continueLabel: { type: String, default: '' },
-  scrollPage: Boolean
+  scrollPage: Boolean,
+  scrollContainer: { type: String, default: '' }
 })
-defineEmits(['skip', 'continue'])
-const owner = getCurrentInstance()?.parent?.proxy
-const { status, rowHeight } = navigationMetrics()
-const viewport = ref({ width: 0, height: 0 })
+const emit = defineEmits(['skip', 'continue', 'scroll-target'])
+const instance = getCurrentInstance()
+const owner = instance?.parent?.proxy
+const self = instance?.proxy
+const viewport = ref({ left: 0, top: 0, width: 0, height: 0 })
+const safeTop = ref(0)
+const safeBottom = ref(0)
+const promptHeight = ref(64)
 const cutout = ref(null)
 const waitingForTarget = computed(() => !!props.exitLabel && !cutout.value)
 const contentBounds = ref(null)
@@ -44,35 +51,11 @@ const slotBounds = ref(null)
 let timer
 let measurement = 0
 
-const panels = computed(() => {
-  const { width, height } = viewport.value
-  const box = cutout.value
-  if (!box) return [{ left: 0, top: 0, right: width, bottom: height }]
-  return [
-    { left: 0, top: 0, right: width, bottom: box.top },
-    { left: 0, top: box.bottom, right: width, bottom: height },
-    { left: 0, top: box.top, right: box.left, bottom: box.bottom },
-    { left: box.right, top: box.top, right: width, bottom: box.bottom }
-  ]
-})
-const promptPosition = computed(() => {
-  const box = cutout.value
-  if (!box) return { top: status + rowHeight + 12 + 'px' }
-  const { height } = viewport.value
-  const safeTop = status + 8
-  const gap = 8
-  const promptSpace = 60
-  const region = contentBounds.value || box
-  const slot = slotBounds.value
-  if (slot && slot.top + promptSpace <= region.top - gap) return { top: slot.top + 5 + 'px' }
-  const above = region.top - gap
-  const below = region.bottom + gap
-  if (contentBounds.value && above >= safeTop + promptSpace) return { bottom: height - above + 'px' }
-  if (below + promptSpace <= height - gap) return { top: below + 'px' }
-  if (above >= safeTop + promptSpace) return { bottom: height - above + 'px' }
-  if (box.top - gap >= safeTop + promptSpace) return { bottom: height - box.top + gap + 'px' }
-  return { top: Math.max(safeTop, Math.min(box.bottom + gap, height - promptSpace - gap)) + 'px' }
-})
+const panels = computed(() => spotlightPanels(viewport.value, cutout.value))
+const promptPosition = computed(() => ({ top: spotlightPromptTop({
+  viewport: viewport.value, box: cutout.value, region: contentBounds.value, slot: slotBounds.value,
+  promptHeight: promptHeight.value, safeTop: safeTop.value, safeBottom: safeBottom.value
+}) + 'px' }))
 
 function position(box) {
   return {
@@ -81,50 +64,78 @@ function position(box) {
   }
 }
 
+function panelPosition(panel, index) {
+  // Anchor to the actual fixed container edges. Some native window metrics exclude a safe
+  // area, while a fixed element can still extend into it; numerical widths leave a strip.
+  if (index === 0) return { top: '0', left: '0', right: '0', height: panel.bottom + 'px' }
+  if (index === 1) return { top: panel.top + 'px', left: '0', right: '0', bottom: '0' }
+  const height = Math.max(0, panel.bottom - panel.top) + 'px'
+  if (index === 2) return { top: panel.top + 'px', left: '0', width: panel.right + 'px', height }
+  return { top: panel.top + 'px', left: panel.left + 'px', right: '0', height }
+}
+
 function measure(id, attempt, scrolled = false) {
   if (id !== measurement) return
-  const windowInfo = uni.getWindowInfo?.() ?? uni.getSystemInfoSync()
-  const { windowWidth: width } = windowInfo
-  let height = windowInfo.windowHeight
-  // #ifdef H5
-  height = window.innerHeight
-  // #endif
-  viewport.value = { width, height }
+  const info = uni.getWindowInfo?.() ?? uni.getSystemInfoSync()
+  const metrics = navigationMetrics()
+  const root = uni.createSelectorQuery()
+  if (self) root.in(self)
+  root.select('.tour-spotlight').boundingClientRect()
+  root.select('.tour-prompt').boundingClientRect()
+  root.exec(([overlay, prompt]) => {
+    if (id !== measurement) return
+    if (overlay?.width && overlay.height) {
+      viewport.value = { left: overlay.left, top: overlay.top, width: overlay.width, height: overlay.height }
+    } else {
+      viewport.value = { left: 0, top: 0, width: info.windowWidth || 0, height: info.windowHeight || 0 }
+    }
+    safeTop.value = Math.max(8, metrics.status + metrics.rowHeight + 8 - viewport.value.top)
+    const inset = info.safeAreaInsets?.bottom ?? (info.safeArea ? info.screenHeight - info.safeArea.bottom : 0)
+    safeBottom.value = Number.isFinite(inset) ? Math.max(0, inset) : 0
+    if (prompt?.height) promptHeight.value = prompt.height
+    measureTarget(id, attempt, scrolled)
+  })
+}
+
+function measureTarget(id, attempt, scrolled) {
+  const frame = viewport.value
   const nodes = uni.createSelectorQuery()
   if (owner) nodes.in(owner)
   nodes.select(props.target).boundingClientRect()
   nodes.selectViewport().scrollOffset()
+  if (props.scrollContainer) nodes.select(props.scrollContainer).scrollOffset()
   if (props.keepClear) nodes.select(props.keepClear).boundingClientRect()
   if (props.cueSlot) nodes.select(props.cueSlot).boundingClientRect()
   nodes.exec(([target, page, ...regions]) => {
     if (id !== measurement) return
-    let offset = 0
-    // #ifdef H5
-    // H5's selector coordinates exclude the native page header.
-    offset = (uni.getWindowInfo?.() ?? uni.getSystemInfoSync()).windowTop || 0
-    // #endif
-    const top = status + rowHeight + 8 + offset
-    const targetTop = (target?.top ?? 0) + offset
-    const targetBottom = (target?.bottom ?? 0) + offset
-    if (props.scrollPage && !scrolled && target?.height && page && (targetTop < top || targetBottom > height - 12)) {
-      uni.pageScrollTo({
-        scrollTop: Math.max(0, page.scrollTop + targetTop - top),
-        duration: 0,
-        complete: () => {
-          if (id === measurement) timer = setTimeout(() => measure(id, attempt, true), 50)
-        }
-      })
+    const targetTop = (target?.top ?? 0) - frame.top
+    const targetBottom = (target?.bottom ?? 0) - frame.top
+    const container = props.scrollContainer ? regions.shift() : null
+    const scroll = container || (props.scrollPage ? page : null)
+    if (!scrolled && target?.height && Number.isFinite(scroll?.scrollTop) &&
+        (targetTop < safeTop.value || targetBottom > frame.height - safeBottom.value - 12)) {
+      const scrollTop = Math.max(0, scroll.scrollTop + targetTop - safeTop.value)
+      const remeasure = () => { if (id === measurement) timer = setTimeout(() => measure(id, attempt, true), 100) }
+      if (container) {
+        emit('scroll-target', scrollTop)
+        remeasure()
+      } else uni.pageScrollTo({ scrollTop, duration: 0, complete: remeasure })
       return
     }
-    if (target?.width && target.height && target.right > 0 && target.left < width && targetBottom > 0 && targetTop < height) {
-      cutout.value = {
-        left: Math.max(0, target.left - 3), top: Math.max(0, targetTop - 3),
-        right: Math.min(width, target.right + 3), bottom: Math.min(height, targetBottom + 3)
-      }
+    const bounds = spotlightBounds(target, frame)
+    if (bounds) {
+      cutout.value = bounds
       const region = props.keepClear ? regions[0] : null
       const slot = props.cueSlot ? regions[props.keepClear ? 1 : 0] : null
-      contentBounds.value = region?.height ? { top: region.top + offset, bottom: region.bottom + offset } : null
-      slotBounds.value = slot?.height ? { top: slot.top + offset } : null
+      contentBounds.value = region?.height ? { top: region.top - frame.top, bottom: region.bottom - frame.top } : null
+      slotBounds.value = slot?.height ? { top: slot.top - frame.top } : null
+      void nextTick(() => {
+        const query = uni.createSelectorQuery()
+        if (self) query.in(self)
+        query.select('.tour-prompt').boundingClientRect(rect => {
+          if (id === measurement && rect?.height) promptHeight.value = rect.height
+        }).exec()
+      })
     } else if (attempt < 8) {
       timer = setTimeout(() => measure(id, attempt + 1, scrolled), 70)
     }

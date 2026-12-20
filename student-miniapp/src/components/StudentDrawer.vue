@@ -6,7 +6,7 @@
         <view class="drawer-title" :class="{ 'is-home': current === 'home' }">
           <button v-if="current !== 'home'" class="study-text-btn study-back drawer-back" :disabled="savingPassword"
             :aria-label="current === 'password' ? '返回编辑个人信息' : '返回个人中心'" @tap="back">
-            <view class="study-back-icon" /><text>返回</text>
+            <view class="study-back-icon" />
           </button>
           <view v-if="current === 'home'" class="study-heading">
             <text>{{ labels[current] }}</text>

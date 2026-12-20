@@ -1,5 +1,5 @@
 import { newId } from '../utils/files.js'
-import { demoQuestionChapterTitles, demoQuestions } from './demo-exercises.js'
+import { demoChapterMatches, demoQuestionChapterTitles, demoQuestions } from './demo-exercises.js'
 import { studentRequest } from './session.js'
 import { normalizeStudyAnswer } from './study.js'
 
@@ -87,7 +87,7 @@ export async function submitPractice(session, course, practice, answers) {
 
 async function readLearningList(session, path, courseId) {
   const query = courseId == null ? '' : '?courseId=' + encodeURIComponent(courseId)
-  const { data } = await studentRequest(session, { url: '/campusai/' + path + query })
+  const { data } = await studentRequest(session, { url: '/campusai/' + path + query, dedupe: true })
   if (!Array.isArray(data)) throw new Error('后端返回的练习记录格式有误')
   return data
 }
@@ -131,7 +131,14 @@ export function practiceRecordMatchesChapter(attempt, chapter, item) {
   if (!chapter) return true
   const scope = specificChapter(attempt)
   if (scope) return sameChapter(scope, chapter)
-  const matches = answer => questionChapterTitles(answer).some(title => chapter.title.includes(title))
+  const matches = answer => {
+    // Newer structured records can carry IDs; current live history only has title snapshots.
+    if (chapter.id != null && Array.isArray(answer.chapterIds) && answer.chapterIds.length) {
+      return answer.chapterIds.some(id => String(id) === String(chapter.id))
+    }
+    const demo = demoQuestionChapterTitles(answer.id).length > 0
+    return questionChapterTitles(answer).some(title => demo ? demoChapterMatches(title, chapter.title) : title === chapter.title)
+  }
   return item ? matches(item) : attempt.items.some(matches)
 }
 
@@ -166,22 +173,39 @@ export function saveQuestion(session, course, question, result) {
   return saved
 }
 
-export async function listQuestions(session, courseId) {
-  if (session.mode === 'demo') return inCourse(read(session, 'questions'), courseId)
+export async function listQuestionPage(session, courseId, page = 1, pageSize = 20, onTask) {
+  if (session.mode === 'demo') {
+    const records = inCourse(read(session, 'questions'), courseId)
+    return { items: records.slice((page - 1) * pageSize, page * pageSize), total: records.length }
+  }
+  const { data } = await studentRequest(session, {
+    url: historyPath(courseId) + '?page=' + page + '&pageSize=' + pageSize, dedupe: true, onTask
+  })
+  if (!Array.isArray(data?.items) || !Number.isSafeInteger(data.total) || data.total < 0) {
+    throw new Error('后端返回的问答历史格式有误')
+  }
+  return {
+    items: data.items.map(record => ({ ...record, id: record.questionId, status: record.originalStatus })),
+    total: data.total
+  }
+}
+
+export async function listQuestions(session, courseId, onPage) {
+  if (session.mode === 'demo') {
+    const records = inCourse(read(session, 'questions'), courseId)
+    onPage?.(records)
+    return records
+  }
   const pageSize = 100
   const records = new Map()
   let pages = 1
   for (let page = 1; page <= pages; page++) {
-    const { data } = await studentRequest(session, { url: historyPath(courseId) + '?page=' + page + '&pageSize=' + pageSize })
-    if (!Array.isArray(data?.items) || !Number.isSafeInteger(data.total) || data.total < 0) {
-      throw new Error('后端返回的问答历史格式有误')
-    }
+    const data = await listQuestionPage(session, courseId, page, pageSize)
     if (page === 1) pages = Math.ceil(data.total / pageSize)
     for (const record of data.items) {
-      if (!records.has(record.questionId)) {
-        records.set(record.questionId, { ...record, id: record.questionId, status: record.originalStatus })
-      }
+      if (!records.has(record.id)) records.set(record.id, record)
     }
+    if (onPage?.([...records.values()]) === false) break
   }
   return [...records.values()]
 }

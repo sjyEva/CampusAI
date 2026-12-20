@@ -1,5 +1,5 @@
 <template>
-  <view v-for="entry in items" :key="entryKey(entry)" class="material-row" :class="{ 'is-compact': compact }">
+  <view v-for="entry in rendered" :key="entryKey(entry)" class="material-row" :class="{ 'is-compact': compact }">
     <button class="material-main" :aria-label="'预览 ' + entry.name" @tap="$emit('preview', entry)">
       <text v-if="!compact" class="material-type">{{ entry.kind === 'note' ? '笔记' : extensionOf(entry.filename).toUpperCase() }}</text>
       <view class="material-meta">
@@ -14,10 +14,11 @@
       :aria-pressed="isFavorite(entry)"
       @tap="$emit('favorite', entry, !isFavorite(entry))">{{ isFavorite(entry) ? '★' : '☆' }}</button>
   </view>
+  <button v-if="rendered.length < items.length" class="study-text-btn" @tap="renderLimit += pageSize">加载更多</button>
 </template>
 
 <script setup>
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import { entryKey, localDate } from '../api/workspace.js'
 import { extensionOf } from '../utils/files.js'
 import { editEntry } from '../utils/study-ui.js'
@@ -29,6 +30,9 @@ const props = defineProps({
   compact: Boolean
 })
 defineEmits(['favorite', 'preview'])
+const pageSize = 30
+const renderLimit = ref(pageSize)
+const rendered = computed(() => props.items.slice(0, renderLimit.value))
 const saved = computed(() => new Set(props.favorites.map(entryKey)))
 const isFavorite = entry => saved.value.has(entryKey(entry))
 

@@ -1,5 +1,6 @@
 <template>
-  <StudyHeader back title="练习记录" :mode="session?.mode" :show-profile="false" />
+  <StudyHeader back title="练习记录" :mode="session?.mode" :show-profile="false" :before-back="backWithinRecords"
+    :fallback="courseId ? '/pages/courses/detail?id=' + encodeURIComponent(courseId) + '&tab=practice' : undefined" />
   <view class="study-page learning-page">
     <view v-if="!courseId" class="study-note">请从课程内打开记录。</view>
     <view v-if="courseId && loading && !session" class="study-note">正在读取练习记录…</view>
@@ -13,8 +14,8 @@
         <text v-if="session.mode === 'demo'" class="study-tag">模拟练习记录</text>
       </view>
       <view v-if="selected" class="study-section study-stack">
-        <button class="study-text-btn study-back record-back" @tap="selected = null">
-          <view class="study-back-icon" /><text>返回记录</text>
+        <button class="study-text-btn study-back record-back" aria-label="返回记录列表" @tap="selected = null">
+          <view class="study-back-icon" />
         </button>
         <template v-if="attempt">
           <view class="study-small">{{ selected.chapterTitle || attempt.chapterTitle }} · {{ localDate(attempt.createdAt) }}</view>
@@ -29,26 +30,23 @@
             :aria-pressed="tab === item.id" @tap="changeTab(item.id)">{{ item.name }}</button>
         </view>
         <view class="study-section study-stack">
-          <picker class="record-chapter-filter" :range="chapterOptions" range-key="title" :value="chapterIndex"
-            :disabled="chapterOptions.length < 2" @change="selectChapter">
-            <view class="study-field study-picker" aria-label="按章节筛选">
-              <text>章节</text><text class="record-chapter-name">{{ chapterOptions[chapterIndex].title }} ›</text>
-            </view>
-          </picker>
+          <StudySelect ref="chapterSelect" class="record-chapter-filter" label="章节" :options="chapterOptions"
+            label-key="title" :value="chapterIndex" :disabled="chapterOptions.length < 2" @change="selectChapter" />
           <input v-model="query" class="study-field record-search" type="text" confirm-type="search"
             aria-label="搜索练习记录" placeholder="搜索章节或题目" />
           <text class="study-small" v-if="ready[tab]">{{ visible.length }} 条记录</text>
-          <view v-if="!ready[tab] && loading" class="study-note">正在读取记录…</view>
+          <view v-if="!ready[tab] && (loading || rowPending[tab])" class="study-note">正在读取记录…</view>
           <view v-else-if="ready[tab] && !visible.length" class="study-note">
             {{ query.trim() || chapterIndex ? '没有匹配的记录' : emptyNotes[tab] }}
           </view>
-          <button v-for="row in visible" :key="row.key" class="learning-item" @tap="openRecord(row)">
+          <button v-for="row in rendered" :key="row.key" class="learning-item" @tap="openRecord(row)">
             <view class="learning-item-copy">
               <view class="study-subtitle">{{ row.title }}</view>
               <view class="study-small">{{ row.summary }}</view>
             </view>
             <view class="study-arrow" />
           </button>
+          <button v-if="rendered.length < visible.length" class="study-text-btn" @tap="showMore">加载更多</button>
         </view>
       </template>
     </template>
@@ -56,8 +54,8 @@
 </template>
 
 <script setup>
-import { computed, ref, shallowRef } from 'vue'
-import { onHide, onLoad, onShow, onUnload } from '@dcloudio/uni-app'
+import { computed, ref, shallowRef, watch } from 'vue'
+import { onHide, onLoad, onReachBottom, onShow, onUnload } from '@dcloudio/uni-app'
 import { listAttempts, listWrongQuestions, practiceChapterOptions, practiceRecordMatchesChapter } from '../../api/learning.js'
 import { studentSession } from '../../api/session.js'
 import { studyChapters, studyCourse } from '../../api/study.js'
@@ -65,7 +63,8 @@ import { localDate } from '../../api/workspace.js'
 import { getToken } from '../../utils/auth.js'
 import PracticeReview from '../../components/PracticeReview.vue'
 import StudyHeader from '../../components/StudyHeader.vue'
-import { navigate, practiceRecordTabs } from '../../utils/study-ui.js'
+import StudySelect from '../../components/StudySelect.vue'
+import { practiceRecordTabs, returnToCoursePractice } from '../../utils/study-ui.js'
 
 const emptyNotes = {
   practice: '本课程暂无作答记录。完成一次课后练习后会显示。',
@@ -75,22 +74,30 @@ const session = shallowRef(null)
 const tab = ref('practice')
 const courseId = ref('')
 const query = ref('')
-const attempts = ref([])
-const wrong = ref([])
-const chapters = ref([])
+const attempts = shallowRef([])
+const wrong = shallowRef([])
+const chapters = shallowRef([])
 const courseName = ref('')
 const selectedChapter = ref(null)
 const selected = ref(null)
+const chapterSelect = ref(null)
 const loading = ref(false)
 const loadError = ref('')
 const ready = ref({ practice: false, wrong: false })
+const rowPending = ref({ practice: false, wrong: false })
+const pageSize = 20
+const renderLimit = ref(pageSize)
 let loadSequence = 0
 
 const attempt = computed(() => selected.value ? (
   attempts.value.find(item => item.id === selected.value.id) ||
   wrong.value.find(item => item.attempt.id === selected.value.id)?.attempt
 ) : null)
-const chapterOptions = computed(() => practiceChapterOptions(chapters.value, attempts.value))
+const chapterOptions = computed(() => {
+  const history = new Map(attempts.value.map(item => [item.id, item]))
+  for (const row of wrong.value) history.set(row.attempt.id, row.attempt)
+  return practiceChapterOptions(chapters.value, [...history.values()])
+})
 const chapterIndex = computed(() => {
   const current = selectedChapter.value
   if (!current) return 0
@@ -121,6 +128,12 @@ const visible = computed(() => {
   }
   return key ? rows.filter(row => (row.title + ' ' + row.summary).toLowerCase().includes(key)) : rows
 })
+const rendered = computed(() => visible.value.slice(0, renderLimit.value))
+watch([query, selectedChapter, tab], () => { renderLimit.value = pageSize })
+
+function showMore() {
+  if (!selected.value && renderLimit.value < visible.value.length) renderLimit.value += pageSize
+}
 
 onLoad(options => {
   const id = String(options?.courseId ?? '')
@@ -133,12 +146,14 @@ onLoad(options => {
   if (options?.tab === 'wrong') tab.value = 'wrong'
 })
 onShow(load)
+onReachBottom(showMore)
 onHide(cancelLoad)
 onUnload(cancelLoad)
 
 function cancelLoad() {
   loadSequence++
   loading.value = false
+  rowPending.value = { practice: false, wrong: false }
 }
 
 async function load() {
@@ -146,6 +161,8 @@ async function load() {
   const sequence = ++loadSequence
   loading.value = true
   loadError.value = ''
+  ready.value = { practice: false, wrong: false }
+  rowPending.value = { practice: false, wrong: false }
   try {
     const active = await studentSession()
     if (sequence !== loadSequence) return
@@ -159,19 +176,21 @@ async function load() {
       ready.value = { practice: false, wrong: false }
       query.value = ''
     }
-    const course = await studyCourse(active, courseId.value)
+    const target = { id: courseId.value }
+    const courseRequest = studyCourse(active, target.id)
+    void loadChapters(active, target, sequence)
+    const firstKind = tab.value
+    // The active category gets the first request; the other is loaded when selected.
+    const rowRequest = loadRows(active, target.id, sequence, firstKind)
+    const course = await courseRequest
     if (sequence !== loadSequence) return
     courseName.value = course.name
     session.value = active
-    void loadChapters(active, course, sequence)
-    const results = await Promise.allSettled([
-      loadRows(active, course.id, sequence, 'practice', attempts, listAttempts),
-      loadRows(active, course.id, sequence, 'wrong', wrong, listWrongQuestions)
-    ])
-    const failure = results.find(result => result.status === 'rejected')
-    if (failure) throw failure.reason
+    await rowRequest
   } catch (error) {
     if (sequence === loadSequence) {
+      loadSequence++
+      loading.value = false
       if ([401, 403, 404].includes(error.code) || (session.value?.mode === 'live' && getToken() !== session.value.token)) {
         session.value = null
         attempts.value = []
@@ -185,11 +204,30 @@ async function load() {
   }
 }
 
-async function loadRows(active, course, sequence, kind, rows, requestRows) {
-  const result = await requestRows(active, course)
-  if (sequence !== loadSequence || (active.mode === 'live' && getToken() !== active.token)) return
-  rows.value = result
-  ready.value[kind] = true
+async function loadRows(active, course, sequence, kind) {
+  if (rowPending.value[kind] || ready.value[kind]) return
+  rowPending.value[kind] = true
+  try {
+    const result = await (kind === 'practice' ? listAttempts(active, course) : listWrongQuestions(active, course))
+    if (sequence !== loadSequence || (active.mode === 'live' && getToken() !== active.token)) return
+    if (kind === 'practice') attempts.value = result
+    else wrong.value = result
+    ready.value[kind] = true
+  } catch (failure) {
+    if (sequence !== loadSequence) return
+    if ([401, 403, 404].includes(failure.code) || (active.mode === 'live' && getToken() !== active.token)) {
+      session.value = null
+      attempts.value = []
+      wrong.value = []
+      ready.value = { practice: false, wrong: false }
+      loadSequence++
+      loading.value = false
+      rowPending.value = { practice: false, wrong: false }
+    }
+    loadError.value = failure.message
+  } finally {
+    if (sequence === loadSequence) rowPending.value[kind] = false
+  }
 }
 
 async function loadChapters(active, course, sequence) {
@@ -203,12 +241,13 @@ async function loadChapters(active, course, sequence) {
 
 function selectChapter(event) {
   const index = Number(event.detail.value)
-  selectedChapter.value = index > 0 ? chapterOptions.value[index] || null : null
+  selectedChapter.value = index > 0 ? event.option || null : null
 }
 
 function changeTab(value) {
   tab.value = value
   query.value = ''
+  if (session.value) void loadRows(session.value, courseId.value, loadSequence, value)
 }
 
 function openRecord(row) {
@@ -216,6 +255,13 @@ function openRecord(row) {
 }
 
 function openPractice(item) {
-  navigate('/pages/courses/detail?id=' + encodeURIComponent(item.courseId) + '&tab=practice')
+  returnToCoursePractice(item.courseId)
+}
+
+function backWithinRecords() {
+  if (chapterSelect.value?.isOpen()) { chapterSelect.value.close(); return true }
+  if (!selected.value) return false
+  selected.value = null
+  return true
 }
 </script>

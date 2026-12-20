@@ -9,12 +9,8 @@
         <text>{{ nameLabel }}</text>
         <input v-model="form.name" class="study-field" maxlength="100" :aria-label="nameLabel" placeholder="输入名称" />
       </view>
-      <picker :range="destinations" range-key="name" :value="courseIndex" @change="courseIndex = Number($event.detail.value)">
-        <view class="study-field study-picker"><text>归入课程</text><text>{{ destinations[courseIndex].name }} ›</text></view>
-      </picker>
-      <picker :range="categories" :value="categoryIndex" @change="categoryIndex = Number($event.detail.value)">
-        <view class="study-field study-picker"><text>分类</text><text>{{ categories[categoryIndex] }} ›</text></view>
-      </picker>
+      <StudySelect label="归入课程" :options="destinations" label-key="name" :value="courseIndex" @change="courseIndex = $event.detail.value" />
+      <StudySelect label="分类" :options="categories" :value="categoryIndex" @change="categoryIndex = $event.detail.value" />
       <view v-if="showText" class="form-row">
         <text>{{ form.kind === 'note' ? '笔记正文' : '文本内容' }}</text>
         <textarea v-model="form.text" class="study-field study-textarea" maxlength="12000" aria-label="资料正文" placeholder="填写正文" />
@@ -32,11 +28,12 @@
 <script setup>
 import { computed, reactive, ref, shallowRef } from 'vue'
 import { onLoad } from '@dcloudio/uni-app'
+import StudySelect from '../../components/StudySelect.vue'
 import { categories, getWorkspace, savePersonalEntry } from '../../api/workspace.js'
 import { studyCourses } from '../../api/study.js'
 import { studentSession } from '../../api/session.js'
 import { chooseFile } from '../../utils/files.js'
-import { tell } from '../../utils/study-ui.js'
+import { backToPrevious, tell } from '../../utils/study-ui.js'
 
 const session = shallowRef(null)
 const form = reactive({ id: '', kind: 'file', name: '', filename: '', text: '', editableText: false })
@@ -90,7 +87,7 @@ async function save() {
       ...form, courseId: course.id, courseName: course.id ? course.name : '', category: categories[categoryIndex.value]
     }, picked.value)
     tell(form.id ? '已保存修改' : '已保存到个人资料库')
-    uni.navigateBack({ fail: () => uni.reLaunch({ url: '/pages/courses/index' }) })
+    backToPrevious()
   } catch (failure) { error.value = failure.message }
   finally { saving.value = false }
 }

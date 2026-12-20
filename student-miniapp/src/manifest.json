@@ -8,6 +8,8 @@
   "mp-weixin": {
     "appid": "",
     "usingComponents": true,
+    "lazyCodeLoading": "requiredComponents",
+    "optimization": { "subPackages": true },
     "packOptions": {
       "include": [
         { "type": "folder", "value": "components" }

@@ -1,9 +1,9 @@
 <template>
-  <view class="study-nav" :class="{ 'reader-nav': reader }" :style="{ paddingTop: status + 'px' }">
-    <view class="nav" :style="{ minHeight: rowHeight + 'px' }">
+  <view class="study-nav" :class="{ 'reader-nav': reader }" :style="{ paddingTop: metrics.status + 'px', '--study-nav-row': metrics.rowHeight + 'px' }">
+    <view class="nav" :style="{ minHeight: metrics.rowHeight + 'px' }">
       <view class="leading">
         <button v-if="back" class="study-text-btn study-back back" aria-label="返回" @tap="goBack">
-          <view class="study-back-icon" /><text v-if="!reader">返回</text>
+          <view class="study-back-icon" />
         </button>
         <button v-if="showProfile" class="avatar" aria-label="打开个人中心" @tap="$emit('profile')">
           <view class="avatar-face">
@@ -21,8 +21,8 @@
 </template>
 
 <script setup>
-import { computed } from 'vue'
-import { navigationMetrics } from '../utils/study-ui.js'
+import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { backToPrevious, navigationMetrics } from '../utils/study-ui.js'
 
 const props = defineProps({
   title: { type: String, required: true },
@@ -30,13 +30,23 @@ const props = defineProps({
   profile: { type: Object, default: () => ({ nickname: '同学', avatar: '' }) },
   showProfile: { type: Boolean, default: true },
   back: Boolean,
-  reader: Boolean
+  reader: Boolean,
+  beforeBack: Function,
+  fallback: String
 })
 defineEmits(['profile'])
-const { status, rowHeight } = navigationMetrics()
+const metrics = ref(navigationMetrics())
 const initial = computed(() => Array.from(props.profile?.nickname || '同学')[0])
 
+function refreshMetrics() { metrics.value = navigationMetrics() }
+onMounted(() => uni.onWindowResize?.(refreshMetrics))
+onUnmounted(() => uni.offWindowResize?.(refreshMetrics))
+
 function goBack() {
-  uni.navigateBack({ fail: () => uni.reLaunch({ url: '/pages/courses/index' }) })
+  if (!props.beforeBack?.()) backToPrevious(props.fallback)
 }
 </script>
+
+<style scoped>
+.study-nav .back { overflow: visible; }
+</style>

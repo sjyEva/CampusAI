@@ -7,7 +7,9 @@
       <template v-if="showLoginForm">
         <view class="field">
           <text>账号</text>
-          <input v-model="username" class="login-input" placeholder="请输入账号" />
+          <view class="study-field login-input">
+            <input v-model="username" class="login-input-text" placeholder="请输入账号" />
+          </view>
         </view>
         <view class="field">
           <text>密码</text>
@@ -15,7 +17,9 @@
         </view>
         <view v-if="registering" class="field">
           <text>昵称</text>
-          <input v-model="nickname" class="login-input" maxlength="20" placeholder="请输入 1 至 20 字的昵称" />
+          <view class="study-field login-input">
+            <input v-model="nickname" class="login-input-text" maxlength="20" placeholder="请输入 1 至 20 字的昵称" />
+          </view>
         </view>
         <view v-if="registering" class="field">
           <text>确认密码</text>
@@ -24,7 +28,9 @@
         <view v-if="!registering && captchaEnabled" class="field">
           <text>验证码</text>
           <view class="captcha-row">
-            <input v-model="code" class="login-input" placeholder="请输入验证码" @confirm="signIn" />
+            <view class="study-field login-input">
+              <input v-model="code" class="login-input-text" placeholder="请输入验证码" @confirm="signIn" />
+            </view>
             <image v-if="captchaImage" :src="captchaImage" mode="aspectFit" @tap="loadCaptcha" />
           </view>
         </view>
@@ -203,14 +209,24 @@ export default {
 
 .login-password { margin-top: 10rpx; }
 
-.field > .login-input { width: 100%; }
-
-.field input {
-  border: 1px solid var(--campus-line-strong);
-  border-radius: 10rpx;
+.field .login-input.study-field {
+  display: flex;
+  align-items: center;
   height: 84rpx;
   margin-top: 10rpx;
-  padding: 0 20rpx;
+  padding: 0 12px !important;
+}
+
+.login-input .login-input-text {
+  flex: 1;
+  width: 0;
+  min-width: 0;
+  height: 22px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font: inherit;
 }
 
 .captcha-row {
@@ -219,8 +235,10 @@ export default {
   gap: 14rpx;
 }
 
-.captcha-row input {
+.captcha-row .login-input {
   flex: 1;
+  width: 0;
+  min-width: 0;
 }
 
 .captcha-row image {
