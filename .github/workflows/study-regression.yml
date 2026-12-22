@@ -1,0 +1,53 @@
+name: CampusAI study regression
+on:
+  push:
+    branches: [feat/yang-study-assistant]
+permissions:
+  contents: read
+concurrency:
+  group: study-regression-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  student:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: student-miniapp
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: student-miniapp/package-lock.json
+      - run: npm ci --no-audit --no-fund
+      - run: npm test
+      - run: npm run build:h5
+      - run: npm run build:mp-weixin
+  backend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: maven
+      - name: Run server tests with in-memory databases and local model doubles
+        run: mvn -B -ntp -f backend/pom.xml test
+      - name: Verify upload concurrency on a disposable loopback PostgreSQL instance
+        run: |
+          export PATH="$(pg_config --bindir):$PATH"
+          python3 scripts/verify-postgres-runtime.py "$RUNNER_TEMP/study-pg" --upload-concurrency
+      - name: Verify retrieval on the fixed 40-question corpus
+        run: |
+          python3 scripts/rag-benchmark/run.py --current-only --v3 HEAD --out "$RUNNER_TEMP/study-benchmark.json"
+          python3 scripts/rag-benchmark/verify.py "$RUNNER_TEMP/study-benchmark.json"
