@@ -108,6 +108,8 @@ public class Bm25Engine {
     }
 
     private List<Hit> search(List<Document> documents, String query, int limit, SmartChineseAnalyzer analyzer) {
+        Composition composition = Composition.parse(query);
+        if (composition != null) query = composition.subject();
         Set<String> queryTerms = new LinkedHashSet<>(tokenize(query, analyzer));
         Set<String> identifiers = requiredIdentifiers(query);
         if (queryTerms.size() > MAX_QUERY_TERMS) {
@@ -143,6 +145,7 @@ public class Bm25Engine {
                 documentFrequencies.merge(term, 1, Integer::sum);
             }
             boolean eligible = (double) frequencies.size() / queryTerms.size() >= minimumCoverage
+                    && (composition == null || composition.supportedBy(document.text()))
                     && topic.accepts(document.text(), frequencies.keySet())
                     && (identifiers.isEmpty() || identifierInventory(document.text()).containsAll(identifiers))
                     && evidenceRequirement.evaluate(document.text()).accepted()
@@ -180,6 +183,46 @@ public class Bm25Engine {
                 .sorted(Comparator.comparingDouble(Hit::score).reversed().thenComparing(Hit::id))
                 .limit(limit)
                 .toList();
+    }
+
+    // For a counted composition question the count describes the expected list, not the subject.
+    // Slides may use a diagram with one label per line instead of repeating "由哪三部分组成".
+    record Composition(String subject, int count) {
+        private static final Pattern QUERY = Pattern.compile(
+                "^(?:请问)?([\\p{IsHan}A-Za-z0-9]{2,24}?)(?:是)?由哪([二两三四五六七八九2-9])(?:个)?部分组成[呢吗？?。]*$");
+        private static final Pattern LABEL = Pattern.compile("[\\p{IsHan}A-Za-z0-9]{1,14}");
+        private static final Pattern BILINGUAL = Pattern.compile("[\\p{IsHan}]{1,12}\\h*[(（]\\h*[A-Za-z ]{2,32}[)）]\\h*[：:]");
+        private static final Pattern ITEMS = Pattern.compile("[、+＋]|以及|及|和|与");
+
+        static Composition parse(String question) {
+            Matcher match = QUERY.matcher(question.strip());
+            if (!match.matches()) return null;
+            String number = match.group(2).replace("两", "二");
+            int n = "〇一二三四五六七八九".indexOf(number);
+            return new Composition(match.group(1), n > 0 ? n : Integer.parseInt(number));
+        }
+
+        boolean supportedBy(String passage) {
+            String text = passage.strip();
+            Pattern head = Pattern.compile("(?<![\\p{IsHan}A-Za-z0-9])" + Pattern.quote(subject)
+                    + "(?:\\h*[(（][A-Za-z ]{1,40}[)）])?\\h*(?=由|是|包括|包含|分为|的组成|[：:=＝\\r\\n])");
+            Matcher start = head.matcher(text);
+            while (start.find()) {
+                String tail = text.substring(start.end(), Math.min(text.length(), start.end() + 480));
+                String sentence = tail.split("[。！？；\\r\\n]", 2)[0];
+                if (sentence.matches("^(?:由|是|包括|包含|分为|的组成|[：:=＝]).*")
+                        && ITEMS.split(sentence, -1).length == count
+                        && (sentence.contains("、") || sentence.contains("+") || sentence.contains("＋")
+                            || sentence.contains("组成") || sentence.contains("包括"))) return true;
+                if (tail.startsWith("\n") || tail.startsWith("\r")) {
+                    var labels = tail.lines().map(String::strip).filter(s -> !s.isEmpty())
+                            .takeWhile(s -> LABEL.matcher(s).matches()).distinct().count();
+                    if (labels == count) return true;
+                }
+                if (tail.contains("包括") && BILINGUAL.matcher(tail).results().count() == count) return true;
+            }
+            return false;
+        }
     }
 
     // A split suffix ("光栅" + "化") can reach 50% coverage on its own. It

@@ -165,6 +165,39 @@ public class RagRepository {
                 .param("course", courseId).query(Source.class).list();
     }
 
+    /** Read only the sampled fragments, in document order, even for a course with thousands of slides. */
+    List<Source> studySources(long courseId, List<Material> files, int limit) {
+        if (files.isEmpty()) return List.of();
+        int[] quotas = new int[files.size()];
+        int total = files.stream().mapToInt(Material::chunkCount).sum();
+        for (int count = 0; count < Math.min(limit, total); ) {
+            for (int i = 0; i < files.size() && count < limit; i++) {
+                if (quotas[i] < files.get(i).chunkCount()) {
+                    quotas[i]++;
+                    count++;
+                }
+            }
+        }
+        var where = new java.util.StringJoiner(" OR ");
+        var params = new java.util.HashMap<String, Object>();
+        for (int i = 0; i < files.size(); i++) {
+            if (quotas[i] == 0) continue;
+            Material file = files.get(i);
+            var ordinals = new java.util.ArrayList<Integer>();
+            for (int j = 0; j < quotas[i]; j++) {
+                ordinals.add(1 + (int) ((j + 0.5) * file.chunkCount() / quotas[i]));
+            }
+            where.add("(m.id=:file" + i + " AND m.version=:v" + i + " AND c.ordinal IN (:n" + i + "))");
+            params.put("file" + i, file.id());
+            params.put("v" + i, file.version());
+            params.put("n" + i, ordinals);
+        }
+        if (where.length() == 0) return List.of();
+        return jdbc.sql(SOURCE_SELECT + " WHERE m.course_id=:course AND " + LIVE
+                        + " AND (" + where + ") ORDER BY m.created_at,m.id,c.ordinal")
+                .param("course", courseId).params(params).query(Source.class).list();
+    }
+
     public Optional<Source> source(long courseId, String id) {
         return jdbc.sql(SOURCE_SELECT + " WHERE m.course_id=:course AND c.id=:id AND " + LIVE)
                 .param("course", courseId).param("id", id).query(Source.class).optional();

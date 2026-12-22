@@ -98,6 +98,34 @@ public class ModelGateway {
                 .build();
     }
 
+    CompletableFuture<HttpResponse<byte[]>> postJson(String instruction, String userData, int tokens,
+                                                       int seconds) throws IOException {
+        Map<String, Object> payload = new LinkedHashMap<>(Map.of(
+                "model", model,
+                "stream", false,
+                "temperature", 0,
+                "max_tokens", tokens,
+                "messages", List.of(
+                        Map.of("role", "system", "content", instruction),
+                        Map.of("role", "user", "content", userData))));
+        if (jsonMode) {
+            payload.put("response_format", Map.of("type", "json_object"));
+        }
+        if (disableThinking) {
+            payload.put("thinking", Map.of("type", "disabled"));
+        }
+        byte[] body = json.writeValueAsBytes(payload);
+        HttpRequest.Builder builder = HttpRequest.newBuilder(endpoint)
+                .timeout(Duration.ofSeconds(seconds))
+                .header("Content-Type", "application/json")
+                .header("Accept", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofByteArray(body));
+        if (!apiKey.isBlank()) {
+            builder.header("Authorization", "Bearer " + apiKey);
+        }
+        return client.sendAsync(builder.build(), info -> new LimitedBodySubscriber(MAX_RESPONSE_BYTES));
+    }
+
     public Generation generate(String question, List<ModelEvidence> evidence) {
         if (question == null || question.isBlank() || question.length() > 2000) {
             return fallback("invalid_request");
@@ -125,30 +153,7 @@ public class ModelGateway {
         CompletableFuture<HttpResponse<byte[]>> request = null;
         try {
             String userData = json.writeValueAsString(Map.of("question", question, "evidence", evidence));
-            Map<String, Object> payload = new LinkedHashMap<>(Map.of(
-                    "model", model,
-                    "stream", false,
-                    "temperature", 0,
-                    "max_tokens", 1800,
-                    "messages", List.of(
-                            Map.of("role", "system", "content", SYSTEM_PROMPT),
-                            Map.of("role", "user", "content", userData))));
-            if (jsonMode) {
-                payload.put("response_format", Map.of("type", "json_object"));
-            }
-            if (disableThinking) {
-                payload.put("thinking", Map.of("type", "disabled"));
-            }
-            byte[] body = json.writeValueAsBytes(payload);
-            HttpRequest.Builder builder = HttpRequest.newBuilder(endpoint)
-                    .timeout(Duration.ofSeconds(timeoutSeconds))
-                    .header("Content-Type", "application/json")
-                    .header("Accept", "application/json")
-                    .POST(HttpRequest.BodyPublishers.ofByteArray(body));
-            if (!apiKey.isBlank()) {
-                builder.header("Authorization", "Bearer " + apiKey);
-            }
-            request = client.sendAsync(builder.build(), info -> new LimitedBodySubscriber(MAX_RESPONSE_BYTES));
+            request = postJson(SYSTEM_PROMPT, userData, 1800, timeoutSeconds);
             // The explicit future deadline includes slow or indefinitely streaming response bodies.
             HttpResponse<byte[]> response = request.get(timeoutSeconds, TimeUnit.SECONDS);
             if (response.statusCode() < 200 || response.statusCode() >= 300) {

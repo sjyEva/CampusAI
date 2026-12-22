@@ -22,17 +22,19 @@ final class QaTypes {
         return text.toLowerCase(Locale.ROOT);
     }
 
-    record Question(JsonNode question, JsonNode requestId) {
+    record Question(JsonNode question, JsonNode requestId, JsonNode parentQuestionId) {
         static Request parse(Question input) {
             if (input == null || input.question() == null || !input.question().isTextual()) {
                 throw new RagException(400, "question 必须是非空字符串");
             }
             String key = input.requestId() == null ? null : uuid(input.requestId().textValue(), "requestId");
-            return new Request(input.question().textValue(), key);
+            String parent = input.parentQuestionId() == null ? null
+                    : uuid(input.parentQuestionId().textValue(), "parentQuestionId");
+            return new Request(input.question().textValue(), key, parent);
         }
     }
 
-    record Request(String question, String requestId) {}
+    record Request(String question, String requestId, String parentQuestionId) {}
 
     record AskResult(@JsonUnwrapped Answer result,
                      @JsonInclude(JsonInclude.Include.NON_NULL) String questionId) {}
