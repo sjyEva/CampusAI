@@ -95,6 +95,10 @@
           <view class="study-text">{{ course.description || '暂无课程简介' }}</view>
         </view>
       </template>
+      <StudyReview v-else-if="tab === 'review' && studyTools && pageActive" ref="review" :key="contentEpoch"
+        :session="session" :course="course" :chapters="chapterOptions" :chapter-index="chapterIndex"
+        :materials="materials" :materials-pending="materialsPending" :materials-error="materialsError"
+        :initial-question="noteQuestion" @chapter="selectChapter" @retry="loadMaterials()" @saved="notesSaved" />
       <view v-else-if="tab === 'feedback'" class="study-section detail-panel-alone study-stack">
         <view class="panel-title"><text class="study-heading detail-section-title">教师反馈</text></view>
         <view class="study-caption">反馈保存于本机，可在个人中心查看。</view>
@@ -115,7 +119,7 @@
     </template>
   </view>
   <CourseAssistant v-if="course && session && !loadError" ref="assistant" :session="session" :course="course"
-    :start-view="assistantStartView" :active="pageActive" :source-epoch="contentEpoch" />
+    :start-view="assistantStartView" :active="pageActive" :source-epoch="contentEpoch" :study-tools="studyTools" @notes="openNotes" />
   <GuideSpotlight v-if="showQuickStart" :target="firstMaterialTarget" :step="2" :total="3"
     hint="点一份课程资料打开。" scroll-page @skip="finishQuickStart" />
 </template>
@@ -125,6 +129,7 @@ import { computed, ref, shallowRef } from 'vue'
 import { onHide, onLoad, onShow, onUnload } from '@dcloudio/uni-app'
 import StudyHeader from '../../components/StudyHeader.vue'
 import StudySelect from '../../components/StudySelect.vue'
+import StudyReview from '../../components/StudyReview.vue'
 import CourseAssistant from '../../components/CourseAssistant.vue'
 import GuideSpotlight from '../../components/GuideSpotlight.vue'
 import MaterialList from '../../components/MaterialList.vue'
@@ -133,9 +138,9 @@ import { courseFavoriteState, refreshCourseFavorites, saveStudyFavorite, studyFa
 import { studentSession } from '../../api/session.js'
 import { newId } from '../../utils/files.js'
 import { getToken } from '../../utils/auth.js'
-import { materialUrl, searchCourseMaterials, sourceLocation, studyChapters, studyCourse, studyMaterials } from '../../api/study.js'
+import { materialUrl, searchCourseMaterials, sourceLocation, studyCapabilities, studyChapters, studyCourse, studyMaterials } from '../../api/study.js'
 import { feedbackKinds, getWorkspace, localDate, readingProgress, sameReadingMaterial, submitFeedback } from '../../api/workspace.js'
-import { courseTabs as tabs, markUsageGuideSeen, navigate, needsUsageGuide, newEntry, queueUsageGuideHomeStep, readEntry, tell } from '../../utils/study-ui.js'
+import { courseTabs, markUsageGuideSeen, navigate, needsUsageGuide, newEntry, queueUsageGuideHomeStep, readEntry, tell } from '../../utils/study-ui.js'
 
 const courseId = ref('')
 const visitId = newId()
@@ -143,6 +148,10 @@ const course = shallowRef(null)
 const session = shallowRef(null)
 const workspace = shallowRef(null)
 const tab = ref('materials')
+const studyTools = ref(false)
+const tabs = computed(() => studyTools.value ? [...courseTabs, { id: 'review', name: '智能复习' }] : courseTabs)
+const review = ref(null)
+const noteQuestion = shallowRef(null)
 const chapterSelect = ref(null)
 const feedbackSelect = ref(null)
 const assistant = ref(null)
@@ -214,6 +223,7 @@ onUnload(() => { contentEpoch.value++; cancelMaterials(); leaveGuidedCourse(2) }
 
 onHide(() => {
   pageActive.value = false
+  noteQuestion.value = null
   refreshOnShow = true
   if (session.value?.mode === 'live' && course.value) {
     contentEpoch.value++
@@ -225,6 +235,8 @@ onShow(async () => {
   pageActive.value = true
   if (!session.value) return
   if (sessionChanged()) {
+    studyTools.value = false
+    if (tab.value === 'review') tab.value = 'materials'
     course.value = null
     chapters.value = []
     materials.value = []
@@ -249,7 +261,8 @@ onShow(async () => {
   searchPending.value = false
   if (!chaptersLoadedAt || Date.now() - chaptersLoadedAt >= 15000) void loadChapters()
   materialsNeedRefresh = true
-  if (tab.value === 'materials') void loadMaterials()
+  void loadStudyTools()
+  if (tab.value === 'materials' || tab.value === 'review') void loadMaterials()
 })
 
 async function load() {
@@ -271,6 +284,7 @@ async function load() {
     const loadedCourse = await courseRequest
     if (epoch !== contentEpoch.value || sessionChanged()) return
     course.value = loadedCourse
+    void loadStudyTools()
     materials.value = materials.value.map(item => ({ ...item, courseName: course.value.name }))
     void refreshCourseFavorites(active)
   } catch (error) {
@@ -312,7 +326,7 @@ async function loadChapters(target = course.value) {
       materials.value = []
       checkedAllMaterials.value = false
       materialsNeedRefresh = true
-      if (tab.value === 'materials') void loadMaterials(target)
+      if (tab.value === 'materials' || tab.value === 'review') void loadMaterials(target)
     }
   } catch (error) {
     if (epoch === contentEpoch.value) chaptersError.value = error.message
@@ -386,11 +400,31 @@ function leaveGuidedCourse(lastStep) {
   queueUsageGuideHomeStep(lastStep)
 }
 
+async function loadStudyTools() {
+  const epoch = contentEpoch.value
+  const caps = await studyCapabilities(session.value, course.value.id).catch(() => null)
+  if (epoch !== contentEpoch.value || sessionChanged()) return
+  studyTools.value = !!caps?.studyTools
+  if (!studyTools.value && tab.value === 'review') selectTab('materials')
+}
+
+function openNotes(question) {
+  if (!studyTools.value || !pageActive.value || sessionChanged()) return
+  noteQuestion.value = question
+  selectTab('review')
+  uni.pageScrollTo({ scrollTop: 0, duration: 0 })
+}
+
+function notesSaved() {
+  if (!sessionChanged()) workspace.value = getWorkspace(session.value)
+}
+
 function selectTab(id) {
+  if (id !== 'review') noteQuestion.value = null
   if (id !== 'materials') finishQuickStart()
   if (id === 'practice') practiceMounted.value = true
   tab.value = id
-  if (id === 'materials' && course.value && materialsNeedRefresh && !materialsPending.value) void loadMaterials()
+  if ((id === 'materials' || id === 'review') && course.value && materialsNeedRefresh && !materialsPending.value) void loadMaterials()
 }
 
 function backWithinCourse() {
@@ -398,6 +432,7 @@ function backWithinCourse() {
     if (control?.isOpen()) { control.close(); return true }
   }
   if (assistant.value?.back()) return true
+  if (tab.value === 'review' && review.value?.back()) return true
   return tab.value === 'practice' && !!practicePanel.value?.back()
 }
 

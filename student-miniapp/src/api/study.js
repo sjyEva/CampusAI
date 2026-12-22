@@ -173,7 +173,7 @@ export function answerStatusLabel({ status, reason }) {
   return ({ demo: '模拟回答', generated: '已生成回答', no_evidence: '未找到依据', sources_changed: '资料已变更' })[status] || '课程问答'
 }
 
-export async function studyAnswer(session, course, question, requestId) {
+export async function studyAnswer(session, course, question, requestId, parentQuestionId) {
   if (session.mode === 'demo') {
     const sample = demoCourse(session, course.id)
     const sources = demoSources(sample)
@@ -192,30 +192,36 @@ export async function studyAnswer(session, course, question, requestId) {
     return { status: 'no_evidence', answer: '演示资料未找到相关依据，可尝试示例问题。', sources: [] }
   }
   const path = coursePath(course.id)
-  const timeout = await answerTimeout(session, course.id)
-  const { data } = await studentRequest(session, { url: path + '/ask', method: 'POST', data: { question, requestId }, timeout })
+  const { timeout, studyTools } = await studyCapabilities(session, course.id)
+  if (parentQuestionId && !studyTools) throw new Error('当前服务不支持追问，请取消追问后重新提问')
+  const body = { question, requestId }
+  if (parentQuestionId) body.parentQuestionId = parentQuestionId
+  const { data } = await studentRequest(session, { url: path + '/ask', method: 'POST', data: body, timeout })
   return normalizeStudyAnswer(data)
 }
 
-async function answerTimeout(session, courseId) {
+export async function studyCapabilities(session, courseId) {
+  const defaults = { timeout: 75000, studyTools: false }
+  if (session.mode !== 'live') return defaults
+  if (!session.token || session.token !== getToken()) throw new Error('登录状态已变化，请重新登录')
   if (capabilityToken !== session.token) {
     capabilityToken = session.token
     capabilities.clear()
   }
   const key = String(courseId)
   const cached = capabilities.get(key)
-  if (cached && cached.expiresAt > Date.now()) return cached.timeout
+  if (cached && cached.expiresAt > Date.now()) return cached
   try {
     const { data } = await studentRequest(session, { url: coursePath(courseId) + '/capabilities', timeout: 5000, dedupe: true })
-    if (Number.isFinite(data?.answerTimeoutSeconds) && data.answerTimeoutSeconds > 0) {
-      const timeout = data.answerTimeoutSeconds * 1000
-      if (capabilityToken === session.token) capabilities.set(key, { timeout, expiresAt: Date.now() + capabilitiesLifetime })
-      return timeout
-    }
+    const timeout = Number.isFinite(data?.answerTimeoutSeconds) && data.answerTimeoutSeconds > 0
+      ? data.answerTimeoutSeconds * 1000 : defaults.timeout
+    const result = { timeout, studyTools: data?.studyTools === true, expiresAt: Date.now() + capabilitiesLifetime }
+    if (capabilityToken === session.token) capabilities.set(key, result)
+    return result
   } catch (error) {
     if (error.code === 401 || error.code === 403) throw error
   }
-  return 75000
+  return defaults
 }
 
 export function normalizeStudyAnswer(data) {

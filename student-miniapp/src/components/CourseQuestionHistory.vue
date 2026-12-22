@@ -21,6 +21,10 @@
               <view class="study-text">{{ source.text }}</view>
               <button class="study-text-btn source-action" @tap="openSource(source)">打开原资料</button>
             </view>
+            <view v-if="studyTools && detail.sources.length" class="study-actions">
+              <button class="study-text-btn" @tap="$emit('follow', { id: record.id, question: record.question })">接着追问</button>
+              <button class="study-text-btn" @tap="$emit('notes', { id: record.id, question: record.question })">整理成笔记</button>
+            </view>
             <QuestionFeedback :value="detail.feedback" :demo="session.mode === 'demo'" :pending="savingFeedback" @change="vote" />
           </template>
         </view>
@@ -67,9 +71,10 @@ const props = defineProps({
   session: { type: Object, required: true },
   course: { type: Object, required: true },
   active: { type: Boolean, default: true },
+  studyTools: Boolean,
   revision: { type: Number, default: 0 }
 })
-const emit = defineEmits(['feedback'])
+const emit = defineEmits(['feedback', 'follow', 'notes'])
 const pageSize = 20
 const renderLimit = ref(pageSize)
 const records = shallowRef([])

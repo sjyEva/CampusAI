@@ -15,7 +15,7 @@
     </view>
     <view class="study-caption context">{{ context || course.name }}</view>
     <CourseQuestionHistory v-if="historyOpen" ref="history" :course="course" :session="session" :active="active"
-      :revision="chat.turns.length" @feedback="rememberFeedback" />
+      :revision="chat.turns.length" :study-tools="studyTools" @feedback="rememberFeedback" @follow="follow" @notes="notes" />
     <template v-else>
       <scroll-view class="conversation" scroll-y :scroll-into-view="anchor" scroll-with-animation>
         <view v-if="!chat.turns.length" class="study-note">可以就本课程的资料提问。</view>
@@ -37,6 +37,10 @@
               </view>
             </template>
             <view v-else class="study-note">在问答历史中重新核对资料后可查看回答。</view>
+            <view v-if="studyTools && turn.historyId && turn.validated && turn.sources.length" class="study-actions">
+              <button class="study-text-btn" :disabled="chat.pending" @tap="follow({ id: turn.historyId, question: turn.question })">接着追问</button>
+              <button class="study-text-btn" @tap="notes({ id: turn.historyId, question: turn.question })">整理成笔记</button>
+            </view>
             <QuestionFeedback v-if="turn.historyId && turn.validated" :value="turn.feedback"
               :demo="session.mode === 'demo'" :pending="turn.savingFeedback" @change="vote(turn, $event)" />
             <view v-else-if="session.mode === 'live' && turn.validated && !turn.historyId" class="study-note">
@@ -50,6 +54,10 @@
       </scroll-view>
       <view v-if="!chat.turns.length && !chat.pending && examples.length" class="study-actions examples">
         <button v-for="question in examples" :key="question" class="study-btn example" @tap="send(question)">{{ question }}</button>
+      </view>
+      <view v-if="parent" class="study-actions">
+        <text class="study-caption context">追问 · {{ parent.question.slice(0, 14) }}</text>
+        <button class="study-text-btn" :disabled="chat.pending" @tap="parent = null">取消追问</button>
       </view>
       <view class="composer">
         <input v-model="chat.draft" class="study-field question-input" maxlength="500" placeholder="输入课程问题"
@@ -82,9 +90,10 @@ import { readEntry, tell } from '../utils/study-ui.js'
 
 const props = defineProps({
   session: { type: Object, required: true }, course: { type: Object, required: true },
-  context: String, startView: String, active: { type: Boolean, default: true }, sourceEpoch: { type: Number, default: 0 }
+  studyTools: Boolean, context: String, startView: String, active: { type: Boolean, default: true }, sourceEpoch: { type: Number, default: 0 }
 })
-const emit = defineEmits(['expanded'])
+const emit = defineEmits(['expanded', 'notes'])
+const parent = ref(null)
 const expanded = ref(!!props.startView)
 const historyOpen = ref(props.startView === 'history')
 const history = ref(null)
@@ -101,6 +110,9 @@ watch(() => [chat.value.turns.length, chat.value.pending], () => {
 })
 watch(expanded, value => emit('expanded', value), { immediate: true })
 watch(() => props.active, value => { if (!value) inspection = null })
+watch(() => [props.session.token, props.course.id, props.studyTools, props.active, props.sourceEpoch], () => {
+  parent.value = null
+})
 watch(() => props.sourceEpoch, () => {
   selected.value = null
   inspection = null
@@ -126,6 +138,19 @@ function closeChat() {
   expanded.value = false
   historyOpen.value = false
   turnLimit.value = pageSize
+}
+
+function follow(item) {
+  if (!props.active || !props.studyTools || chat.value.pending) return
+  parent.value = item
+  historyOpen.value = false
+  void scrollDown()
+}
+
+function notes(item) {
+  if (!props.active || !props.studyTools) return
+  closeChat()
+  emit('notes', item)
 }
 
 function toggleHistory() {
@@ -164,9 +189,12 @@ async function send(value) {
   state.pending = true
   state.error = ''
   const { session, course, sourceEpoch } = props
-  if (session.mode === 'live' && state.retry?.question !== question) state.retry = { question, id: newRequestId() }
+  const parentQuestionId = parent.value?.id
+  if (session.mode === 'live' && (state.retry?.question !== question || state.retry?.parentQuestionId !== parentQuestionId)) {
+    state.retry = { question, parentQuestionId, id: newRequestId() }
+  }
   try {
-    const result = await studyAnswer(session, course, question, state.retry?.id)
+    const result = await studyAnswer(session, course, question, state.retry?.id, parentQuestionId)
     const turn = {
       id: state.turns.length + 1, question, ...result, historyId: result.questionId,
       validated: props.sourceEpoch === sourceEpoch, feedback: '', savingFeedback: false
@@ -176,6 +204,7 @@ async function send(value) {
       catch (error) { state.error = error.message }
     }
     state.turns.push(turn)
+    if (state === chat.value) parent.value = null
     state.retry = null
     if (state.draft.trim() === question) state.draft = ''
   } catch (error) {
