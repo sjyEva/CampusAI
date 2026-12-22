@@ -113,12 +113,17 @@ def verify(jar, work, upload_concurrency=False):
     cluster = work / "postgres"
     tool_env = {key: os.environ[key] for key in (
         "PATH", "SYSTEMROOT", "WINDIR", "COMSPEC", "JAVA_HOME", "TEMP", "TMP",
-        "USERPROFILE", "APPDATA", "LOCALAPPDATA", "LANG"
+        "USERPROFILE", "APPDATA", "LOCALAPPDATA", "LANG", "HOME"
     ) if key in os.environ}
     subprocess.run([
         "initdb", "-D", str(cluster), "-U", "postgres", "--auth=trust",
         "--no-locale", "--encoding=UTF8"
     ], env=tool_env, check=True, stdout=subprocess.DEVNULL)
+    # The Ubuntu runner cannot write to the system PostgreSQL socket directory.
+    # This disposable instance is accessed exclusively via loopback TCP.
+    if os.name != "nt":
+        with (cluster / "postgresql.auto.conf").open("a", encoding="utf-8") as conf:
+            conf.write("\nunix_socket_directories = ''\n")
     ctl = ["pg_ctl", "-D", str(cluster), "-w"]
     subprocess.run(ctl + ["-l", str(work / "postgres.log"), "-o", f"-p {pg_port} -h 127.0.0.1", "start"],
                    env=tool_env, check=True, stdout=subprocess.DEVNULL)
