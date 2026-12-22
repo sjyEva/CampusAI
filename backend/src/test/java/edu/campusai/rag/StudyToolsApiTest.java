@@ -139,6 +139,34 @@ class StudyToolsApiTest {
     }
 
     @Test
+    void multipleFactsPerChunkKeepExactSentencesAndDoNotRepeatQuizPrompts() throws Exception {
+        String second = "边界值分析选取输入范围的边界和相邻值。";
+        String third = "回归测试检查修改后已有的功能是否仍符合需求。";
+        String id = upload("course.txt", TEXT + second + third, true);
+        var request = Map.of("materialId", id);
+        var answers = List.of(
+                Map.of("id", 1, "title", "需求评估框架", "summary", "验收标准应包括触发动作。"),
+                Map.of("id", 2, "title", "边界值分析", "summary", "边界值分析需要相邻值。"),
+                Map.of("id", 3, "title", "回归测试", "summary", "回归测试关注已有的功能。"),
+                Map.of("id", 4, "title", "虚构", "summary", "捏造的原文。"));
+        model.responses.add(json.valueToTree(Map.of("items", answers)));
+        var result = review("outline", request, student, 200);
+        assertEquals("generated", result.path("status").asText());
+        assertEquals(3, result.path("topics").size());
+        assertFalse(result.toString().contains("需求评估框架"));
+        assertFalse(result.toString().contains("捏造"));
+        assertEquals(second, result.at("/topics/1/quote").asText());
+        var proposal = Map.of("id", 1, "term", "验收标准", "others", List.of("等价划分", "用户画像"));
+        model.responses.add(json.valueToTree(Map.of("items", List.of(proposal, proposal,
+                Map.of("id", 2, "term", "边界值分析", "others", List.of("语句覆盖", "随机测试"))))));
+        var quiz = review("quiz", request, student, 200);
+        assertEquals("generated", quiz.path("status").asText());
+        assertEquals(3, quiz.path("questions").size());
+        var seen = new java.util.HashSet<String>();
+        for (var q : quiz.path("questions")) assertTrue(seen.add(q.path("quote").asText()));
+    }
+
+    @Test
     void questionNotesAreOwnerOnlyAndTrackPublication() throws Exception {
         String id = upload("lecture.txt", TEXT, true);
         JsonNode ask = call(post(ROOT + "/ask").contentType(MediaType.APPLICATION_JSON)

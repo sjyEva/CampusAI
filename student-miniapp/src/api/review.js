@@ -77,14 +77,27 @@ export function scoreQuiz(questions, selections) {
   return questions.filter((question, i) => question.correct === selections[i]).length
 }
 
-export async function saveReviewNotes(session, course, result, current) {
-  // Drafts can outlive a publication or version change. Recheck each distinct citation at save time.
-  const checked = new Map()
-  for (const { source } of result.notes) {
+// Check every cited chunk before restoring a hidden panel or persisting a draft.
+// No cached text is rendered while the account, publication or version is uncertain.
+export async function verifyReviewSources(session, course, result) {
+  const rows = result.topics || result.notes || result.questions || [result]
+  const sources = new Map()
+  for (const { source } of rows) {
+    if (!source?.chunkId || String(source.courseId) !== String(course.id)) throw new Error('引用不属于当前课程')
     const key = JSON.stringify([source.chunkId, source.materialId, source.version])
-    if (!checked.has(key)) checked.set(key, studySource(session, course, source.chunkId, source))
+    sources.set(key, source)
   }
-  await Promise.all(checked.values())
+  if (!sources.size) throw new Error('引用已失效')
+  await Promise.all([...sources.values()].map(async source => {
+    const fresh = await studySource(session, course, source.chunkId, source)
+    if (source.text !== fresh.text || source.filename !== fresh.filename) {
+      throw Object.assign(new Error('引用内容已变化'), { code: 409 })
+    }
+  }))
+}
+
+export async function saveReviewNotes(session, course, result, current) {
+  await verifyReviewSources(session, course, result)
   if (!current()) return
   const text = result.notes.map(({ title, summary, quote, source }, i) => [
     (i + 1) + '. ' + title, summary, quote && quote !== summary ? '「' + quote + '」' : '',

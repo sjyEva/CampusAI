@@ -24,18 +24,20 @@ class StudyDrafts {
     record Quiz(String status, List<Question> questions) {}
 
     private static final String CARDS = """
-            仅用资料提取复习要点，按原序，每段最多一条。outline 为知识框架，突出概念与关系；
-            notes 为复习笔记，优先回答 focus 提出的疑问，保留条件与易混点。跳过无实质内容的段落。
-            输出 {"items":[{"id":1,"title":"原文中连续的关键词","summary":"简明的一句话","quote":"包含关键词的连续原文"}]}。
-            id 使用给定序号。title 2 至 32 字，summary 120 字内，quote 6 至 240 字，逐字复制并保留原有换行。
-            summary 的所有信息包括数值都必须有该段 quote 支持，不能猜测或引用外部知识。
+            从给定原句中选出有助于复习的要点。outline 按知识点梳理定义、条件和联系，尽量覆盖每份资料。
+            notes 是复习笔记，有 focus 时只选择能回答该问题的原句。只采用资料中的事实，不推算，不猜测。
+            每个 id 代表一个原句，每份资料可选择多个句子，最多十条。无需回抄原文，服务端会附上原句。
+            输出 {"items":[{"id":1,"title":"原句中的一个术语","summary":"用一句话概括原句的知识点"}]}。
+            title 是原句中连续的 2 至 32 字。summary 不超过 120 字，保留必要条件和数值单位。
             """;
     private static final String QUIZ = """
-            选择最适合复习的原文句子，设计至多五道术语填空单选题。
-            输出 {"items":[{"id":1,"quote":"一段连续原文","term":"原文中只出现一次的知识点","others":["干扰项甲","干扰项乙"]}]}。
-            id 来自资料，quote 逐字复制并保留换行，12 至 180 字，保留必要条件。term 2 至 24 字。
+            从给定原句设计最多五道术语填空单选题，覆盖不同知识点。资料充分时尽量出五道。
+            输出 {"items":[{"id":1,"term":"原句中只出现一次的知识点","others":["干扰项甲","干扰项乙"]}]}。
+            每个 id 代表一个原句，term 必须从该句中逐字选取，2 至 24 字。题干和答案由服务端按原句生成。
             干扰项与知识点同类、不能与正确项同义，均不在该句出现。不要提供编号、答案位置或解释。
             """;
+    private record Line(Source source, String sentence) {}
+
     private final StudyModel model;
     private final Bm25Engine engine;
 
@@ -47,61 +49,81 @@ class StudyDrafts {
     Object cards(List<Source> sources, Map<String, String> chapters, String mode, String focus, boolean partial) {
         List<Card> rows = new ArrayList<>();
         boolean generated = false;
-        var proposals = propose(sources, mode, focus);
+        var lines = lines(sources);
+        var proposals = propose(lines, mode, focus);
         var seen = new HashSet<String>();
         for (int i = 0; i < sources.size(); i++) {
             Source source = sources.get(i);
             String chapter = chapters.getOrDefault(source.materialId(), "");
-            JsonNode item = proposals.get(i);
-            Card card = item == null ? null : validateCard(item, source, chapter);
-            if (card != null) {
-                generated = true;
-            } else {
-                String quote = excerpt(source.text());
-                if (quote.isBlank()) continue;
-                String title = source.heading() == null || source.heading().isBlank()
-                        ? terms(quote).stream().limit(3).collect(java.util.stream.Collectors.joining(" · "))
-                        : source.heading();
-                card = new Card(title.isBlank() ? source.filename() : clip(title, 50), quote, quote, source, chapter);
+            boolean found = false;
+            for (var entry : proposals.entrySet()) {
+                var line = lines.get(entry.getKey());
+                if (line.source() != source) continue;
+                var card = validateCard(entry.getValue(), line, chapter);
+                if (card != null && seen.add(card.quote())) {
+                    generated = found = true;
+                    rows.add(card);
+                }
             }
-            if (seen.add(card.quote())) rows.add(card);
+            if (found || (!focus.isBlank() && !proposals.isEmpty())) continue;
+            String quote = excerpt(source.text());
+            if (quote.isBlank() || !seen.add(quote)) continue;
+            String title = source.heading() == null || source.heading().isBlank()
+                    ? topic(quote, source.filename()) : source.heading();
+            rows.add(new Card(clip(title, 50), quote, quote, source, chapter));
+        }
+        if (rows.isEmpty() && !sources.isEmpty() && !focus.isBlank()) {
+            Source first = sources.get(0);
+            String quote = excerpt(first.text());
+            if (!quote.isBlank()) rows.add(new Card(topic(quote, first.filename()), quote, quote, first, ""));
         }
         String status = status(rows, generated);
-        partial |= rows.size() < sources.size() || sources.stream().anyMatch(s -> s.text().length() > 1200);
+        partial |= rows.stream().map(c -> c.source().chunkId()).distinct().count() < sources.size() || sources.stream().anyMatch(s -> s.text().length() > 1200);
         if ("outline".equals(mode)) return new Outline(status, rows, partial);
         return new Notes(status, focus.isBlank() ? "课程复习笔记" : clip(focus, 80), rows, partial);
     }
 
-    private Card validateCard(JsonNode item, Source source, String chapter) {
-        String quote = text(item, "quote", 240);
+    private Card validateCard(JsonNode item, Line line, String chapter) {
+        Source source = line.source();
+        String quote = line.sentence();
+        if (item.has("quote") && !quote.equals(text(item, "quote", 240))) return null;
         String title = text(item, "title", 32);
         String summary = text(item, "summary", 120);
         int at = source.text().indexOf(quote);
-        if (quote.length() < 6 || at < 0 || title.length() < 2 || !quote.contains(title)
+        if (quote.length() < 6 || at < 0
                 || summary.isBlank() || !ClaimQuantities.supported(summary, source.text(), at, at + quote.length())
                 || terms(summary).stream().noneMatch(quote::contains)) return null;
+        if (title.length() < 2 || !quote.contains(title)) title = topic(quote, source.filename());
         return new Card(title, summary, quote, source, chapter);
     }
 
     Quiz quiz(List<Source> sources) {
         List<Question> questions = new ArrayList<>();
         Set<String> used = new HashSet<>();
-        var suggestions = propose(sources, "quiz", "");
+        var lines = lines(sources);
+        var suggestions = propose(lines, "quiz", "");
+        Set<String> usedQuotes = new HashSet<>();
         for (var entry : suggestions.entrySet()) {
             JsonNode item = entry.getValue();
-            Source source = sources.get(entry.getKey());
-            String quote = text(item, "quote", 180);
+            Line line = lines.get(entry.getKey());
+            Source source = line.source();
+            String quote = line.sentence();
+            if (quote.length() > 180 || (item.has("quote") && !quote.equals(text(item, "quote", 180)))) continue;
             String term = text(item, "term", 24);
             var others = new LinkedHashSet<String>();
             if (!item.path("others").isArray() || item.path("others").size() > 3) continue;
             for (var word : item.path("others")) {
-                if (word.isTextual() && word.textValue().length() <= 24) others.add(word.textValue().strip());
+                if (word.isTextual() && word.textValue().matches("[\\p{L}\\p{N} +#./_-]{2,24}")) others.add(word.textValue().strip());
             }
             Question q = cloze(source, quote, term, others);
-            if (q != null && used.add(term)) questions.add(q);
+            if (q != null && !used.contains(term) && usedQuotes.add(quote)) {
+                used.add(term);
+                questions.add(q);
+            }
             if (questions.size() == 5) break;
         }
-        if (!questions.isEmpty()) return new Quiz("generated", questions);
+        if (questions.size() == 5) return new Quiz("generated", questions);
+        boolean generated = !questions.isEmpty();
 
         // Without a model, use exact wording and other terms from the selected material.
         var pool = new LinkedHashSet<String>();
@@ -109,11 +131,12 @@ class StudyDrafts {
         for (Source source : sources) {
             for (String sentence : source.text().split("(?<=[。！？；])|\\R+")) {
                 String quote = clip(sentence.strip(), 180);
-                if (quote.length() < 12) continue;
+                if (quote.length() < 12 || usedQuotes.contains(quote)) continue;
                 for (String term : terms(quote)) {
                     if (used.contains(term)) continue;
                     Question q = cloze(source, quote, term, pool);
                     if (q == null) continue;
+                    usedQuotes.add(quote);
                     used.add(term);
                     questions.add(q);
                     break;
@@ -122,7 +145,7 @@ class StudyDrafts {
             }
             if (questions.size() == 5) break;
         }
-        return new Quiz(status(questions, false), questions);
+        return new Quiz(status(questions, generated), questions);
     }
 
     private static Question cloze(Source source, String quote, String term, Set<String> others) {
@@ -153,10 +176,28 @@ class StudyDrafts {
                 "原文在空缺处使用了「" + term + "」。", source, quote);
     }
 
-    private Map<Integer, JsonNode> propose(List<Source> sources, String mode, String focus) {
+    private static List<Line> lines(List<Source> sources) {
+        var units = new ArrayList<Line>();
+        for (Source source : sources) {
+            var sentences = java.util.Arrays.stream(clip(source.text(), 1200).split("(?<=[。！？；])|\\R+"))
+                    .map(String::strip).filter(t -> t.length() >= 6 && t.length() <= 240)
+                    .limit(12).toList();
+            for (String sentence : sentences) units.add(new Line(source, sentence));
+        }
+        return units;
+    }
+
+    private String topic(String quote, String filename) {
+        String lead = quote.split("通常|通过|是指|应当|应写|描述|用于|包括|表示|需要|定义|是在|采用|[，：。]", 2)[0].strip();
+        if (lead.length() >= 2 && lead.length() <= 18) return lead;
+        return terms(quote).stream().findFirst().orElse(filename);
+    }
+
+    private Map<Integer, JsonNode> propose(List<Line> sources, String mode, String focus) {
         if (sources.isEmpty() || !model.configured()) return Map.of();
+        var files = sources.stream().map(l -> l.source().materialId()).distinct().toList();
         var inputs = IntStream.range(0, sources.size())
-                .mapToObj(i -> Map.of("id", i + 1, "text", clip(sources.get(i).text(), 1200))).toList();
+                .mapToObj(i -> Map.of("id", i + 1, "text", sources.get(i).sentence(), "file", files.indexOf(sources.get(i).source().materialId()) + 1)).toList();
         var items = model.complete("quiz".equals(mode) ? QUIZ : CARDS,
                 Map.of("mode", mode, "focus", focus, "sources", inputs), 2400, 30).path("items");
         if (!items.isArray() || items.size() > 10) return Map.of();

@@ -23,9 +23,10 @@ for f,key in [('dependencies.json','dependenciesSha256'),('Bench.java','harnessS
     forms = (lf, lf.replace(b'\n', b'\r\n'), lf.removesuffix(b'\n') + b'\r\n')
     check(env[key] in {sha256(content).hexdigest() for content in forms}, f)
 src={name:{'sha256':v['sha256']} for name,v in reference['versions'].items()}
-questions=reference['versions']['V1']['sets']['fixed']['rows']
+questions=reference['versions']['V1' if 'V1' in reference['versions'] else 'V3']['sets']['fixed']['rows']
 check(env['hashes']['questions.json']=='db2a6a4c442d2098683d68290e97483720d581ac361c2aabe04665ee5863e616','frozen fixture')
-check(set(report['versions'])=={'V1','V2','V3'},'versions')
+check(set(report['versions'])=={'V1','V2','V3'} or
+      (env.get('order')==['V3'] and set(report['versions'])=={'V3'}),'versions')
 check(env['parameters']==reference['environment']['parameters'],'parameters')
 for category in ('hashes','parsedHashes','chunkCounts'):
     for f,h in env[category].items():

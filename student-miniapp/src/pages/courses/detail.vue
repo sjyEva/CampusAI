@@ -95,7 +95,8 @@
           <view class="study-text">{{ course.description || '暂无课程简介' }}</view>
         </view>
       </template>
-      <StudyReview v-else-if="tab === 'review' && studyTools && pageActive" ref="review" :key="contentEpoch"
+      <StudyReview v-else-if="tab === 'review' && studyTools" ref="review" :active="pageActive"
+        :key="session.owner + ':' + course.id"
         :session="session" :course="course" :chapters="chapterOptions" :chapter-index="chapterIndex"
         :materials="materials" :materials-pending="materialsPending" :materials-error="materialsError"
         :initial-question="noteQuestion" @chapter="selectChapter" @retry="loadMaterials()" @saved="notesSaved" />

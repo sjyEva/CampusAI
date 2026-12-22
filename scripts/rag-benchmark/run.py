@@ -62,6 +62,8 @@ def main():
     cli.add_argument('--repo',type=Path,default=Path('.'),help='Read committed files directly from a local Git repository.')
     cli.add_argument('--v3',default='93ef78fabd34122440a23e8066750bc3d82a5c11',help='Git revision for V3. Pin a commit to keep reruns stable.')
     cli.add_argument('--check-inputs',action='store_true',help='Only verify source and dependency hashes, without running Java.')
+    cli.add_argument('--current-only',action='store_true',
+                     help='Measure V3 alone when parser changes make results incomparable with V1/V2.')
     cli.add_argument('--slides',type=Path,help='Directory containing all four PPTX files. Omit for fixed questions and citation checks only.')
     cli.add_argument('--m2',type=Path,default=Path.home()/'.m2/repository')
     cli.add_argument('--out',type=Path,default=Path('rerun.json'))
@@ -76,16 +78,17 @@ def main():
             raise SystemExit(f'Missing or changed Maven dependency: {name}')
         jars.append(str(jar))
     cp=os.pathsep.join(jars)
+    selected=('V3',) if args.current_only else TAGS
     env=dict(start=datetime.now().astimezone().isoformat(timespec='seconds'),os=platform.platform(),arch=platform.machine(),
              cpu=cpu(),python=platform.python_version(),lucene='SmartChineseAnalyzer 9.12.3',
              dependenciesSha256=digest(deps),harnessSha256=digest(ROOT/'Bench.java'),
-             javaArgs=['-Xms256m','-Xmx1024m','-Dfile.encoding=UTF-8'],order=list(TAGS))
+             javaArgs=['-Xms256m','-Xmx1024m','-Dfile.encoding=UTF-8'],order=list(selected))
     versions={}
     with tempfile.TemporaryDirectory(prefix='campus-rag-') as tmp:
         work=Path(tmp)
         manifest=from_git(args.repo,args.v3,work)
         shutil.copyfile(ROOT/'Bench.java',work/'Bench.java')
-        for tag in TAGS:
+        for tag in selected:
             meta=manifest[tag]
             for key,h in meta['sha256'].items():
                 path=work/(tag if key.endswith('.java') else 'data')/Path(key).name

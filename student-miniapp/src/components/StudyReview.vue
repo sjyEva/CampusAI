@@ -1,15 +1,11 @@
 <template>
-  <view class="learning-card detail-module study-stack review-panel">
-    <view class="detail-main-heading">
-      <text class="study-heading detail-section-title">智能复习</text>
-      <text class="study-tag">{{ mode === 'quiz' ? '不计入成绩' : '本课程' }}</text>
-    </view>
+  <view v-if="active" class="learning-card detail-module study-stack review-panel">
     <view class="review-modes" aria-label="复习方式">
       <button v-for="tool in tools" :key="tool.id" class="review-mode"
         :class="{ chosen: mode === tool.id }" :aria-pressed="mode === tool.id"
         @tap="choose(tool.id)">{{ tool.name }}</button>
     </view>
-    <view class="study-small">{{ tool.hint }}</view>
+    <view class="review-hint">{{ tool.hint }}</view>
     <template v-if="mode === 'plan'">
       <view class="time-budget">
         <view>天数 · 1–14
@@ -24,7 +20,7 @@
     <template v-else-if="mode === 'mistakes'">
       <StudySelect v-if="mistakes.length" ref="mistakeSelect" label="错题" label-key="prompt"
         :options="mistakes" :value="mistakeIndex" @change="pickMistake" />
-      <button v-if="mistakes.length" class="study-text-btn" :disabled="pending" @tap="loadMistakes">刷新错题列表</button>
+      <button v-if="mistakes.length && !pending" class="review-refresh" @tap="loadMistakes">刷新错题列表</button>
     </template>
     <view v-else-if="question" class="linked-question">
       <view class="study-subtitle">{{ question.question }}</view>
@@ -49,55 +45,68 @@
     <view v-if="error" role="alert" class="study-error">{{ error }}</view>
     <view v-if="empty" class="study-note">{{ empty }}</view>
     <template v-if="result">
-      <view v-if="result.status === 'extractive'" class="study-caption">资料摘录 · 可点击出处核对原文</view>
-      <view v-else-if="result.status === 'generated'" class="study-caption">AI 生成 · 请结合原文核对</view>
+      <view v-if="result.status === 'generated' || result.status === 'extractive'" class="review-origin">
+        <text class="origin-badge">{{ result.status === 'generated' ? 'AI 生成' : '资料摘录' }}</text>
+        <text>{{ mode === 'quiz' && !submitted ? '提交后可核对出处' : '点击出处核对原文' }}</text>
+      </view>
       <view v-if="result.partial" class="study-note">本次只覆盖部分资料，可缩小范围分次复习。</view>
       <template v-if="mode === 'outline' || mode === 'notes'">
-        <view v-if="result.title" class="study-subtitle">{{ result.title }}</view>
+        <view v-if="result.title" class="review-title">{{ result.title }}</view>
         <view v-for="(item, index) in cards" :key="index" class="review-row">
           <view v-if="item.group" class="review-chapter">{{ item.group }}</view>
-          <view class="study-subtitle">{{ index + 1 }}. {{ item.title }}</view>
-          <view class="study-text">{{ item.summary }}</view>
+          <view class="review-title">{{ index + 1 }}. {{ item.title }}</view>
+          <view class="review-copy">{{ item.summary }}</view>
           <ReviewCitation :item="item" @open="openSource" />
         </view>
-        <button v-if="mode === 'notes'" class="study-btn" :disabled="!!saved || saving || opening" @tap="save">
-          {{ saved ? '已存入本机个人笔记' : saving ? '正在核对出处…' : '确认保存到本机笔记' }}
+        <button v-if="mode === 'notes' && !saved" class="study-btn" :disabled="saving || opening" @tap="save">
+          {{ saving ? '正在核对出处…' : '确认保存到本机笔记' }}
         </button>
-        <button v-if="saved" class="study-text-btn" @tap="readEntry(saved)">查看笔记 ›</button>
+        <button v-if="saved" class="study-btn" @tap="readEntry(saved)">已存入本机个人笔记 · 查看笔记 ›</button>
       </template>
       <template v-else-if="mode === 'quiz'">
-        <view v-if="submitted" class="study-subtitle">答对 {{ score }} / {{ result.questions.length }} 题</view>
+        <view v-if="submitted" class="quiz-score" role="status">答对 {{ score }} / {{ result.questions.length }} 题</view>
         <view v-for="(q, index) in result.questions" :key="index" class="review-row">
-          <view class="study-subtitle">{{ index + 1 }}. {{ q.prompt }}</view>
-          <button v-for="(option, n) in q.options" :key="n" class="quiz-option"
-            :class="{ chosen: picks[index] === n }" :aria-pressed="picks[index] === n"
-            :disabled="submitted" @tap="picks[index] = n">{{ letters[n] }}. {{ option }}</button>
+          <view class="review-title">{{ index + 1 }}. {{ q.prompt }}</view>
           <template v-if="submitted">
-            <view class="study-subtitle">{{ picks[index] === q.correct ? '答对了' : '再看一看' }} · 正确答案 {{ letters[q.correct] }}</view>
-            <view class="study-text">{{ q.explanation }}</view>
+            <view v-for="(option, n) in q.options" :key="n" class="quiz-option"
+              :class="{ right: n === q.correct, wrong: picks[index] === n && n !== q.correct }">
+              <text class="option-value">{{ letters[n] }}. {{ option }}</text>
+              <text v-if="n === q.correct" class="verdict">{{ picks[index] === n ? '✓ 答对了' : '正确答案' }}</text>
+              <text v-else-if="picks[index] === n" class="verdict">我的答案</text>
+            </view>
+            <view class="review-copy">{{ q.explanation }}</view>
             <ReviewCitation :item="q" @open="openSource" />
+          </template>
+          <template v-else>
+            <button v-for="(option, n) in q.options" :key="n" class="quiz-option"
+              :class="{ chosen: picks[index] === n }" :aria-pressed="picks[index] === n"
+              @tap="picks[index] = n">{{ letters[n] }}. {{ option }}</button>
           </template>
         </view>
         <button v-if="!submitted" class="study-btn is-primary" :disabled="score === null" @tap="submitted = true">提交自测，查看解析</button>
         <button v-else class="study-btn" @tap="retryQuiz">重新作答</button>
       </template>
       <template v-else-if="mode === 'plan'">
-        <view class="study-text">{{ result.advice }}</view>
+        <view class="plan-overview">
+          <view class="review-title">{{ result.days.length }} 天复习计划 · 每天 {{ minutes }} 分钟</view>
+          <view class="review-copy">{{ result.advice }}</view>
+        </view>
         <view v-for="day in result.days" :key="day.day" class="review-row">
-          <text class="study-tag">第 {{ day.day }} 天</text>
+          <text class="day-label">第 {{ day.day }} 天</text>
           <view v-for="(task, i) in day.tasks" :key="i" class="plan-task">
-            <view class="study-subtitle">{{ task.title }} · {{ task.minutes }} 分钟</view>
-            <view class="study-small">{{ task.reason }}</view>
+            <view class="task-header"><text class="review-title">{{ task.title }}</text><text class="task-time">{{ task.minutes }} 分钟</text></view>
+            <view class="review-copy">{{ task.reason }}</view>
           </view>
         </view>
       </template>
       <view v-else class="review-row">
-        <view class="study-subtitle">{{ result.prompt }}</view>
-        <view class="study-small">我的答案 · {{ result.selected }}</view>
-        <view class="study-small">正确答案 · {{ result.correct }}</view>
-        <view class="study-text">{{ result.analysis }}</view>
+        <view class="review-title">{{ result.prompt }}</view>
+        <view class="quiz-option wrong"><text class="verdict">我的答案</text><text class="option-value">{{ result.selected }}</text></view>
+        <view class="quiz-option right"><text class="verdict">正确答案</text><text class="option-value">{{ result.correct }}</text></view>
+        <view class="review-title reasoning">错题解析</view>
+        <view class="review-copy">{{ result.analysis }}</view>
         <view v-if="result.status === 'no_evidence'" class="study-note">未找到匹配课件，保留题目原有解析。</view>
-        <view v-if="result.suggestion" class="study-text">{{ result.suggestion }}</view>
+        <view v-if="result.suggestion" class="review-copy suggestion">{{ result.suggestion }}</view>
         <ReviewCitation :item="result" @open="openSource" />
       </view>
     </template>
@@ -108,7 +117,7 @@
 import { computed, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
 import StudySelect from './StudySelect.vue'
 import ReviewCitation from './ReviewCitation.vue'
-import { outlineRows, planOptions, requestReview, saveReviewNotes, scoreQuiz } from '../api/review.js'
+import { outlineRows, planOptions, requestReview, saveReviewNotes, scoreQuiz, verifyReviewSources } from '../api/review.js'
 import { studySource } from '../api/study.js'
 import { readEntry, tell } from '../utils/study-ui.js'
 
@@ -117,13 +126,13 @@ const props = defineProps({
   session: { type: Object, required: true }, course: { type: Object, required: true },
   chapters: { type: Array, required: true }, chapterIndex: Number,
   materials: { type: Array, required: true }, materialsPending: Boolean, materialsError: String,
-  initialQuestion: Object
+  initialQuestion: Object, active: { type: Boolean, default: true }
 })
 const emit = defineEmits(['chapter', 'retry', 'saved'])
 const tools = [
   { id: 'outline', name: '提纲', action: '梳理知识点', hint: '从已发布资料提取复习要点，逐条核对出处。' },
   { id: 'notes', name: '笔记', action: '整理笔记', hint: '核对笔记草稿，确认后保存至课程资料中的个人笔记。' },
-  { id: 'quiz', name: '自测', action: '生成自测题', hint: '完成全部题目后查看答案、解析与来源。' },
+  { id: 'quiz', name: '自测', action: '生成自测题', hint: '完成后查看答案、解析与来源。本次自测不计入成绩。' },
   { id: 'mistakes', name: '错题', action: '查看错题解析', hint: '从本课程的练习错题中选一题，对照原文复习。' },
   { id: 'plan', name: '计划', action: '制定复习计划', hint: '结合个人学习情况，按每天可用的时间安排复习任务。' }
 ]
@@ -156,6 +165,7 @@ const blocked = computed(() => !question.value && ['outline', 'notes', 'quiz'].i
   (props.materialsPending || !!props.materialsError || !props.materials.length))
 let sequence = 0
 let task
+let suspended
 
 function retryQuiz() {
   picks.value = []
@@ -163,6 +173,7 @@ function retryQuiz() {
 }
 
 function reset() {
+  suspended = null
   sequence++
   task?.abort?.()
   task = null
@@ -218,7 +229,7 @@ function options(action) {
 }
 
 async function run() {
-  if (pending.value || blocked.value || saving.value || opening.value) return
+  if (!props.active || pending.value || blocked.value || saving.value || opening.value) return
   reset()
   const id = sequence
   const action = mode.value === 'mistakes' && mistakes.value.length ? 'mistake' : mode.value
@@ -288,6 +299,53 @@ async function save() {
   }
 }
 
+// Keep the draft in this page instance only. Never show cached answers before
+// every source has been rechecked after returning from the document reader.
+function suspend() {
+  const data = result.value
+  const snapshot = data && (data.notes || data.topics || data.questions || data.source) ? {
+    data, session: props.session, courseId: props.course.id, saved: saved.value, picks: picks.value,
+    submitted: submitted.value, mistakeKey: mode.value === 'mistakes' ? mistakes.value[mistakeIndex.value]?.key : null
+  } : null
+  reset()
+  mistakes.value = []
+  mistakeIndex.value = 0
+  suspended = snapshot
+}
+
+async function resume() {
+  const previous = suspended
+  suspended = null
+  if (!previous || previous.session.token !== props.session.token || previous.session.owner !== props.session.owner ||
+      String(previous.courseId) !== String(props.course.id)) return
+  const id = sequence
+  pending.value = '重新核对出处'
+  try {
+    if (previous.mistakeKey) {
+      const current = await requestReview(props.session, props.course, 'mistakes', {}, value => { task = value })
+      if (id !== sequence) return
+      mistakes.value = current.items || []
+      const index = mistakes.value.findIndex(item => item.key === previous.mistakeKey)
+      if (index < 0) throw new Error('错题记录已变化，请重新选择。')
+      mistakeIndex.value = index
+    }
+    await verifyReviewSources(props.session, props.course, previous.data)
+    if (id !== sequence || !props.active) return
+    result.value = previous.data
+    saved.value = previous.saved
+    picks.value = previous.picks
+    submitted.value = previous.submitted
+  } catch (cause) {
+    if (id === sequence) error.value = [401, 403, 404, 409].includes(cause.code)
+      ? '资料已变化或不可访问，请重新获取。' : cause.message
+  } finally {
+    if (id === sequence) {
+      pending.value = ''
+      task = null
+    }
+  }
+}
+
 function back() {
   for (const control of [chapterSelect.value, materialSelect.value, mistakeSelect.value]) {
     if (control?.isOpen()) { control.close(); return true }
@@ -303,29 +361,60 @@ watch(() => props.initialQuestion, item => {
   question.value = item
   void run()
 }, { immediate: true })
-watch(() => props.materials, () => {
+watch(() => props.active, active => {
+  if (!active) suspend()
+  else void resume()
+})
+watch([() => props.session.token, () => props.session.owner, () => props.course.id], () => {
+  reset()
+  question.value = null
+  mistakes.value = []
+  mistakeIndex.value = materialIndex.value = 0
+})
+watch(() => props.materials, (next, previous) => {
   if (!materialIndex.value) return
-  materialIndex.value = 0
-  if (!question.value && ['outline', 'notes', 'quiz'].includes(mode.value) && !error.value) reset()
+  const selected = previous[materialIndex.value - 1]
+  materialIndex.value = next.findIndex(item => item.id === selected?.id && item.version === selected.version) + 1
+  if (!materialIndex.value && !question.value && ['outline', 'notes', 'quiz'].includes(mode.value) && !error.value) {
+    reset()
+    error.value = '所选资料已变化，请重新选择。'
+  }
 })
 onBeforeUnmount(reset)
 </script>
 
 <style scoped>
 .review-panel { overflow-wrap: anywhere; }
-.review-modes, .time-budget { display: flex; align-items: center; gap: 5px; }
+.review-modes, .time-budget { display: flex; align-items: center; gap: 6px; }
 .review-mode, .quiz-option {
-  box-sizing: border-box; margin: 0; border: 1px solid var(--campus-line); border-radius: 10px;
-  background: var(--campus-surface); color: var(--campus-ink); font-size: 14px; line-height: 1.5;
+  box-sizing: border-box; margin: 0; border: 1px solid #d4d9df; border-radius: 9px;
+  background: #fff; color: #22272e; font-size: 14px; line-height: 1.5;
 }
-.review-mode::after, .quiz-option::after { border: 0; }
+.review-mode::after, .quiz-option::after, .review-refresh::after { border: 0; }
 .review-mode { flex: 1; padding: 9px 0; font-weight: 600; }
-.quiz-option { width: 100%; padding: 9px 12px; margin: 8px 0; white-space: normal; text-align: left; word-break: break-word; }
-.review-mode.chosen, .quiz-option.chosen { border-color: var(--campus-gold); background: var(--campus-warm); }
+.review-mode.chosen { color: #fff; background: #282623; border-color: #282623; }
+.review-refresh { margin: 0 0 0 auto; padding: 5px 0; color: #373f48; background: transparent; font-size: 14px; line-height: 1.5; }
+.review-hint, .review-origin { color: #49515a; font-size: 13px; line-height: 1.6; }
+.review-origin { display: flex; align-items: center; gap: 8px; margin-top: 5px; }
+.origin-badge, .task-time, .day-label { padding: 3px 8px; font-size: 12px; font-weight: 650; border-radius: 6px; color: #343d47; background: #e5eaf0; }
+.review-row, .plan-overview { padding: 15px 13px; background: rgba(255,255,255,.89); border: 1px solid rgba(22,21,19,.08); border-radius: 12px; }
+.review-title, .quiz-score { font-size: 15px; font-weight: 650; color: var(--campus-ink); line-height: 1.65; }
+.review-copy { margin-top: 7px; color: #303841; font-size: 14px; line-height: 1.75; white-space: pre-line; }
+.quiz-score { font-size: 17px; }
+.quiz-option { display: flex; align-items: center; gap: 8px; width: 100%; padding: 10px 11px; margin: 9px 0; white-space: normal; text-align: left; overflow-wrap: anywhere; }
+.quiz-option.chosen { border-color: #373f48; background: #eceff3; font-weight: 650; }
+.quiz-option.right { color: #125c45; border-color: #79b6a2; background: #e9f6f0; }
+.quiz-option.wrong { color: #8e3525; border-color: #dca093; background: #fff1ed; }
+.option-value { flex: 1; min-width: 0; }
+.verdict { flex: none; font-weight: 700; font-size: 13px; }
+.reasoning { margin-top: 16px; }
 .time-budget > view { flex: 1; min-width: 0; font-size: 13px; }
 .time-budget .study-field { margin-top: 4px; }
-.review-row { border-top: 1px solid var(--campus-line); padding: 14px 0 4px; }
-.review-chapter { margin-bottom: 10px; padding: 8px 10px; background: var(--campus-warm); border-radius: 8px; font-size: 15px; font-weight: 700; }
-.review-row .study-text, .plan-task { margin-top: 7px; }
-.linked-question { padding: 10px; border-radius: 10px; background: var(--campus-warm); }
+.review-chapter { margin-bottom: 9px; color: #565e68; font-size: 13px; font-weight: 600; }
+.task-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 7px; }
+.task-time { flex: none; }
+.day-label { background: #302f2d; color: #fff; }
+.plan-task { margin-top: 12px; }
+.plan-task + .plan-task { padding-top: 11px; border-top: 1px solid #e5eaf0; }
+.linked-question, .suggestion { padding: 10px; border-radius: 10px; background: var(--campus-warm); }
 </style>
