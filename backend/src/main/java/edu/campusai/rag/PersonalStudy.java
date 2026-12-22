@@ -168,16 +168,19 @@ public class PersonalStudy {
         String explanation = item.explanation();
         if (explanation == null || explanation.isBlank()) explanation = "题库未附解析，请对照两个选项核对题干中的限制条件。";
         List<Source> sources = retrieve(courseId, item.prompt(), correct);
+        ModelGateway.Generation result = null;
         if (!sources.isEmpty()) {
             checkSources(courseId, sources);
             String question = "用一句话指出区分两个选项的课程依据，不推测答题者心理。题干：" + item.prompt()
                     + "\n所选项：" + selected + "\n正确项：" + correct;
-            var result = model.generate(question, sources.stream()
+            result = model.generate(question, sources.stream()
                     .map(source -> new ModelGateway.ModelEvidence(source.chunkId(), source.text())).toList());
-            // Re-check enrollment and the exact submitted snapshot after the potentially slow model call.
-            if (!practice.wrong(account, courseId).contains(wrong)) {
-                throw new RagException(409, "作答记录已更新，请刷新错题");
-            }
+        }
+        // A retry can supersede the submitted snapshot even when retrieval finds no material.
+        if (!practice.wrong(account, courseId).contains(wrong)) {
+            throw new RagException(409, "作答记录已更新，请刷新错题");
+        }
+        if (result != null) {
             checkSources(courseId, sources);
             if (result.generated() && !result.claims().isEmpty()) {
                 var claim = result.claims().get(0);

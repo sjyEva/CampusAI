@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import edu.campusai.auth.Accounts;
+import edu.campusai.auth.SessionTokens;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -52,6 +53,8 @@ class QaHistoryApiTest {
     @Autowired FeedbackRaceRepository records;
     @Autowired Accounts accounts;
     @Autowired RagMaterialService materials;
+    @Autowired RagAsk questions;
+    @Autowired SessionTokens sessions;
     private String student;
     private String student2;
     private String teacher;
@@ -161,6 +164,47 @@ class QaHistoryApiTest {
         materials.publish(owner, 1, material, false, 1);
         follow(student, 1, next, 409);
         assertEquals("sources_changed", follow(student, 1, follow, 200).path("status").asText());
+    }
+
+    @Test
+    void parentReplacedAfterStreamPreparationCannotPublishDeltasOrSaveAChild() throws Exception {
+        var owner = accounts.find("teacher");
+        String material = materials.upload(owner, 1, "follow.txt", ORIGINAL.getBytes(StandardCharsets.UTF_8)).id();
+        materials.publish(owner, 1, material, true, 1);
+        String id = ask(student, "残差连接", null, 200).path("questionId").asText();
+        ObjectNode child = json.createObjectNode().put("question", "为什么呢")
+                .put("parentQuestionId", id).put("requestId", UUID.randomUUID().toString());
+        var prepared = questions.prepare(sessions.authenticate(student), student, 1,
+                json.treeToValue(child, QaTypes.Question.class));
+        materials.replace(owner, 1, material, "follow.txt", "残差连接新版。".getBytes(StandardCharsets.UTF_8), 1);
+        materials.publish(owner, 1, material, true, 2);
+        var changed = assertThrows(RagException.class, () -> questions.stream(prepared,
+                ignored -> {}, text -> fail("stale stream produced output"),
+                new ModelGateway.StreamCancellation(), () -> {}));
+        assertEquals(409, changed.code());
+        follow(student, 1, child, 409);
+        assertEquals(1, call(get(HISTORY), student, 200).path("total").asInt());
+    }
+
+    @Test
+    void nestedRetriesKeepTheirBranchAndUseAtMostTwoPriorQuestions() throws Exception {
+        String root = ask(student, "第一轮原题", null, 200).path("questionId").asText();
+        ObjectNode second = json.createObjectNode().put("question", "第二轮")
+                .put("parentQuestionId", root).put("requestId", UUID.randomUUID().toString());
+        JsonNode b = follow(student, 1, second, 200);
+        ObjectNode third = json.createObjectNode().put("question", "第三轮")
+                .put("parentQuestionId", b.path("questionId").asText()).put("requestId", UUID.randomUUID().toString());
+        JsonNode c = stream(student, third.toString());
+        assertEquals(c, follow(student, 1, third, 200));
+        assertEquals(b, stream(student, second.toString()));
+        follow(student, 1, third.deepCopy().put("parentQuestionId", root), 409);
+        ObjectNode fourth = json.createObjectNode().put("question", "第四轮")
+                .put("parentQuestionId", c.path("questionId").asText()).put("requestId", UUID.randomUUID().toString());
+        var prepared = questions.prepare(sessions.authenticate(student), student, 1,
+                json.treeToValue(fourth, QaTypes.Question.class));
+        assertEquals(java.util.List.of("第二轮", "第三轮"), prepared.query().previous());
+        assertFalse(prepared.query().generationQuestion().contains("第一轮原题"));
+        assertEquals(3, call(get(HISTORY), student, 200).path("total").asInt());
     }
 
     @Test

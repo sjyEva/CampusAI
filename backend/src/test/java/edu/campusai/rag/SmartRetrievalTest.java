@@ -14,6 +14,8 @@ import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -27,6 +29,7 @@ class SmartRetrievalTest {
     private final AtomicInteger calls = new AtomicInteger();
     private volatile JsonNode input;
     private volatile String reply = "{}";
+    private volatile CountDownLatch delay;
     private HttpServer provider;
     private StudyModel model;
     private SmartRetrieval retrieval;
@@ -38,6 +41,15 @@ class SmartRetrievalTest {
             try (exchange) {
                 calls.incrementAndGet();
                 input = JSON.readTree(JSON.readTree(exchange.getRequestBody()).at("/messages/1/content").asText());
+                CountDownLatch gate = delay;
+                if (gate != null) {
+                    try {
+                        if (!gate.await(6, TimeUnit.SECONDS)) return;
+                    } catch (InterruptedException e) {
+                        Thread.currentThread().interrupt();
+                        return;
+                    }
+                }
                 byte[] body = JSON.writeValueAsBytes(Map.of("choices", List.of(Map.of(
                         "finish_reason", "stop", "message", Map.of("content", reply)))));
                 exchange.sendResponseHeaders(200, body.length);
@@ -76,6 +88,96 @@ class SmartRetrievalTest {
                 "本学期缓存实测命中率是多少", "火星殖民地人口")) {
             assertEquals("no_evidence", retrieval.search(new Query(question, List.of()),
                     PASSAGES, 3, ignored -> true).status(), question);
+        }
+    }
+
+    @Test
+    void aFollowUpMustNotEraseTheNumberOfRequestedParts() {
+        Query question = new Query("软件由哪三部分组成？", List.of("软件是什么？"));
+        var incomplete = source("two", "软件由程序和文档组成。");
+        var complete = source("three", "软件由程序、数据和文档组成。");
+        reply = "{\"query\":\"软件\"}";
+        for (boolean smart : List.of(false, true)) {
+            var search = new SmartRetrieval(engine, model, smart);
+            assertTrue(search.search(question, List.of(incomplete), 3, ignored -> true).hits().isEmpty());
+            SearchResult result = search.search(question, List.of(incomplete, complete), 3, ignored -> true);
+            assertEquals(List.of(complete), result.hits().stream().map(hit -> hit.source()).toList());
+        }
+        assertEquals(0, calls.get());
+    }
+
+    @Test
+    void aPriorCoverageQuestionMustNotWeakenTheCurrentRequestForADefaultValue() {
+        Query query = new Query("缓存默认设置是什么？", List.of("资料有没有提及缓存设置？"));
+        var definition = source("concept", "资料提及缓存设置，介绍了缓存默认设置的概念。");
+        reply = "{\"query\":\"缓存设置\"}";
+        for (boolean smart : List.of(false, true)) {
+            var search = new SmartRetrieval(engine, model, smart);
+            assertEquals("no_evidence", search.search(query, List.of(definition), 3, ignored -> true).status());
+        }
+        assertEquals(0, calls.get());
+    }
+
+    @Test
+    void aRewriteCannotTurnAnOmittedMethodIntoEvidenceOrReplaceTheQuestionTopic() {
+        var omission = source("scope", "本章不介绍软件风险评估的具体步骤。");
+        var topic = source("topic", "软件风险评估。");
+        reply = "{\"query\":\"软件风险评估\"}";
+        assertAll(
+                () -> assertMissing("如何评估软件风险？", omission),
+                () -> assertMissing("软件项目自动化构建发布流水线", topic),
+                () -> assertMissing("CI 是什么？", topic),
+                () -> assertMissing("CI 软件风险评估中不包含哪些步骤？", topic));
+    }
+
+    private void assertMissing(String question, Source source) {
+        var query = new Query(question, List.of());
+        var sources = List.of(source);
+        var baseline = new SmartRetrieval(engine, model, false).search(query, sources, 3, ignored -> true);
+        assertEquals("no_evidence", baseline.status(), question + " baseline");
+        assertEquals(baseline, retrieval.search(query, sources, 3, ignored -> true), question);
+    }
+
+    @Test
+    void malformedRewritesAndSourceWithdrawalCannotCreateOrExposeNewEvidence() {
+        var source = source("build", "持续集成构建成功并不代表软件没有缺陷。");
+        Query query = new Query("CI 构建成功是否意味着软件没有缺陷？", List.of());
+        String proposed = "持续集成构建成功是否意味着软件没有缺陷？";
+        for (String invalid : List.of("{\"query\":false}", "{\"query\":null}", "{\"query\":[\"fake\"]}",
+                "{\"query\":\"fake\",\"query\":\"" + proposed + "\"}",
+                "{\"query\":\"" + proposed + "\"} {}",
+                "{\"query\":\"" + proposed + "\",\"answer\":\"fake\"}")) {
+            reply = invalid;
+            assertEquals("no_evidence", retrieval.search(query, List.of(source), 1, ignored -> true).status());
+        }
+        reply = "{\"query\":\"" + proposed + "\"}";
+        var checks = new AtomicInteger();
+        SearchResult changed = retrieval.search(query, List.of(source), 1, candidates -> {
+            if (checks.incrementAndGet() == 1) return true;
+            assertEquals(List.of(source), candidates);
+            return false;
+        });
+        assertEquals(2, checks.get());
+        assertEquals("sources_changed", changed.status());
+        assertTrue(changed.hits().isEmpty());
+    }
+
+    @Test
+    void delayedProviderCannotHoldTheRequestOpenOrReplaceTheFallbackRanking() {
+        String url = "http://127.0.0.1:" + provider.getAddress().getPort();
+        var bounded = new StudyModel(new ModelGateway(url, "", "stub", 1, JSON), JSON, 1);
+        SearchResult baseline = new SmartRetrieval(engine, model, false).search(RISK, PASSAGES, 2, ignored -> true);
+        reply = "{\"order\":[2,1]}";
+        delay = new CountDownLatch(1);
+        try {
+            assertTimeout(java.time.Duration.ofSeconds(4), () -> {
+                SearchResult result = new SmartRetrieval(engine, bounded, true)
+                        .search(RISK, PASSAGES, 2, ignored -> true);
+                assertEquals(baseline, result);
+                assertEquals(1, calls.get());
+            });
+        } finally {
+            delay.countDown();
         }
     }
 
