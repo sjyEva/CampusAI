@@ -167,6 +167,25 @@ class StudyToolsApiTest {
     }
 
     @Test
+    void excessModelItemsStillCoverBothChaptersWithoutUnboundedResults() throws Exception {
+        var items = new java.util.ArrayList<Map<String, Object>>();
+        for (int file = 0; file < 2; file++) {
+            StringBuilder lecture = new StringBuilder();
+            for (int index = 0; index < 8; index++) {
+                int id = file * 8 + index + 1;
+                lecture.append("验收标准应说明触发条件和预期结果，示例").append(id).append("。");
+                items.add(Map.of("id", id, "title", "验收标准", "summary", "验收标准需要明确预期结果。"));
+            }
+            upload("chapter" + file + ".txt", lecture.toString(), true);
+        }
+        model.responses.add(json.valueToTree(Map.of("items", items)));
+        var notes = review("notes", Map.of(), student, 200);
+        assertEquals("generated", notes.path("status").asText());
+        assertEquals(10, notes.path("notes").size());
+        assertNotEquals(notes.at("/notes/0/source/materialId"), notes.at("/notes/9/source/materialId"));
+    }
+
+    @Test
     void questionNotesAreOwnerOnlyAndTrackPublication() throws Exception {
         String id = upload("lecture.txt", TEXT, true);
         JsonNode ask = call(post(ROOT + "/ask").contentType(MediaType.APPLICATION_JSON)

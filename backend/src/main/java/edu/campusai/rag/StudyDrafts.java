@@ -200,12 +200,29 @@ class StudyDrafts {
                 .mapToObj(i -> Map.of("id", i + 1, "text", sources.get(i).sentence(), "file", files.indexOf(sources.get(i).source().materialId()) + 1)).toList();
         var items = model.complete("quiz".equals(mode) ? QUIZ : CARDS,
                 Map.of("mode", mode, "focus", focus, "sources", inputs), 2400, 30).path("items");
-        if (!items.isArray() || items.size() > 10) return Map.of();
-        var result = new java.util.LinkedHashMap<Integer, JsonNode>();
+        // A model may annotate every sentence despite the requested item count. Validate IDs
+        // and cap the result locally, alternating documents so the last chapter still appears.
+        if (!items.isArray() || items.size() > 120) return Map.of();
+        var byFile = new java.util.LinkedHashMap<String, java.util.ArrayDeque<Integer>>();
+        var valid = new java.util.HashMap<Integer, JsonNode>();
         for (var item : items) {
             JsonNode key = item.path("id");
             if (key.isIntegralNumber() && key.canConvertToInt() && key.intValue() > 0 && key.intValue() <= sources.size()) {
-                result.putIfAbsent(key.intValue() - 1, item);
+                int index = key.intValue() - 1;
+                if (valid.putIfAbsent(index, item) == null) {
+                    String file = sources.get(index).source().materialId();
+                    byFile.computeIfAbsent(file, ignored -> new java.util.ArrayDeque<>()).add(index);
+                }
+            }
+        }
+        var result = new java.util.LinkedHashMap<Integer, JsonNode>();
+        while (result.size() < Math.min(10, valid.size())) {
+            for (var queue : byFile.values()) {
+                if (!queue.isEmpty()) {
+                    int index = queue.remove();
+                    result.put(index, valid.get(index));
+                    if (result.size() == 10) break;
+                }
             }
         }
         return result;
