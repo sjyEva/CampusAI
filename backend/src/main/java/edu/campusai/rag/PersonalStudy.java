@@ -45,9 +45,14 @@ public class PersonalStudy {
     }
 
     public Plan plan(Account account, long courseId, int days, int minutesPerDay, String goal) {
+        return plan(account, courseId, days, minutesPerDay, goal, StudyMemory.Snapshot.OFF);
+    }
+
+    Plan plan(Account account, long courseId, int days, int minutesPerDay, String goal, StudyMemory.Snapshot memory) {
         if (!"student".equals(account.role())) throw new RagException(403, "需要学生身份");
         if (days < 1 || days > 14 || minutesPerDay < 10 || minutesPerDay > 240
                 || goal == null || goal.length() > 100) throw new RagException(400, "复习天数、时长或目标无效");
+        if (goal.isBlank()) goal = memory.first("goal");
         var chapters = courses.findVisibleChapters(account, courseId)
                 .orElseThrow(() -> new RagException(404, "课程不可见"));
         var topics = new LinkedHashMap<Long, Topic>();
@@ -56,6 +61,7 @@ public class PersonalStudy {
         for (var chapter : chapters) {
             var topic = new Topic(chapter.id(), chapter.title());
             topic.match(keywords, chapter.title());
+            topic.remember(memory, chapter.title());
             topics.put(chapter.id(), topic);
             byTitle.computeIfAbsent(chapter.title(), ignored -> new ArrayList<>()).add(chapter.id());
         }
@@ -64,6 +70,7 @@ public class PersonalStudy {
             var topic = topics.getOrDefault(material.chapterId(), general);
             topic.files++;
             topic.match(keywords, material.filename());
+            topic.remember(memory, material.filename());
         }
         // The history is newest first. Count each question once, exactly as in CoursePractice.wrong.
         var seen = new HashSet<String>();
@@ -80,6 +87,7 @@ public class PersonalStudy {
                 topic.answered++;
                 if (!item.isCorrect()) topic.errors++;
                 topic.match(keywords, item.prompt());
+                topic.remember(memory, item.prompt());
             }
         }
         if (general.files > 0 || general.answered > 0) topics.put(null, general);
@@ -88,6 +96,7 @@ public class PersonalStudy {
         // Stable ties retain syllabus order. Revisit covered chapters only after a full rotation.
         var ranked = topics.values().stream()
                 .sorted(Comparator.comparing((Topic topic) -> !topic.matchesGoal)
+                        .thenComparing(topic -> !topic.needsReview)
                         .thenComparingInt(topic -> -topic.errors)
                         .thenComparingInt(topic -> topic.answered))
                 .toList();
@@ -105,6 +114,10 @@ public class PersonalStudy {
         String advice = goal.isBlank() ? "" : "本轮目标「" + goal.strip() + "」。";
         advice += "先复习「" + ranked.get(0).title + "」，每天结束时记下仍说不清的地方。提交新练习后可重新安排。";
         if (blocks * days < ranked.size()) advice += "本轮安排了 " + (blocks * days) + " 个主题，共 " + ranked.size() + " 个。";
+        if (!memory.difficulties().isEmpty()) {
+            advice += " 先尝试独立解释或重做「" + memory.difficulties().get(0).text() + "」。";
+        }
+        if (!memory.first("exam").isBlank()) advice += " 考试日期为 " + memory.first("exam") + "。";
         return new Plan("personalized", schedule, advice);
     }
 
@@ -112,6 +125,13 @@ public class PersonalStudy {
         final Long id;
         final String title;
         boolean matchesGoal;
+        boolean needsReview;
+
+        void remember(StudyMemory.Snapshot memory, String context) {
+            if (needsReview || !memory.enabled()) return;
+            needsReview = memory.difficulties().stream().anyMatch(i -> i.chapterId() != null
+                    ? i.chapterId().equals(id) : StudyMemory.related(context, i.text()));
+        }
         int files;
         int answered;
         int errors;
@@ -129,6 +149,7 @@ public class PersonalStudy {
 
         Task task(int minutes, int pass) {
             String reason = matchesGoal ? "与复习目标相关。" : "";
+            if (needsReview) reason += "你记录过相关难点，建议先独立验证。";
             reason += answered == 0 ? "尚无作答记录。" : "按每题最近一次作答，" + answered + " 题中答错 " + errors + " 题。";
             String action;
             if (pass == 0 && errors > 0) {

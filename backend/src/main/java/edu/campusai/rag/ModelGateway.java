@@ -126,7 +126,15 @@ public class ModelGateway {
         return client.sendAsync(builder.build(), info -> new LimitedBodySubscriber(MAX_RESPONSE_BYTES));
     }
 
+    private static String answerPrompt(String style) {
+        return style.isEmpty() ? SYSTEM_PROMPT : SYSTEM_PROMPT + "仅在原文支持时调整讲解方式，不得添加事实或提及个人信息。" + style;
+    }
+
     public Generation generate(String question, List<ModelEvidence> evidence) {
+        return generate(question, evidence, "");
+    }
+
+    Generation generate(String question, List<ModelEvidence> evidence, String style) {
         if (question == null || question.isBlank() || question.length() > 2000) {
             return fallback("invalid_request");
         }
@@ -153,7 +161,7 @@ public class ModelGateway {
         CompletableFuture<HttpResponse<byte[]>> request = null;
         try {
             String userData = json.writeValueAsString(Map.of("question", question, "evidence", evidence));
-            request = postJson(SYSTEM_PROMPT, userData, 1800, timeoutSeconds);
+            request = postJson(answerPrompt(style), userData, 1800, timeoutSeconds);
             // The explicit future deadline includes slow or indefinitely streaming response bodies.
             HttpResponse<byte[]> response = request.get(timeoutSeconds, TimeUnit.SECONDS);
             if (response.statusCode() < 200 || response.statusCode() >= 300) {
@@ -179,6 +187,11 @@ public class ModelGateway {
     /** Emits actual arriving text deltas as provisional output; returned Generation is fully validated. */
     public Generation generateStream(String question, List<ModelEvidence> evidence, Consumer<String> observer,
                                      StreamCancellation cancellation) {
+        return generateStream(question, evidence, observer, cancellation, "");
+    }
+
+    Generation generateStream(String question, List<ModelEvidence> evidence, Consumer<String> observer,
+                              StreamCancellation cancellation, String style) {
         if (question == null || question.isBlank() || question.length() > 2000) return fallback("invalid_request");
         if (evidence == null || evidence.isEmpty()) return fallback("no_evidence");
         Map<String, String> allowed = new LinkedHashMap<>();
@@ -197,7 +210,7 @@ public class ModelGateway {
             String userData = json.writeValueAsString(Map.of("question", question, "evidence", evidence));
             Map<String, Object> payload = new LinkedHashMap<>(Map.of(
                     "model", model, "stream", true, "temperature", 0, "max_tokens", 1800,
-                    "messages", List.of(Map.of("role", "system", "content", SYSTEM_PROMPT),
+                    "messages", List.of(Map.of("role", "system", "content", answerPrompt(style)),
                             Map.of("role", "user", "content", userData))));
             if (jsonMode) payload.put("response_format", Map.of("type", "json_object"));
             if (disableThinking) payload.put("thinking", Map.of("type", "disabled"));

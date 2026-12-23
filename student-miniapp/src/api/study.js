@@ -173,7 +173,7 @@ export function answerStatusLabel({ status, reason }) {
   return ({ demo: '模拟回答', generated: '已生成回答', no_evidence: '未找到依据', sources_changed: '资料已变更' })[status] || '课程问答'
 }
 
-export async function studyAnswer(session, course, question, requestId, parentQuestionId) {
+export async function studyAnswer(session, course, question, requestId, parentQuestionId, useMemory = false) {
   if (session.mode === 'demo') {
     const sample = demoCourse(session, course.id)
     const sources = demoSources(sample)
@@ -195,6 +195,7 @@ export async function studyAnswer(session, course, question, requestId, parentQu
   const { timeout, studyTools } = await studyCapabilities(session, course.id)
   if (parentQuestionId && !studyTools) throw new Error('当前服务不支持追问，请取消追问后重新提问')
   const body = { question, requestId }
+  if (studyTools && useMemory === true) body.useMemory = true
   if (parentQuestionId) body.parentQuestionId = parentQuestionId
   const { data } = await studentRequest(session, { url: path + '/ask', method: 'POST', data: body, timeout })
   return normalizeStudyAnswer(data)

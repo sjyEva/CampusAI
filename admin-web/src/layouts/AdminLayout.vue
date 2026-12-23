@@ -31,6 +31,7 @@ const groups = computed(() => {
       entries: [
         { name: 'qa', title: '问答与反馈' },
         { name: 'stats', title: '学习统计' },
+        { name: 'weekly', title: '教学周报' },
       ],
     },
     {

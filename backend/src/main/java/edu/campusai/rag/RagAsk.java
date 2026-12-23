@@ -19,13 +19,15 @@ class RagAsk {
     private final RagAccess access;
     private final RagService rag;
     private final QaHistoryService history;
+    private final StudyMemory memory;
 
-    RagAsk(Accounts accounts, SessionTokens sessions, RagAccess access, RagService rag, QaHistoryService history) {
+    RagAsk(Accounts accounts, SessionTokens sessions, RagAccess access, RagService rag, QaHistoryService history, StudyMemory memory) {
         this.accounts = accounts;
         this.sessions = sessions;
         this.access = access;
         this.rag = rag;
         this.history = history;
+        this.memory = memory;
     }
 
     private Runnable sessionCheck(Account account, String authorization, long courseId) {
@@ -55,7 +57,8 @@ class RagAsk {
         List<Detail> parents = previous.isPresent() ? List.of()
                 : history.parents(account, courseId, request.parentQuestionId());
         var query = new SmartRetrieval.Query(request.question(),
-                parents.stream().map(turn -> turn.summary().question()).toList());
+                parents.stream().map(turn -> turn.summary().question()).toList(),
+                memory.style(account, courseId, request.useMemory(), request.question()));
         Runnable checkContext = () -> {
             check.run();
             history.checkParents(courseId, parents);

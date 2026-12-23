@@ -134,4 +134,14 @@ class ModelGatewayStreamingTest {
     }
 
     @FunctionalInterface private interface Body { void send(OutputStream out) throws IOException, InterruptedException; }
+
+    @Test void streamReceivesTheSameStyleAndKeepsValidation() throws Exception {
+        handler(out -> { delta(out, "{\"claims\":[{\"text\":\"残差连接帮助训练。\"" + tail(original)); finish(out); });
+        var result = gateway(5).generateStream("残差连接", evidence, ignored -> {},
+                new ModelGateway.StreamCancellation(), "优先解释资料中的代码示例");
+        assertTrue(result.generated());
+        assertTrue(request.get().at("/messages/0/content").asText().contains("代码示例"));
+        assertFalse(request.get().at("/messages/1/content").asText().contains("代码示例"));
+        assertEquals(original,result.claims().get(0).quote());
+    }
 }

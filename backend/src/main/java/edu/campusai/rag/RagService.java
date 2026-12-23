@@ -72,8 +72,9 @@ public class RagService {
                     List.of(), List.of(), search.status());
         }
         List<Source> sources = search.hits().stream().map(SearchHit::source).toList();
-        ModelGateway.Generation generation = model.generate(query.generationQuestion(),
-                sources.stream().map(source -> new ModelGateway.ModelEvidence(source.chunkId(), source.text())).toList());
+        var evidence = sources.stream().map(source -> new ModelGateway.ModelEvidence(source.chunkId(), source.text())).toList();
+        ModelGateway.Generation generation = query.style().isEmpty() ? model.generate(query.generationQuestion(), evidence)
+                : model.generate(query.generationQuestion(), evidence, query.style());
         return finishAnswer(account, courseId, search, generation);
     }
 
@@ -99,13 +100,15 @@ public class RagService {
         }
         List<Source> sources = search.hits().stream().map(SearchHit::source).toList();
         status.accept(model.isConfigured() ? "generating" : "validating");
-        ModelGateway.Generation generation = model.generateStream(query.generationQuestion(),
-                sources.stream().map(source -> new ModelGateway.ModelEvidence(source.chunkId(), source.text())).toList(),
-                text -> {
-                    access.read(account, courseId);
-                    if (!repository.allCurrent(courseId, sources)) throw new RagException(409, "资料状态已变化，请重新提问。");
-                    delta.accept(text);
-                }, cancellation);
+        var evidence = sources.stream().map(source -> new ModelGateway.ModelEvidence(source.chunkId(), source.text())).toList();
+        Consumer<String> send = text -> {
+            access.read(account, courseId);
+            if (!repository.allCurrent(courseId, sources)) throw new RagException(409, "资料状态已变化，请重新提问。");
+            delta.accept(text);
+        };
+        var generation = query.style().isEmpty()
+                ? model.generateStream(query.generationQuestion(), evidence, send, cancellation)
+                : model.generateStream(query.generationQuestion(), evidence, send, cancellation, query.style());
         status.accept("validating");
         return finishAnswer(account, courseId, search, generation);
     }

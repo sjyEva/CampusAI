@@ -22,7 +22,7 @@ final class QaTypes {
         return text.toLowerCase(Locale.ROOT);
     }
 
-    record Question(JsonNode question, JsonNode requestId, JsonNode parentQuestionId) {
+    record Question(JsonNode question, JsonNode requestId, JsonNode parentQuestionId, JsonNode useMemory) {
         static Request parse(Question input) {
             if (input == null || input.question() == null || !input.question().isTextual()) {
                 throw new RagException(400, "question 必须是非空字符串");
@@ -30,11 +30,13 @@ final class QaTypes {
             String key = input.requestId() == null ? null : uuid(input.requestId().textValue(), "requestId");
             String parent = input.parentQuestionId() == null ? null
                     : uuid(input.parentQuestionId().textValue(), "parentQuestionId");
-            return new Request(input.question().textValue(), key, parent);
+            if (input.useMemory() != null && !input.useMemory().isBoolean()) throw new RagException(400, "useMemory 必须是布尔值");
+            return new Request(input.question().textValue(), key, parent,
+                    input.useMemory() != null && input.useMemory().booleanValue());
         }
     }
 
-    record Request(String question, String requestId, String parentQuestionId) {}
+    record Request(String question, String requestId, String parentQuestionId, boolean useMemory) {}
 
     record AskResult(@JsonUnwrapped Answer result,
                      @JsonInclude(JsonInclude.Include.NON_NULL) String questionId) {}

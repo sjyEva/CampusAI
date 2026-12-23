@@ -48,7 +48,9 @@ class SmartRetrieval {
         this.smart = smart;
     }
 
-    record Query(String question, List<String> previous) {
+    record Query(String question, List<String> previous, @com.fasterxml.jackson.annotation.JsonIgnore String style) {
+        Query(String question, List<String> previous) { this(question, previous, ""); }
+
         String generationQuestion() {
             if (previous.isEmpty()) return question;
             return "上文提问（仅用于理解指代）：" + String.join("\n", previous) + "\n本次问题：" + question;

@@ -179,3 +179,13 @@ CREATE TABLE IF NOT EXISTS campus_material_visit (
     PRIMARY KEY (material_id, student_username, action_type, event_id),
     FOREIGN KEY (material_id) REFERENCES rag_material(id) ON DELETE CASCADE
 );
+
+-- Private opt-in state, one bounded document per student/course. CAS revisions survive clearing.
+CREATE TABLE IF NOT EXISTS campus_study_memory (
+    course_id BIGINT NOT NULL REFERENCES campus_course(id) ON DELETE CASCADE,
+    student_user_id BIGINT NOT NULL REFERENCES campus_account(user_id) ON DELETE CASCADE,
+    revision BIGINT NOT NULL,
+    enabled BOOLEAN NOT NULL,
+    items_json TEXT NOT NULL,
+    PRIMARY KEY (course_id, student_user_id)
+);

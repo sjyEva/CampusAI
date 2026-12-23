@@ -23,14 +23,16 @@ class StudyController {
     private final RagAccess access;
     private final StudyMaterials study;
     private final PersonalStudy personal;
+    private final StudyMemory memory;
 
     StudyController(Accounts accounts, SessionTokens sessions, RagAccess access,
-                    StudyMaterials study, PersonalStudy personal) {
+                    StudyMaterials study, PersonalStudy personal, StudyMemory memory) {
         this.accounts = accounts;
         this.sessions = sessions;
         this.access = access;
         this.study = study;
         this.personal = personal;
+        this.memory = memory;
     }
 
     @PostMapping("/{action}")
@@ -51,11 +53,15 @@ class StudyController {
                 String file = body.has("materialId") ? uuid(body, "materialId") : null;
                 yield study.review(student, courseId, action, chapter, file);
             }
+            case "memory" -> memory.action(student, courseId, body);
             case "plan" -> {
-                fields(body, "days", "minutesPerDay", "goal");
+                fields(body, "days", "minutesPerDay", "goal", "useMemory");
+                if (body.has("useMemory") && !body.path("useMemory").isBoolean())
+                    throw new RagException(400,"useMemory 必须是布尔值");
                 String goal = body.has("goal") ? body.path("goal").textValue() : "";
                 yield personal.plan(student, courseId, (int) number(body, "days", 1, 14),
-                        (int) number(body, "minutesPerDay", 10, 240), goal);
+                        (int) number(body, "minutesPerDay", 10, 240), goal,
+                        memory.active(student, courseId, body.path("useMemory").asBoolean(false)));
             }
             case "mistakes" -> {
                 fields(body);

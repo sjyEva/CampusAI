@@ -1,5 +1,22 @@
 <template>
   <view v-if="active" class="learning-card detail-module study-stack review-panel">
+    <view v-if="memory" class="memory-summary">
+      <view class="memory-top">
+        <text class="review-title">{{ memory.data?.enabled ? '复习建议' : '学习记忆' }}</text>
+        <button class="review-refresh" @tap="$emit('memory')">
+          {{ memory.data?.enabled ? '管理记忆 ›' : memory.busy ? '正在读取…' : '记忆设置 ›' }}
+        </button>
+      </view>
+      <view v-if="memory.error" class="study-error" role="alert">{{ memory.error }}</view>
+      <template v-if="memory.data?.enabled">
+        <view v-for="(reason, i) in memory.data.recommendations" :key="i" class="review-copy">{{ reason }}</view>
+        <view v-if="!memory.data.recommendations.length" class="review-hint">添加目标或记录自测结果后，可在这里查看复习建议。</view>
+        <button v-if="memory.suggestions.length" class="review-refresh" @tap="$emit('memory')">
+          {{ memory.suggestions.length }} 条记忆建议待确认   ›
+        </button>
+      </template>
+      <view v-else-if="memory.data" class="review-hint">开启后，助手能根据你的目标、时间和难点安排复习。</view>
+    </view>
     <view class="review-modes" aria-label="复习方式">
       <button v-for="tool in tools" :key="tool.id" class="review-mode"
         :class="{ chosen: mode === tool.id }" :aria-pressed="mode === tool.id"
@@ -7,6 +24,9 @@
     </view>
     <view class="review-hint">{{ tool.hint }}</view>
     <template v-if="mode === 'plan'">
+      <view v-if="memory?.data?.enabled" class="review-hint">
+        {{ planHint }}本次调整不会修改已保存的记忆。
+      </view>
       <view class="time-budget">
         <view>天数 · 1–14
           <input v-model="days" aria-label="复习天数" class="study-field" type="number" maxlength="2" @input="reset" />
@@ -76,6 +96,12 @@
             </view>
             <view class="review-copy">{{ q.explanation }}</view>
             <ReviewCitation :item="q" @open="openSource" />
+            <view v-if="memory?.data?.enabled" class="quiz-memory">
+              <text v-if="recorded[index]" class="review-hint">已记入学习记忆</text>
+              <button v-else class="review-refresh" :disabled="memory.busy || saving || opening" @tap="recordQuiz(index)">
+                {{ picks[index] === q.correct ? '记录本题已答对' : '将本题记为难点' }}
+              </button>
+            </view>
           </template>
           <template v-else>
             <button v-for="(option, n) in q.options" :key="n" class="quiz-option"
@@ -84,7 +110,7 @@
           </template>
         </view>
         <button v-if="!submitted" class="study-btn is-primary" :disabled="score === null" @tap="submitted = true">提交自测，查看解析</button>
-        <button v-else class="study-btn" @tap="retryQuiz">重新作答</button>
+        <button v-else class="study-btn" :disabled="saving || opening" @tap="retryQuiz">重新作答</button>
       </template>
       <template v-else-if="mode === 'plan'">
         <view class="plan-overview">
@@ -114,7 +140,8 @@
 </template>
 
 <script setup>
-import { computed, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
+import { computed, inject, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
+import { memoryKey, planDefaults, quizMemoryFields } from '../api/memory.js'
 import StudySelect from './StudySelect.vue'
 import ReviewCitation from './ReviewCitation.vue'
 import { outlineRows, planOptions, requestReview, saveReviewNotes, scoreQuiz, verifyReviewSources } from '../api/review.js'
@@ -128,7 +155,8 @@ const props = defineProps({
   materials: { type: Array, required: true }, materialsPending: Boolean, materialsError: String,
   initialQuestion: Object, active: { type: Boolean, default: true }
 })
-const emit = defineEmits(['chapter', 'retry', 'saved'])
+const emit = defineEmits(['chapter', 'retry', 'saved', 'memory'])
+const memory = inject(memoryKey, null)
 const tools = [
   { id: 'outline', name: '提纲', action: '梳理知识点', hint: '从已发布资料提取复习要点，逐条核对出处。' },
   { id: 'notes', name: '笔记', action: '整理笔记', hint: '核对笔记草稿，确认后保存至课程资料中的个人笔记。' },
@@ -150,6 +178,11 @@ const mistakeIndex = ref(0)
 const days = ref('7')
 const minutes = ref('30')
 const goal = ref('')
+const planHint = computed(() => {
+  const data = memory?.data
+  const exam = data?.examDate ? '考试日期 ' + data.examDate + '，计划最长 14 天。' : ''
+  return exam
+})
 const pending = ref('')
 const error = ref('')
 const empty = ref('')
@@ -160,6 +193,7 @@ const result = shallowRef(null)
 const cards = computed(() => result.value?.topics ? outlineRows(result.value.topics) : result.value?.notes || [])
 const picks = ref([])
 const submitted = ref(false)
+const recorded = ref([])
 const score = computed(() => scoreQuiz(result.value?.questions || [], picks.value))
 const blocked = computed(() => !question.value && ['outline', 'notes', 'quiz'].includes(mode.value) &&
   (props.materialsPending || !!props.materialsError || !props.materials.length))
@@ -167,7 +201,43 @@ let sequence = 0
 let task
 let suspended
 
+watch(() => memory?.data, (data, previous) => {
+  const next = planDefaults(data)
+  const prior = planDefaults(previous)
+  // A late initial read must not overwrite a budget the student just entered.
+  for (const [key, field] of Object.entries({ days, minutes, goal })) {
+    if (!data?.enabled || field.value === prior[key]) field.value = next[key]
+  }
+  if (mode.value === 'plan' && (pending.value || result.value)) reset()
+  if (!data?.enabled) recorded.value = []
+}, { immediate: true })
+
+async function recordQuiz(index) {
+  const q = result.value?.questions?.[index]
+  if (!memory?.data?.enabled || !submitted.value || !q || recorded.value[index] ||
+      saving.value || opening.value || memory.busy) return
+  const id = sequence
+  const chapterId = props.chapters[props.chapterIndex]?.id
+  const correct = q.correct === picks.value[index]
+  saving.value = true
+  try {
+    const fields = quizMemoryFields(q, correct, chapterId)
+    await verifyReviewSources(props.session, props.course, { questions: [q] })
+    if (id !== sequence || !memory.data?.enabled) return
+    const ok = await memory.run('quiz', fields)
+    if (id === sequence && ok) {
+      recorded.value[index] = true
+      tell('已记入学习记忆')
+    }
+  } catch (cause) {
+    if (id === sequence) sourceError(cause)
+  } finally {
+    if (id === sequence) saving.value = false
+  }
+}
+
 function retryQuiz() {
+  recorded.value = []
   picks.value = []
   submitted.value = false
 }
@@ -219,7 +289,10 @@ function loadMistakes() {
 }
 
 function options(action) {
-  if (action === 'plan') return planOptions(days.value, minutes.value, goal.value)
+  if (action === 'plan') return {
+    ...planOptions(days.value, minutes.value, goal.value),
+    ...(memory?.data?.enabled ? { useMemory: true } : {})
+  }
   if (action === 'mistakes') return {}
   if (action === 'mistake') return { key: mistakes.value[mistakeIndex.value].key }
   if (question.value) return { questionId: question.value.id }
@@ -275,7 +348,7 @@ async function openSource(source) {
 }
 
 function sourceError(cause) {
-  if ([401, 403, 404, 409].includes(cause.code)) {
+  if ([401, 403, 404, 409, 410].includes(cause.code)) {
     reset()
     emit('retry')
     error.value = '引用已失效，请重新获取。'
@@ -304,7 +377,7 @@ async function save() {
 function suspend() {
   const data = result.value
   const snapshot = data && (data.notes || data.topics || data.questions || data.source) ? {
-    data, session: props.session, courseId: props.course.id, saved: saved.value, picks: picks.value,
+    data, session: props.session, courseId: props.course.id, saved: saved.value, picks: picks.value, recorded: recorded.value,
     submitted: submitted.value, mistakeKey: mode.value === 'mistakes' ? mistakes.value[mistakeIndex.value]?.key : null
   } : null
   reset()
@@ -334,6 +407,7 @@ async function resume() {
     result.value = previous.data
     saved.value = previous.saved
     picks.value = previous.picks
+    recorded.value = previous.recorded
     submitted.value = previous.submitted
   } catch (cause) {
     if (id === sequence) error.value = [401, 403, 404, 409].includes(cause.code)
@@ -385,6 +459,10 @@ onBeforeUnmount(reset)
 
 <style scoped>
 .review-panel { overflow-wrap: anywhere; }
+.memory-summary { padding: 10px 13px; border-radius: 12px; background: #f5f3ec; }
+.memory-top { display: flex; align-items: center; gap: 8px; }
+.memory-summary .review-copy { font-size: 13px; margin-top: 4px; line-height: 1.6; }
+.quiz-memory { margin-top: 8px; padding-top: 4px; border-top: 1px solid #e5eaf0; }
 .review-modes, .time-budget { display: flex; align-items: center; gap: 6px; }
 .review-mode, .quiz-option {
   box-sizing: border-box; margin: 0; border: 1px solid #d4d9df; border-radius: 9px;

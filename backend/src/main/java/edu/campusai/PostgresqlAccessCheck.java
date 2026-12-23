@@ -1,6 +1,7 @@
 package edu.campusai;
 
 import org.springframework.beans.factory.InitializingBean;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.sql.init.dependency.DependsOnDatabaseInitialization;
 import org.springframework.context.annotation.Profile;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -27,6 +28,7 @@ final class PostgresqlAccessCheck implements InitializingBean {
                     ('campus_practice',            'SELECT,INSERT,UPDATE,DELETE'),
                     ('campus_practice_item',       'SELECT,INSERT,UPDATE'),
                     ('campus_qa_record',           'SELECT,INSERT,UPDATE'),
+                    ('campus_study_memory',        'SELECT,INSERT,UPDATE'),
                     ('campus_question',            'SELECT,INSERT,UPDATE,DELETE'),
                     ('rag_chunk',                  'SELECT,INSERT,DELETE'),
                     ('rag_chunk_location',         'SELECT,INSERT'),
@@ -47,19 +49,22 @@ final class PostgresqlAccessCheck implements InitializingBean {
                     ON tbl.relnamespace = ns.oid AND tbl.relname = req.table_name AND tbl.relkind IN ('r', 'p')
                 CROSS JOIN LATERAL pg_catalog.unnest(pg_catalog.string_to_array(req.privileges, ','))
                     AS needed(privilege)
+                WHERE req.table_name <> 'campus_study_memory' OR :memoryEnabled
             )
             SELECT DISTINCT problem FROM checks WHERE problem IS NOT NULL ORDER BY problem
             """;
 
     private final JdbcClient jdbc;
+    private final boolean studyTools;
 
-    PostgresqlAccessCheck(JdbcClient jdbc) {
+    PostgresqlAccessCheck(JdbcClient jdbc, @Value("${campusai.rag.study-tools:false}") boolean studyTools) {
         this.jdbc = jdbc;
+        this.studyTools = studyTools;
     }
 
     @Override
     public void afterPropertiesSet() {
-        var problems = jdbc.sql(CHECK_SQL).query(String.class).list();
+        var problems = jdbc.sql(CHECK_SQL).param("memoryEnabled", studyTools).query(String.class).list();
         if (!problems.isEmpty()) {
             throw new IllegalStateException("PostgreSQL startup check failed: " + String.join("; ", problems)
                     + ". Verify CAMPUSAI_JDBC_USERNAME and apply any missing database migrations separately.");

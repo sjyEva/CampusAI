@@ -138,6 +138,52 @@ function Initialize-StudyCourse($Teacher, $Student) {
     $null = Invoke-StudyApi "$course/practice-attempts" $Student @{ practiceId = $practice.id; answers = $answers }
 }
 
+function Test-StudyMemory($Student, $Teacher) {
+    $endpoint = "$rag/study/memory"
+    $current = (Invoke-StudyApi $endpoint $Student @{ action = 'read' }).data
+    if ($current.enabled -or $current.items.Count) { throw '新课程的学习记忆应默认关闭。' }
+    $current = (Invoke-StudyApi $endpoint $Student @{ action = 'enable'; revision = $current.revision }).data
+    $turn = (Invoke-StudyApi "$rag/ask" $Student @{
+        question = '我分不清边界值和等价类，喜欢代码示例，每天复习60分钟，下周三考试。'
+        requestId = [guid]::NewGuid().ToString(); useMemory = $true
+    }).data
+    $suggested = (Invoke-StudyApi $endpoint $Student @{
+        action = 'extract'; questionId = $turn.questionId; revision = $current.revision
+    }).data
+    if ($suggested.items.Count -or $suggested.suggestions.Count -ne 4) { throw '记忆候选数量或确认状态有误。' }
+    foreach ($s in $suggested.suggestions) {
+        $current = (Invoke-StudyApi $endpoint $Student @{
+            action = 'save'; kind = $s.kind; text = $s.text; questionId = $s.questionId; revision = $current.revision
+        }).data
+    }
+    $again = (Invoke-StudyApi '/login' -Body @{ username = 'student2'; password = $studentPassword }).token
+    $current = (Invoke-StudyApi $endpoint $again @{action='read'}).data
+    $plan = (Invoke-StudyApi "$rag/study/plan" $again @{
+        days = 3; minutesPerDay = $current.minutesPerDay; useMemory = $true
+    }).data
+    if ($current.minutesPerDay -ne 60 -or $current.items.Count -ne 4 -or $plan.advice -notmatch '边界值') {
+        throw '重新登录后复习计划未读到已确认的难点或时长。'
+    }
+    $quiz = (Invoke-StudyApi "$rag/study/quiz" $again @{chapterId=201}).data.questions[0]
+    foreach ($correct in @($false,$true)) {
+        $current = (Invoke-StudyApi $endpoint $again @{
+            action='quiz'; revision=$current.revision; topic='验收标准'; correct=$correct
+            chunkId=$quiz.source.chunkId; prompt=$quiz.prompt
+        }).data
+    }
+    if ($current.items.Count -ne 5 -or $current.items[0].state -ne 'verified' -or $current.items[0].chapterId -ne 201) {
+        throw '同题订正后未正确合并。'
+    }
+    $current = (Invoke-StudyApi $endpoint $again @{action='clear'; revision=$current.revision}).data
+    if ($current.items.Count -or $current.recommendations.Count) { throw '清空后仍有个人记忆。' }
+    $null = Invoke-StudyApi $endpoint $again @{action='pause'; revision=$current.revision}
+    $weekly = (Invoke-StudyApi "$rag/teaching-weekly" $Teacher @{}).data
+    if ($weekly.minPeople -ne 3 -or ($null -eq $weekly.questions -and $weekly.topics.Count)) {
+        throw '教师周报未遵循样本展示规则。'
+    }
+    Write-Host "记忆复验通过，提取 4 条待确认建议、跨登录复习、自测订正、清空和教师周报均已核对。"
+}
+
 function Test-StudyReview($Student) {
     $answer = (Invoke-StudyApi "$rag/ask" $Student @{ question = '软件需求的验收标准应写明什么？'; requestId = [guid]::NewGuid().ToString() }).data
     if (-not $answer.questionId -or -not $answer.evidence.Count) { throw '未找到软件需求验收标准依据。' }
@@ -209,6 +255,7 @@ try {
     if ($page.StatusCode -ne 200 -or $visible.Count -ne 2) { throw 'H5 本机代理未能读取两份资料。' }
     if ($VerifyOnly) {
         Test-StudyReview $student
+        Test-StudyMemory $student $teacher
     } else {
         Write-Host "学生入口 $h5/#/pages/login/index"
         Write-Host "请用浏览器隐私窗口登录。账号 student2，本次临时密码 $studentPassword"

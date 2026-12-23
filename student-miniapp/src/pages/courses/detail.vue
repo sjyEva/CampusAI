@@ -99,7 +99,8 @@
         :key="session.owner + ':' + course.id"
         :session="session" :course="course" :chapters="chapterOptions" :chapter-index="chapterIndex"
         :materials="materials" :materials-pending="materialsPending" :materials-error="materialsError"
-        :initial-question="noteQuestion" @chapter="selectChapter" @retry="loadMaterials()" @saved="notesSaved" />
+        :initial-question="noteQuestion" @chapter="selectChapter" @retry="loadMaterials()" @saved="notesSaved"
+        @memory="openMemory" />
       <view v-else-if="tab === 'feedback'" class="study-section detail-panel-alone study-stack">
         <view class="panel-title"><text class="study-heading detail-section-title">教师反馈</text></view>
         <view class="study-caption">反馈保存于本机，可在个人中心查看。</view>
@@ -126,7 +127,8 @@
 </template>
 
 <script setup>
-import { computed, ref, shallowRef } from 'vue'
+import { computed, provide, ref, shallowRef } from 'vue'
+import { memoryKey, useCourseMemory } from '../../api/memory.js'
 import { onHide, onLoad, onShow, onUnload } from '@dcloudio/uni-app'
 import StudyHeader from '../../components/StudyHeader.vue'
 import StudySelect from '../../components/StudySelect.vue'
@@ -188,6 +190,12 @@ let chaptersLoadedAt = 0
 let materialsNeedRefresh = true
 const assistantStartView = ref('')
 const pageActive = ref(true)
+provide(memoryKey, useCourseMemory(() => session.value, () => course.value,
+  () => pageActive.value && studyTools.value && !!course.value))
+
+function openMemory() {
+  if (!sessionChanged() && pageActive.value) assistant.value?.openMemory()
+}
 const kindIndex = ref(0)
 const feedback = ref('')
 const feedbackError = ref('')

@@ -3,18 +3,21 @@
   <button v-if="!expanded" class="study-btn is-primary study-launcher" @tap="openChat">
     <text class="dots">···</text>课程问答
   </button>
-  <view v-else class="study-assistant">
+  <view v-else class="study-assistant" :class="{ 'memory-open': memoryOpen }">
     <view class="assistant-head">
-      <button v-if="historyOpen" class="study-text-btn study-back" aria-label="返回问答" @tap="toggleHistory">
+      <button v-if="historyOpen || memoryOpen" class="study-text-btn study-back" aria-label="返回问答" @tap="back">
         <view class="study-back-icon" />
       </button>
-      <text class="study-subtitle">课程问答</text>
+      <text class="study-subtitle">{{ memoryOpen ? '学习记忆' : '课程问答' }}</text>
       <text class="study-tag">{{ session.mode === 'live' ? 'RAG 真实接口' : '演示数据' }}</text>
-      <button v-if="!historyOpen" class="study-text-btn assistant-close" aria-label="查看本课程问答历史" @tap="toggleHistory">历史</button>
+      <button v-if="canManage && !memoryOpen" class="study-text-btn assistant-close" aria-label="管理学习记忆" @tap="openMemory">记忆</button>
+      <button v-if="!historyOpen && !memoryOpen" class="study-text-btn assistant-close" aria-label="查看本课程问答历史" @tap="toggleHistory">历史</button>
       <button class="study-text-btn assistant-close" aria-label="收起课程问答" @tap="closeChat">收起</button>
     </view>
     <view class="study-caption context">{{ context || course.name }}</view>
-    <CourseQuestionHistory v-if="historyOpen" ref="history" :course="course" :session="session" :active="active"
+    <CourseMemory v-if="memoryOpen && canManage" ref="memoryPanel" />
+    <CourseQuestionHistory v-else-if="historyOpen" ref="history" :course="course" :session="session" :active="active"
+      :memory-enabled="!!memory.data?.enabled && !memory.busy" @extract="extract"
       :revision="chat.turns.length" :study-tools="studyTools" @feedback="rememberFeedback" @follow="follow" @notes="notes" />
     <template v-else>
       <scroll-view class="conversation" scroll-y :scroll-into-view="anchor" scroll-with-animation>
@@ -59,6 +62,15 @@
         <text class="study-caption context">追问 · {{ parent.question.slice(0, 14) }}</text>
         <button class="study-text-btn" :disabled="chat.pending" @tap="parent = null">取消追问</button>
       </view>
+      <button v-if="memory.suggestions.length" class="memory-inbox" @tap="openMemory">
+        {{ memory.suggestions.length }} 条记忆建议待确认   ›
+      </button>
+      <view v-if="memory.data?.enabled" class="memory-line">
+        <text>{{ temporary ? '不使用或提取记忆，仍保留问答' : memory.extracting ? '正在整理记忆建议…' : '按学习记忆讲解' }}</text>
+        <button class="memory-choice" :aria-pressed="temporary" :disabled="chat.pending" @tap="temporary = !temporary">
+          {{ temporary ? '取消' : '本次不记' }}
+        </button>
+      </view>
       <view class="composer">
         <input v-model="chat.draft" class="study-field question-input" maxlength="500" placeholder="输入课程问题"
           aria-label="课程问题" confirm-type="send" :disabled="chat.pending" @confirm="send(chat.draft)" />
@@ -74,17 +86,19 @@ import { reactive } from 'vue'
 const conversations = new Map()
 
 function historyFor(session, course) {
-  const key = [session.token || session.owner, course.id].join(':')
+  const key = JSON.stringify([session.token, session.owner, course.id])
   if (!conversations.has(key)) conversations.set(key, reactive({ turns: [], draft: '', pending: false, error: '', retry: null }))
   return conversations.get(key)
 }
 </script>
 <script setup>
-import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, inject, nextTick, onBeforeUnmount, provide, ref, watch } from 'vue'
+import CourseMemory from './CourseMemory.vue'
+import { memoryKey, useCourseMemory } from '../api/memory.js'
 import CourseQuestionHistory from './CourseQuestionHistory.vue'
 import QuestionFeedback from './QuestionFeedback.vue'
 import { saveQuestion, saveQuestionFeedback } from '../api/learning.js'
-import { answerStatusLabel, exampleQuestions, sourceLocation, studyAnswer, studySource } from '../api/study.js'
+import { answerStatusLabel, exampleQuestions, sourceLocation, studyAnswer, studyCapabilities, studySource } from '../api/study.js'
 import { newRequestId } from '../utils/files.js'
 import { readEntry, tell } from '../utils/study-ui.js'
 
@@ -96,6 +110,29 @@ const emit = defineEmits(['expanded', 'notes'])
 const parent = ref(null)
 const expanded = ref(!!props.startView)
 const historyOpen = ref(props.startView === 'history')
+const memoryOpen = ref(false)
+const memoryPanel = ref(null)
+const temporary = ref(false)
+const sharedMemory = inject(memoryKey, null)
+const readerTools = ref(false)
+// The standalone document reader has no review panel. Check capabilities only
+// when the question drawer is actually opened there.
+if (!sharedMemory) {
+  watch([expanded, () => props.active, () => props.session.token, () => props.course.id], async (_, __, cleanup) => {
+    readerTools.value = false
+    if (!expanded.value || !props.active || props.session.mode !== 'live') return
+    let current = true
+    cleanup(() => { current = false })
+    const caps = await studyCapabilities(props.session, props.course.id).catch(() => null)
+    if (current) readerTools.value = !!caps?.studyTools
+  }, { immediate: true })
+}
+const canManage = computed(() => props.active && (sharedMemory ? props.studyTools : readerTools.value))
+const memory = sharedMemory || useCourseMemory(() => props.session, () => props.course, () => canManage.value)
+provide(memoryKey, memory)
+watch([() => props.session.token, () => props.session.owner, () => props.course.id, canManage], () => {
+  memoryOpen.value = temporary.value = false
+})
 const history = ref(null)
 const chat = computed(() => historyFor(props.session, props.course))
 const pageSize = 20
@@ -136,8 +173,23 @@ function openChat() {
 function closeChat() {
   inspection = null
   expanded.value = false
+  memoryOpen.value = false
   historyOpen.value = false
   turnLimit.value = pageSize
+}
+
+function openMemory() {
+  if (!canManage.value) return
+  expanded.value = memoryOpen.value = true
+}
+
+async function extract(questionId) {
+  if (!memory.data?.enabled || memory.busy) return
+  const ok = await memory.run('extract', { questionId })
+  if (!canManage.value || !expanded.value) return
+  if (!ok) tell(memory.error || '请重试')
+  else if (!memory.suggestions.some(item => item.questionId === questionId)) tell('这条提问中没有新的记忆建议')
+  else openMemory()
 }
 
 function follow(item) {
@@ -161,13 +213,17 @@ function toggleHistory() {
 
 function back() {
   if (!expanded.value) return false
+  if (memoryOpen.value) {
+    if (!memoryPanel.value?.back()) memoryOpen.value = false
+    return true
+  }
   if (historyOpen.value) {
     if (!history.value?.back()) toggleHistory()
   } else closeChat()
   return true
 }
 
-defineExpose({ back })
+defineExpose({ back, openMemory })
 
 function rememberFeedback(id, feedback) {
   const turn = chat.value.turns.find(item => item.historyId === id)
@@ -190,11 +246,14 @@ async function send(value) {
   state.error = ''
   const { session, course, sourceEpoch } = props
   const parentQuestionId = parent.value?.id
-  if (session.mode === 'live' && (state.retry?.question !== question || state.retry?.parentQuestionId !== parentQuestionId)) {
-    state.retry = { question, parentQuestionId, id: newRequestId() }
+  const snapshot = memory.data
+  const useMemory = !!snapshot?.enabled && !temporary.value
+  if (session.mode === 'live' && (state.retry?.question !== question || state.retry?.parentQuestionId !== parentQuestionId ||
+      state.retry?.useMemory !== useMemory)) {
+    state.retry = { question, parentQuestionId, useMemory, id: newRequestId() }
   }
   try {
-    const result = await studyAnswer(session, course, question, state.retry?.id, parentQuestionId)
+    const result = await studyAnswer(session, course, question, state.retry?.id, parentQuestionId, useMemory)
     const turn = {
       id: state.turns.length + 1, question, ...result, historyId: result.questionId,
       validated: props.sourceEpoch === sourceEpoch, feedback: '', savingFeedback: false
@@ -204,7 +263,13 @@ async function send(value) {
       catch (error) { state.error = error.message }
     }
     state.turns.push(turn)
-    if (state === chat.value) parent.value = null
+    if (state === chat.value) {
+      parent.value = null
+      temporary.value = false
+      if (useMemory && result.questionId && snapshot === memory.data && !memory.busy && props.active) {
+        void memory.run('extract', { questionId: result.questionId })
+      }
+    }
     state.retry = null
     if (state.draft.trim() === question) state.draft = ''
   } catch (error) {
@@ -241,3 +306,13 @@ async function inspect(turn, source, openFile) {
   }
 }
 </script>
+
+<style scoped>
+.study-assistant.memory-open { height: 78vh; max-height: 660px; }
+.memory-line, .memory-inbox { flex: none; font-size: 12px; color: #535d68; }
+.memory-line { display: flex; align-items: center; justify-content: space-between; gap: 7px; line-height: 1.55; }
+.memory-inbox, .memory-choice { margin: 0; padding: 6px 8px; line-height: 1.65; border: 0; font-size: 13px; }
+.memory-choice { flex: none; background: transparent; color: #292622; }
+.memory-inbox { text-align: left; background: #f3f0e7; color: #5f4920; }
+.memory-choice::after, .memory-inbox::after { border: 0; }
+</style>
