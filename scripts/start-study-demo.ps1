@@ -53,6 +53,16 @@ function Set-StudyModel([hashtable]$Values) {
     } catch { throw '无法解密当前 Windows 用户的模型配置。' }
 }
 
+function Test-StudyJar([string]$Path) {
+    if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) { return $false }
+    $zip = $null
+    try {
+        $zip = [IO.Compression.ZipFile]::OpenRead($Path)
+        return $null -ne $zip.GetEntry('BOOT-INF/classes/edu/campusai/CampusAiApplication.class')
+    } catch { return $false }
+    finally { if ($null -ne $zip) { $zip.Dispose() } }
+}
+
 function Start-StudyService($Name, $File, $Arguments, $Directory, [hashtable]$Values, [int]$Port) {
     if (Get-RagListener $Port) { throw "端口 $Port 已占用，原进程保持不变。" }
     try {
@@ -217,8 +227,17 @@ try {
             if ($LASTEXITCODE) { throw '后端构建失败。' }
         } finally { Pop-Location }
     }
-    $jar = 'target/campusai-backend-0.1.0-SNAPSHOT.jar'
-    if (-not (Test-Path -LiteralPath (Join-Path $backend $jar))) { throw '请移除 -SkipBuild 后重新运行。' }
+    # Run a private copy so Maven may repackage backend/target during a preview.
+    $artifact = Join-Path $backend 'target/campusai-backend-0.1.0-SNAPSHOT.jar'
+    $jar = Join-Path $target 'study-runtime.jar'
+    if (Test-StudyJar $artifact) {
+        Copy-Item -LiteralPath $artifact -Destination $jar -Force
+    } elseif (-not $SkipBuild -or -not (Test-StudyJar $jar)) {
+        throw '没有找到可执行的 Spring Boot 包。请移除 -SkipBuild 后重新运行。'
+    } else {
+        Write-Host '当前构建包不可用，使用上次独立保存的本机演示包。'
+    }
+    $jar = [IO.Path]::GetRelativePath($backend, $jar)
     $uni = 'node_modules/@dcloudio/vite-plugin-uni/bin/uni.js'
     if (-not (Test-Path -LiteralPath (Join-Path $web 'node_modules'))) {
         Push-Location $web
