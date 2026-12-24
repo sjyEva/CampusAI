@@ -7,6 +7,7 @@
 | 方法/相对路径 | 输入 | 返回 data / 权限 |
 | --- | --- | --- |
 | `GET /capabilities` | 无 | 当前课程授权下的模型配置状态、问答等待上限；不返回密钥/模型名/服务地址 |
+| `POST /teaching-weekly` | 空对象 `{}` | 负责本课的教师或管理员获取本周共性问题，供管理端「AI 备课」选题 |
 | `GET /materials` | 可选 `chapterId` | 资料数组；学生只见 READY 且已发布资料，管理者见全部；章节必须属于当前课程 |
 | `GET /materials/{id}` | 无 | 资料状态；同上 |
 | `POST /materials` | multipart `file`，可选 `chapterId` | 新建并同步解析；仅负责课程的教师/管理员；无效章节拒绝且不创建资料 |
@@ -39,6 +40,23 @@
 资料列表或引用显示 v1 时，写操作和下载应传对应的 `version=1`；发布/下架通过 JSON 的 `expectedVersion` 传入。锁行后的当前版本不符返回 `code=409`，调用方刷新资料并让用户核对，不能自动重试写操作。版本字段为兼容旧客户端可省略；省略仍按当前版本执行，**不具备防止旧页面误操作的保护**。演示页已对所有这些操作传版本。原件下载和预览都以请求的资料版本及可见性为准。超过 256 KiB 的原件按同一版本分段从数据库读取，返回前再次核对课程权限、可见性和版本。资料换版时需刷新页面后重试；不保存历史文件版本。
 
 能力示例：`{"generationConfigured":false,"answerTimeoutSeconds":45}`。`generationConfigured=true` 只表示已填入模型地址及名称，不证明服务健康。问答前端超时使用 `answerTimeoutSeconds`（至少 45 秒，模型上限加 15 秒余量，最大 75 秒）；能力读取失败可使用 75 秒及中性状态，不应把服务状态误写成未配置。普通查询和上传保留各自等待上限。
+
+## 教师端 AI 备课
+
+管理端的「AI 备课」调用 `POST /campusai/courses/{courseId}/rag/teaching-weekly`。请求只接受空对象，不接收学生名单和问题正文。响应禁止缓存。
+
+| data 字段 | 含义 |
+| --- | --- |
+| `minPeople` | 同一主题至少有 3 名不同的在课学生提问才会展示 |
+| `recentOnly`、`sampledMaterials` | 提问或讲义超出分析上限时的抽样提示。参与学生不足 3 人时两者均为 false |
+| `topics` | 最多 8 个主题。每项含课程术语 `title`、提问类型 `intent`、次数 `count`、人数 `people`、无依据次数 `missing`、来源变动次数 `changed`、无帮助反馈次数 `negative`、课堂建议 `activity` 和候选出处 `candidate` |
+| `topics[].candidate` | 找不到候选时为 null。否则给出 `filename`、`version` 和适用的 `page`、`slide`、`paragraph`、`paragraphEnd`、`sheet`、`cellRange` |
+
+统计范围为北京时间今天及此前六个自然日，取最近 500 条在课学生提问，最多抽取 256 个已发布讲义片段。后端按内置课程术语和别名归组，优先保留达到人数门槛的双概念辨析题。每条提问最多计入一个主题。空列表也可能是术语未收录，教师仍可从讲义选题或自行输入。选题阶段不调用模型，不返回学生原话和身份。
+
+验证时用负责教师登录，选择有已发布讲义的课程，检查 HTTP 状态和 JSON `code=200`。生成讲解时调用现有 `POST /ask`，没有配置模型时可使用核对过的讲义摘录。演示、下载教案和导出离线课件前，前端逐个调用 `GET /sources/{chunkId}` 核对版本、定位和原文。已导出的文件不会随资料更新，离线课件内含参考答案。
+
+接口回归可用 `mvn -f backend/pom.xml -Dtest=TeachingWeeklyApiTest test`。携带额外字段应返回 400，登录失效为 401，学生调用为 403，无权管理课程为 404，生成中讲义或选课发生变化为 409。管理端测试使用 `npm --prefix admin-web test`。后端沿用现有 Dockerfile，管理端需要单独执行 `npm --prefix admin-web run build`。
 
 ## 第二周：章节关联与正文预览
 

@@ -22,6 +22,7 @@ const groups = computed(() => {
         { name: 'overview', title: '工作台' },
         { name: 'courses', title: '课程与章节' },
         { name: 'docs', title: '资料管理' },
+        { name: 'weekly', title: 'AI 备课' },
         { name: 'quiz', title: '题库维护' },
       ],
     },
