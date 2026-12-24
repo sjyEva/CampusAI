@@ -103,6 +103,8 @@ public class Bm25Engine {
     }
 
     private List<Hit> search(List<Document> documents, String query, int limit, SmartChineseAnalyzer analyzer) {
+        Composition composition = Composition.parse(query);
+        if (composition != null) query = composition.subject();
         Set<String> queryTerms = new LinkedHashSet<>(tokenize(query, analyzer));
         Set<String> identifiers = requiredIdentifiers(query);
         if (queryTerms.size() > MAX_QUERY_TERMS) {
@@ -170,10 +172,120 @@ public class Bm25Engine {
                 hits.add(new Hit(document.id(), score, coverage));
             }
         }
+        if (composition != null) hits = composition.select(hits, documents);
         return hits.stream()
                 .sorted(Comparator.comparingDouble(Hit::score).reversed().thenComparing(Hit::id))
                 .limit(limit)
                 .toList();
+    }
+
+    // A requested number of parts describes the answer, not a keyword to find in the document.
+    record Composition(String subject, int count, Pattern head) {
+        private static final Pattern QUERY = Pattern.compile(
+                "^(?:请问[,，]?)?([\\p{IsHan}A-Za-z0-9]{2,24}?)(?:是)?由哪([二两三四五六七八九2-9])个?部分组成的?[呢吗?。]*$");
+        private static final Pattern ITEMS = Pattern.compile("[、+]|以及|及|和|与");
+        private static final Pattern LABEL = Pattern.compile("(?![0-9]+$)[\\p{IsHan}A-Za-z0-9]{1,24}");
+        private static final Pattern BILINGUAL = Pattern.compile("([\\p{IsHan}]{1,12})\\h*\\(\\h*[A-Za-z ]{2,32}\\)\\h*:");
+        private static final Pattern END = Pattern.compile("(?:(?:([二两三四五六七八九2-9])个?)?部分)?组成$|的(?:完整)?集合$");
+
+        private static int number(String token) {
+            int n = "〇一二三四五六七八九".indexOf(token.replace("两", "二"));
+            return n > 0 ? n : Integer.parseInt(token);
+        }
+
+        static Composition parse(String question) {
+            if (!question.contains("组成")) return null;
+            String normalized = Normalizer.normalize(question, Normalizer.Form.NFKC).replaceAll("\\h+", "");
+            Matcher match = QUERY.matcher(normalized);
+            if (!match.matches()) return null;
+            String subject = match.group(1);
+            Pattern head = Pattern.compile("(?<![\\p{IsHan}A-Za-z0-9])" + Pattern.quote(subject)
+                    + "(?:\\h*\\([A-Za-z ]{1,40}\\))?\\h*(是由|由|是|包括|包含|分为|的组成|=|:|(?=\\R))\\h*");
+            return new Composition(subject, number(match.group(2)), head);
+        }
+
+        // Filter before top K. Prefer an explicit X=A+B+... over a passing mention
+        // of the same list. BM25 still orders the eligible passages within each tier.
+        List<Hit> select(List<Hit> hits, List<Document> documents) {
+            if (hits.isEmpty()) return hits;
+            Map<String, Hit> candidates = new HashMap<>();
+            for (Hit hit : hits) candidates.put(hit.id(), hit);
+            List<Hit> equations = new ArrayList<>();
+            List<Hit> lists = new ArrayList<>();
+            for (Document document : documents) {
+                Hit hit = candidates.get(document.id());
+                if (hit == null) continue;
+                switch (support(document.text())) {
+                    case EQUATION -> equations.add(hit);
+                    case LIST -> lists.add(hit);
+                    case NONE -> { }
+                }
+            }
+            return equations.isEmpty() ? lists : equations;
+        }
+
+        private enum Support { NONE, LIST, EQUATION }
+
+        private Support support(String passage) {
+            String text = Normalizer.normalize(passage, Normalizer.Form.NFKC);
+            Matcher start = head.matcher(text);
+            Support best = Support.NONE;
+            while (start.find()) {
+                String tail = text.substring(start.end()).replaceFirst("^:\\h*", "");
+                String sentence = tail.split("[。!;\\r\\n]", 2)[0].strip();
+                if (sentence.contains("?")) continue;
+                String marker = start.group(1);
+                if (marker.equals("=") && sentence.contains("+")) {
+                    if (valid(sentence.split("\\+", -1))) return Support.EQUATION;
+                    continue;
+                }
+                if (tail.startsWith("\n") || tail.startsWith("\r")) {
+                    // A middle node of a flow diagram is not a heading for the remaining steps.
+                    if (marker.isEmpty()) {
+                        String prefix = text.substring(0, start.start()).strip();
+                        if (!prefix.isEmpty() && !prefix.endsWith(subject + "的定义")
+                                && !prefix.endsWith(subject + "的组成")) continue;
+                    }
+                    String[] labels = tail.lines().map(String::strip).filter(s -> !s.isEmpty())
+                            .takeWhile(s -> LABEL.matcher(s).matches()).limit(count + 1).toArray(String[]::new);
+                    if (valid(labels)) best = Support.LIST;
+                } else if (sentence.contains("、") || sentence.contains("+") || sentence.endsWith("组成")
+                        || marker.equals("包括") || marker.equals("包含")) {
+                    Matcher end = END.matcher(sentence);
+                    if (end.find()) {
+                        if (end.group(1) != null && number(end.group(1)) != count) continue;
+                        sentence = sentence.substring(0, end.start());
+                    }
+                    if (valid(ITEMS.split(sentence, -1))) best = Support.LIST;
+                }
+                // Slides can introduce an enumeration on the line after a bilingual title.
+                if (tail.contains("(") && bilingualList(marker, tail)) best = Support.LIST;
+            }
+            return best;
+        }
+
+        private boolean bilingualList(String marker, String tail) {
+            String body = tail.stripLeading();
+            if (!marker.equals("包括") && !marker.equals("包含")) {
+                int newline = body.indexOf('\n');
+                if (newline < 0 || !body.substring(0, newline).strip().matches(".*(?<!不)(?:包括|包含):?")) return false;
+                body = body.substring(newline + 1);
+            }
+            String[] labels = body.lines().map(String::strip).filter(s -> !s.isEmpty())
+                    .map(BILINGUAL::matcher).takeWhile(Matcher::lookingAt).map(match -> match.group(1))
+                    .limit(count + 1).toArray(String[]::new);
+            return valid(labels);
+        }
+
+        private boolean valid(String[] items) {
+            if (items.length != count) return false;
+            Set<String> unique = new HashSet<>();
+            for (String item : items) {
+                String label = item.strip();
+                if (!LABEL.matcher(label).matches() || !unique.add(label)) return false;
+            }
+            return true;
+        }
     }
 
     // A paragraph saying which topics it omits cannot supply method evidence
