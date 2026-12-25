@@ -102,6 +102,43 @@ class QaHistoryApiTest {
     }
 
     @Test
+    void studentHistoryOmitsManagementFieldsAndBothRecordsEndpointsCheckAccess() throws Exception {
+        String id = ask(student, "个人记录", null, 200).path("questionId").asText();
+        JsonNode summary = call(get(HISTORY), student, 200).path("items").get(0);
+        JsonNode detail = call(get(HISTORY + "/" + id), student, 200);
+        for (JsonNode item : new JsonNode[]{summary, detail}) {
+            assertEquals(id, item.path("questionId").asText());
+            assertFalse(item.has("studentUserId"));
+            assertFalse(item.has("studentNo"));
+            assertFalse(item.has("studentName"));
+        }
+        for (String path : new String[]{RECORDS, RECORDS + "/" + id}) {
+            call(get(path), null, 401);
+            call(get(path), student, 403);
+        }
+        jdbc.sql("UPDATE campus_course SET teacher_username='other_teacher' WHERE id=1").update();
+        call(get(RECORDS), teacher, 404);
+        call(get(RECORDS + "/" + id), teacher, 404);
+    }
+
+    @Test
+    @org.springframework.transaction.annotation.Transactional
+    void missingAccountPreservesManagementRecordWithoutSubstitutingIdentity() throws Exception {
+        String id = ask(student, "历史记录", null, 200).path("questionId").asText();
+        jdbc.sql("UPDATE campus_qa_record SET student_user_id=987654321 WHERE question_id=?").param(id).update();
+        JsonNode page = call(get(RECORDS), teacher, 200);
+        assertEquals(1, page.path("total").asInt());
+        assertEquals(1, page.path("items").size());
+        JsonNode detail = call(get(RECORDS + "/" + id), admin, 200);
+        for (JsonNode item : new JsonNode[]{page.path("items").get(0), detail}) {
+            assertEquals(id, item.path("questionId").asText());
+            assertEquals(987654321L, item.path("studentUserId").asLong());
+            assertFalse(item.has("studentNo"));
+            assertFalse(item.has("studentName"));
+        }
+    }
+
+    @Test
     void validatesRequestIdAndReturnsOriginalRecordOnRetry() throws Exception {
         for (String invalid : new String[]{"null", "7", "false", "\"\"", "\"1-1-1-1-1\"", "\"bad-id\""}) {
             ask(student, "问题", invalid, 400);
@@ -308,6 +345,7 @@ class QaHistoryApiTest {
     private JsonNode call(MockHttpServletRequestBuilder request, String token, int code) throws Exception {
         if (token != null) request.header(HttpHeaders.AUTHORIZATION, token);
         var response = mvc.perform(request).andReturn().getResponse();
+        assertEquals(200, response.getStatus());
         JsonNode body = json.readTree(response.getContentAsString(StandardCharsets.UTF_8));
         assertEquals(code, body.path("code").asInt(), body.toString());
         return body.path("data");
