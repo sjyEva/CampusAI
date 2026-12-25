@@ -235,8 +235,9 @@ public class RagController {
 
     @GetMapping("/search")
     public ApiResult search(Authentication principal, @PathVariable long courseId, @RequestParam String q,
+                            @RequestHeader(HttpHeaders.AUTHORIZATION) String authorization,
                             @RequestParam(defaultValue = "3") int topK) {
-        return ok(rag.search(account(principal), courseId, q, topK));
+        return ok(questions.search(principal, authorization, courseId, q, topK));
     }
 
     @GetMapping("/sources/{chunkId}")

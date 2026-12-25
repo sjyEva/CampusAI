@@ -30,6 +30,10 @@
             :aria-pressed="tab === item.id" @tap="changeTab(item.id)">{{ item.name }}</button>
         </view>
         <view class="study-section study-stack">
+          <view v-if="tab === 'wrong'" class="study-small">
+            这里按每道题最近一次提交显示课后错题。请回到课后练习重做订正。
+            <button v-if="studyTools" class="study-text-btn" @tap="openQuizBook">智能复习 · 精练本机自测错题 ›</button>
+          </view>
           <StudySelect ref="chapterSelect" class="record-chapter-filter" label="章节" :options="chapterOptions"
             label-key="title" :value="chapterIndex" :disabled="chapterOptions.length < 2" @change="selectChapter" />
           <input v-model="query" class="study-field record-search" type="text" confirm-type="search"
@@ -58,19 +62,20 @@ import { computed, ref, shallowRef, watch } from 'vue'
 import { onHide, onLoad, onReachBottom, onShow, onUnload } from '@dcloudio/uni-app'
 import { listAttempts, listWrongQuestions, practiceChapterOptions, practiceRecordMatchesChapter } from '../../api/learning.js'
 import { studentSession } from '../../api/session.js'
-import { studyChapters, studyCourse } from '../../api/study.js'
+import { studyCapabilities, studyChapters, studyCourse } from '../../api/study.js'
 import { localDate } from '../../api/workspace.js'
 import { getToken } from '../../utils/auth.js'
 import PracticeReview from '../../components/PracticeReview.vue'
 import StudyHeader from '../../components/StudyHeader.vue'
 import StudySelect from '../../components/StudySelect.vue'
-import { practiceRecordTabs, returnToCoursePractice } from '../../utils/study-ui.js'
+import { navigate, practiceRecordTabs, returnToCoursePractice } from '../../utils/study-ui.js'
 
 const emptyNotes = {
   practice: '本课程暂无作答记录。完成一次课后练习后会显示。',
-  wrong: '本课程暂无错题。最近一次作答正确的题目会从这里移除。'
+  wrong: '本课程暂无课后练习错题。答对后会从这里移除。'
 }
 const session = shallowRef(null)
+const studyTools = ref(false)
 const tab = ref('practice')
 const courseId = ref('')
 const query = ref('')
@@ -160,6 +165,7 @@ async function load() {
   if (!courseId.value || loading.value) return
   const sequence = ++loadSequence
   loading.value = true
+  studyTools.value = false
   loadError.value = ''
   ready.value = { practice: false, wrong: false }
   rowPending.value = { practice: false, wrong: false }
@@ -207,6 +213,12 @@ async function load() {
 async function loadRows(active, course, sequence, kind) {
   if (rowPending.value[kind] || ready.value[kind]) return
   rowPending.value[kind] = true
+  if (kind === 'wrong' && active.mode === 'demo') studyTools.value = true
+  if (kind === 'wrong' && active.mode === 'live') {
+    studyCapabilities(active, course).then(caps => {
+      if (sequence === loadSequence && getToken() === active.token) studyTools.value = caps.studyTools
+    }).catch(() => { /* The formal exercise records remain available without study tools. */ })
+  }
   try {
     const result = await (kind === 'practice' ? listAttempts(active, course) : listWrongQuestions(active, course))
     if (sequence !== loadSequence || (active.mode === 'live' && getToken() !== active.token)) return
@@ -256,6 +268,13 @@ function openRecord(row) {
 
 function openPractice(item) {
   returnToCoursePractice(item.courseId)
+}
+
+function openQuizBook() {
+  if (studyTools.value && session.value &&
+      (session.value.mode === 'demo' ? !getToken() : session.value.token === getToken())) {
+    navigate('/pages/courses/detail?id=' + encodeURIComponent(courseId.value) + '&tab=review&book=quiz')
+  }
 }
 
 function backWithinRecords() {

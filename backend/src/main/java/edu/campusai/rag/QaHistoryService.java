@@ -3,6 +3,7 @@ package edu.campusai.rag;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import edu.campusai.auth.DemoAccounts.Account;
 import edu.campusai.rag.QaRecordRepository.Record;
 import edu.campusai.rag.QaTypes.*;
@@ -15,6 +16,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -61,7 +63,7 @@ class QaHistoryService {
         else student(account, courseId);
         Record record = records.detail(courseId, management ? null : account.userId(), QaTypes.uuid(id, "questionId"))
                 .orElseThrow(QaHistoryService::missing);
-        Answer answer = current(courseId, decode(record));
+        Answer answer = current(courseId, decode(record).answer());
         access.read(account, courseId);
         return new Detail(record.summary(), answer);
     }
@@ -81,18 +83,45 @@ class QaHistoryService {
     Optional<AskResult> previous(Account account, long courseId, Request request) {
         if (!account.role().equals("student") || request.requestId() == null) return Optional.empty();
         return records.byRequest(courseId, account.userId(), request.requestId()).map(record -> {
-            if (!record.summary().question().equals(request.question())) {
+            Stored saved = decode(record);
+            if (!record.summary().question().equals(request.question())
+                    || !Objects.equals(saved.parentQuestionId(), request.parentQuestionId())) {
                 throw new RagException(409, "requestId 已用于其他问题");
             }
-            return new AskResult(decode(record), record.summary().questionId());
+            return new AskResult(saved.answer(), record.summary().questionId());
         });
+    }
+
+    // Resolve at most two preceding user turns on the server. Old answers and
+    // passages never enter the new evidence list or become a new model prompt.
+    List<Detail> parents(Account account, long courseId, String parentId) {
+        if (parentId == null) return List.of();
+        student(account, courseId);
+        List<Detail> turns = new ArrayList<>();
+        while (parentId != null && turns.size() < 2) {
+            Record record = records.detail(courseId, account.userId(), parentId)
+                    .orElseThrow(QaHistoryService::missing);
+            Stored saved = decode(record);
+            turns.add(0, new Detail(record.summary(), saved.answer()));
+            parentId = saved.parentQuestionId();
+        }
+        checkParents(courseId, turns);
+        return List.copyOf(turns);
+    }
+
+    void checkParents(long courseId, List<Detail> turns) {
+        for (Detail turn : turns) {
+            if ("sources_changed".equals(current(courseId, turn.result()).status())) {
+                throw new RagException(409, "上文引用的资料已变化，请重新提问。");
+            }
+        }
     }
 
     AskResult save(Account account, long courseId, Request request, Answer answer, Runnable checkAccess) {
         if (!account.role().equals("student")) return new AskResult(answer, null);
         Answer checked = current(courseId, answer);
         String id = UUID.randomUUID().toString();
-        String encoded = encode(checked);
+        String encoded = encode(checked, request.parentQuestionId());
         checkAccess.run();
         try {
             // Each insert commits before resolving a duplicate, so the winning row is visible to this request.
@@ -118,17 +147,24 @@ class QaHistoryService {
         return sources.allCurrent(courseId, referenced) ? answer : REDACTED;
     }
 
-    private Answer decode(Record record) {
+    private record Stored(Answer answer, String parentQuestionId) {}
+
+    private Stored decode(Record record) {
         try {
-            return json.readValue(record.resultJson(), Answer.class);
+            ObjectNode result = json.readValue(record.resultJson(), ObjectNode.class);
+            JsonNode parent = result.remove("parentQuestionId");
+            return new Stored(json.treeToValue(result, Answer.class), parent == null ? null : parent.textValue());
         } catch (JsonProcessingException exception) {
             throw new IllegalStateException("Unable to decode stored question result");
         }
     }
 
-    private String encode(Answer answer) {
+    private String encode(Answer answer, String parentId) {
         try {
-            return json.writeValueAsString(answer);
+            if (parentId == null) return json.writeValueAsString(answer);
+            // Keep legacy answer fields flat and the link private to storage.
+            ObjectNode result = json.valueToTree(answer);
+            return json.writeValueAsString(result.put("parentQuestionId", parentId));
         } catch (JsonProcessingException exception) {
             throw new IllegalStateException("Unable to encode question result");
         }

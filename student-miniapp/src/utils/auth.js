@@ -1,4 +1,6 @@
 // Adapted from RuoYi-App utils/auth.js (MIT). See LICENSE-RuoYi-App.
+import { expiredLoginUrl } from './review-route.js'
+
 const TokenKey = 'CampusAI-Token'
 
 export function getToken() {
@@ -16,5 +18,5 @@ export function removeToken() {
 export function expireToken(token) {
   if (!token || getToken() !== token) return
   removeToken()
-  uni.reLaunch({ url: '/pages/login/index?expired=1' })
+  uni.reLaunch({ url: expiredLoginUrl(typeof getCurrentPages === 'function' ? getCurrentPages() : []) })
 }

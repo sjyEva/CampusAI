@@ -292,7 +292,7 @@ const scenes = {
   citation: { page: 'reader', step: 3, target: '#tour-cited-passage', hint: '这是回答引用的原文。', complete: true },
   quiz: { page: 'course', tab: 'practice', step: 1, target: '#tour-quiz', hint: '选一个答案并提交。' },
   result: { page: 'course', tab: 'practice', step: 2, target: '#tour-practice-records', hint: '点练习记录，回看本次作答。' },
-  wrongTab: { page: 'records', tab: 'practice', step: 3, target: '#tour-records-wrong', hint: '切换到错题。' },
+  wrongTab: { page: 'records', tab: 'practice', step: 3, target: '#tour-records-wrong', hint: '切换到课后错题。' },
   reviewWrong: { page: 'records', tab: 'wrong', step: 3, target: '#tour-record-list', hint: '可按章节复查错题。', complete: true },
   feedbackTab: { page: 'course', step: 1, target: '#tour-tab-feedback', hint: '打开教师反馈。' },
   feedback: { page: 'course', tab: 'feedback', step: 2, target: '#tour-feedback-form', hint: '提交示例反馈，也可以先修改。' },
