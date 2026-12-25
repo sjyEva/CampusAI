@@ -60,19 +60,22 @@ class SmartRetrieval {
     boolean enabled() { return smart && model.configured(); }
 
     SearchResult search(Query query, List<Source> sources, int limit, Predicate<List<Source>> current) {
-        List<Bm25Engine.Document> documents = sources.stream()
-                .map(source -> new Bm25Engine.Document(source.chunkId(), source.text())).toList();
+        return search(query, sources, limit, current, TermMatches.EMPTY);
+    }
+
+    SearchResult search(Query query, List<Source> sources, int limit, Predicate<List<Source>> current,
+                        TermMatches vocabulary) {
         Map<String, Source> byId = sources.stream().collect(Collectors.toMap(Source::chunkId, Function.identity()));
         boolean assist = !sources.isEmpty() && enabled();
         String terms = contextualQuery(query);
         int count = assist ? Math.max(5, limit) : limit;
-        List<Bm25Engine.Hit> hits = engine.search(documents, terms, count);
+        List<Bm25Engine.Hit> hits = engine.search(vocabulary.documents(sources, terms), terms, count);
         if (assist && (hits.isEmpty() || !query.previous().isEmpty()) && canRewrite(terms)) {
             if (!current.test(List.of())) return CHANGED;
             JsonNode output = model.complete(REWRITE, query, 200);
             String proposed = output.size() == 1 ? output.path("query").textValue() : null;
             if (validRewrite(terms, proposed)) {
-                var expanded = engine.search(documents, proposed, limit);
+                var expanded = engine.search(vocabulary.documents(sources, proposed), proposed, limit);
                 if (!expanded.isEmpty()) hits = expanded;
             }
         } else if (assist && hits.size() > 1) {

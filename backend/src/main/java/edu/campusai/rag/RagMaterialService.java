@@ -35,10 +35,12 @@ public class RagMaterialService {
     private final RagChapterLinks chapters;
     private final CourseManagement courses;
     private final TransactionTemplate writeTransaction;
+    private final MaterialTerms terms;
 
     public RagMaterialService(RagAccess access, RagRepository repository, DocumentParser parser, Bm25Engine engine,
                               RagChapterLinks chapters, CourseManagement courses, PdfFirstPages firstPages,
-                              PlatformTransactionManager transactionManager) {
+                              PlatformTransactionManager transactionManager, MaterialTerms terms) {
+        this.terms = terms;
         this.access = access;
         this.repository = repository;
         this.parser = parser;
@@ -89,7 +91,7 @@ public class RagMaterialService {
 
         String id = UUID.randomUUID().toString();
         int version = 1;
-        return writeTransaction.execute(transaction -> {
+        Material saved = writeTransaction.execute(transaction -> {
             // The course lock orders this commit against concurrent course deletion.
             courses.managedForUpdate(account, courseId);
             chapters.requireChapterForWrite(courseId, chapterId);
@@ -100,6 +102,8 @@ public class RagMaterialService {
             insertChunks(id, version, parsed.chunks());
             return repository.material(courseId, id);
         });
+        terms.schedule(saved);
+        return saved;
     }
 
     @Transactional(isolation = Isolation.READ_COMMITTED)
@@ -171,7 +175,7 @@ public class RagMaterialService {
 
     private Material saveChange(Account account, long courseId, String id, Integer expectedVersion,
                                 PreparedMaterial prepared, boolean replacing) {
-        return writeTransaction.execute(transaction -> {
+        Material saved = writeTransaction.execute(transaction -> {
             access.manage(account, courseId);
             MaterialState current = repository.materialState(courseId, id, true);
             checkVersion(current.version(), expectedVersion);
@@ -198,6 +202,18 @@ public class RagMaterialService {
             repository.finish(id, parsed.status(), parsed.errorMessage());
             return repository.material(courseId, id);
         });
+        if (!replacing || prepared.parsed() != null) terms.schedule(saved);
+        return saved;
+    }
+
+    MaterialTerms.View terms(Account actor, long courseId, String id, int version) {
+        access.manage(actor, courseId);
+        Material material = repository.material(courseId, id);
+        checkVersion(material.version(), version);
+        MaterialTerms.View result = terms.describe(material);
+        access.manage(actor, courseId);
+        checkVersion(repository.materialState(courseId, id, false).version(), version);
+        return result;
     }
 
     static String parserVersion(String filename) {

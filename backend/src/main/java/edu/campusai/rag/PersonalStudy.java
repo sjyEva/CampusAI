@@ -34,9 +34,11 @@ public class PersonalStudy {
     private final RagRepository materials;
     private final Bm25Engine engine;
     private final ModelGateway model;
+    private final MaterialTerms vocabulary;
 
     public PersonalStudy(CourseRepository courses, CoursePractice practice, RagRepository materials,
-                         Bm25Engine engine, ModelGateway model) {
+                         Bm25Engine engine, ModelGateway model, MaterialTerms vocabulary) {
+        this.vocabulary = vocabulary;
         this.courses = courses;
         this.practice = practice;
         this.materials = materials;
@@ -233,13 +235,11 @@ public class PersonalStudy {
         // available even when an unusually long question exceeds the retrieval budget.
         if (query.length() > Bm25Engine.MAX_QUERY_CHARS
                 || engine.tokenize(query).stream().distinct().count() > Bm25Engine.MAX_QUERY_TERMS) return List.of();
-        var documents = new ArrayList<Bm25Engine.Document>();
+        List<Source> sources = materials.activeSources(courseId).stream()
+                .filter(s -> s.courseId() == courseId).toList();
         Map<String, Source> byId = new HashMap<>();
-        for (Source source : materials.activeSources(courseId)) {
-            if (source.courseId() != courseId) continue;
-            byId.put(source.chunkId(), source);
-            documents.add(new Bm25Engine.Document(source.chunkId(), source.text()));
-        }
+        for (Source source : sources) byId.put(source.chunkId(), source);
+        var documents = vocabulary.forSources(sources).documents(sources, query);
         return engine.search(documents, query, 3).stream().map(hit -> byId.get(hit.id())).toList();
     }
 

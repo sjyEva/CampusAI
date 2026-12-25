@@ -10,6 +10,7 @@
 | `POST /teaching-weekly` | 空对象 `{}` | 负责本课的教师或管理员获取本周共性问题，供管理端「AI 备课」选题 |
 | `GET /materials` | 可选 `chapterId` | 资料数组；学生只见 READY 且已发布资料，管理者见全部；章节必须属于当前课程 |
 | `GET /materials/{id}` | 无 | 资料状态；同上 |
+| `GET /materials/{id}/terms` | 必填正整数 `version` | 负责本课的教师或管理员查看该版的 `version / status / terms`。学生 403，不可见课程或资料 404，版本冲突 409 |
 | `POST /materials` | multipart `file`，可选 `chapterId` | 新建并同步解析；仅负责课程的教师/管理员；无效章节拒绝且不创建资料 |
 | `PATCH /materials/{id}/chapter` | `{"chapterId":102,"expectedVersion":1}`；两字段必填，`chapterId:null` 清除关联 | 同课程章节归属；仅管理者；保留资料 UUID、内容版本和引用 |
 | `PUT /materials/{id}` | multipart `file`；query `version` | 替换内容；变更后须重新发布；仅管理者 |
@@ -189,3 +190,7 @@ PPT/PPTX 使用 `slideNumber`（原文件实际从 1 开始的幻灯片序号）
 上传、文件替换和重处理的服务入口需要在外层数据库事务之外调用。后端在锁外准备文件和解析结果，再用短 READ_COMMITTED 事务核对权限与版本并提交。发布、下架、章节关联和删除只锁定必要的元数据。旧客户端省略版本时，替换使用本次上传的文件，重处理使用提交时仍为当前版本的原件。若重处理期间文件被替换，会丢弃旧结果并重读，最多尝试三次，持续换版返回 409。显式指定版本的请求遇到换版直接返回 409。问答编排本身不持有数据库事务，模型结束后重新读取课程权限及候选资格。
 
 授权结果以最后一次校验读到的状态为准；响应一旦已交给客户端，不能撤回已读原文。下载/引用每次重新授权，没有永久公开 URL。历史详情按当前课程权限和资料版本复查。资料下架、替换或删除时显示 `sources_changed`，清除失效正文与引用。
+
+## 上传时的术语映射
+
+[配置与处理规则](material-terms.md)。开启 `CAMPUSAI_RAG_AUTO_TERMS` 后，上传接口仍然返回资料本身。后台提取与发布分开处理，调用方可以在上传后用上表的术语接口查看进度。每个词条含 `abbreviation`、`chinese`、`english`。状态为 `ready`（已保存）、`pending`（处理中）、`empty`（暂无结果，可重新解析）、`disabled`（未启用）、`unconfigured`（无可用模型且无存量结果）、`not_ready`（未解析成功）或 `unavailable`（存储不可用）。请继续用引用接口核对原文。

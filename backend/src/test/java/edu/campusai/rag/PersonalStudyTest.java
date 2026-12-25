@@ -79,7 +79,7 @@ class PersonalStudyTest {
                     duringGeneration.run();
                     return answer;
                 }
-            });
+            }, new MaterialTerms(null, null, null, false));
 
     @Test
     void personalPlanPrioritizesCurrentMistakesAndSpendsExactlyTheBudget() {

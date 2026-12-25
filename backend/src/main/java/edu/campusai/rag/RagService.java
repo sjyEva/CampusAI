@@ -18,14 +18,16 @@ public class RagService {
     private final SmartRetrieval retrieval;
     private final ModelGateway model;
     private final boolean studyTools;
+    private final MaterialTerms vocabulary;
 
     public RagService(RagAccess access, RagRepository repository, SmartRetrieval retrieval, ModelGateway model,
-                      @Value("${campusai.rag.study-tools:false}") boolean studyTools) {
+                      MaterialTerms vocabulary, @Value("${campusai.rag.study-tools:false}") boolean studyTools) {
         this.access = access;
         this.repository = repository;
         this.retrieval = retrieval;
         this.model = model;
         this.studyTools = studyTools;
+        this.vocabulary = vocabulary;
     }
 
     public SearchResult search(Account account, long courseId, String question, int limit) {
@@ -42,7 +44,7 @@ public class RagService {
             return retrieval.search(query, sources, limit, candidates -> {
                 check.run();
                 return repository.allCurrent(courseId, candidates);
-            });
+            }, vocabulary.forSources(sources));
         } catch (IllegalArgumentException ex) {
             throw new RagException(400, ex.getMessage());
         }

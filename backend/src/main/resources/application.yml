@@ -42,6 +42,7 @@ campusai:
     parallelism: ${CAMPUSAI_OFFICE_PREVIEW_PARALLELISM:1}
   rag:
     study-tools: ${CAMPUSAI_RAG_STUDY_TOOLS:false}
+    auto-terms: ${CAMPUSAI_RAG_AUTO_TERMS:false}
     smart-retrieval: ${CAMPUSAI_RAG_SMART_RETRIEVAL:false}
     minimum-coverage: ${CAMPUSAI_RAG_MINIMUM_COVERAGE:0.5}
     model:

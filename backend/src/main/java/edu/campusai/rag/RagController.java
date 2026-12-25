@@ -95,6 +95,12 @@ public class RagController {
         return ok(materials.replace(account, courseId, id, file.getOriginalFilename(), bytes(file), version));
     }
 
+    @GetMapping("/materials/{id}/terms")
+    public ApiResult terms(Authentication principal, @PathVariable long courseId, @PathVariable String id,
+                           @RequestParam int version) {
+        return ok(materials.terms(account(principal), courseId, id, version));
+    }
+
     @PostMapping("/materials/{id}/reprocess")
     public ApiResult reprocess(Authentication principal, @PathVariable long courseId, @PathVariable String id,
                                @RequestParam(required = false) Integer version) {

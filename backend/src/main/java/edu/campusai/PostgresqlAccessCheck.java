@@ -34,7 +34,8 @@ final class PostgresqlAccessCheck implements InitializingBean {
                     ('rag_chunk_location',         'SELECT,INSERT'),
                     ('rag_material',               'SELECT,INSERT,UPDATE,DELETE'),
                     ('rag_material_chapter',       'SELECT,INSERT,DELETE'),
-                    ('rag_material_first_page',    'SELECT,INSERT,DELETE')
+                    ('rag_material_first_page',    'SELECT,INSERT,DELETE'),
+                    ('rag_material_terms',         'SELECT,INSERT')
             ), checks AS (
                 SELECT CASE
                     WHEN ns.oid IS NULL THEN 'schema campusai is missing'
@@ -49,22 +50,27 @@ final class PostgresqlAccessCheck implements InitializingBean {
                     ON tbl.relnamespace = ns.oid AND tbl.relname = req.table_name AND tbl.relkind IN ('r', 'p')
                 CROSS JOIN LATERAL pg_catalog.unnest(pg_catalog.string_to_array(req.privileges, ','))
                     AS needed(privilege)
-                WHERE req.table_name <> 'campus_study_memory' OR :memoryEnabled
+                WHERE (req.table_name <> 'campus_study_memory' OR :memoryEnabled)
+                  AND (req.table_name <> 'rag_material_terms' OR :termsEnabled)
             )
             SELECT DISTINCT problem FROM checks WHERE problem IS NOT NULL ORDER BY problem
             """;
 
     private final JdbcClient jdbc;
     private final boolean studyTools;
+    private final boolean autoTerms;
 
-    PostgresqlAccessCheck(JdbcClient jdbc, @Value("${campusai.rag.study-tools:false}") boolean studyTools) {
+    PostgresqlAccessCheck(JdbcClient jdbc, @Value("${campusai.rag.study-tools:false}") boolean studyTools,
+                          @Value("${campusai.rag.auto-terms:false}") boolean autoTerms) {
         this.jdbc = jdbc;
         this.studyTools = studyTools;
+        this.autoTerms = autoTerms;
     }
 
     @Override
     public void afterPropertiesSet() {
-        var problems = jdbc.sql(CHECK_SQL).param("memoryEnabled", studyTools).query(String.class).list();
+        var problems = jdbc.sql(CHECK_SQL).param("memoryEnabled", studyTools)
+                .param("termsEnabled", autoTerms).query(String.class).list();
         if (!problems.isEmpty()) {
             throw new IllegalStateException("PostgreSQL startup check failed: " + String.join("; ", problems)
                     + ". Verify CAMPUSAI_JDBC_USERNAME and apply any missing database migrations separately.");

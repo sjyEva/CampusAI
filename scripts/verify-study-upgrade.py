@@ -1,4 +1,4 @@
-"""Replay the 18-table to 19-table study upgrade with synthetic data on loopback only."""
+"""Replay the 18-table upgrade for study memory and material terms on loopback only."""
 import argparse
 import os
 import re
@@ -11,6 +11,7 @@ ROOT = Path(__file__).resolve().parents[1]
 RES = ROOT / "backend/src/main/resources"
 PG = runpy.run_path(str(ROOT / "scripts/verify-postgres-runtime.py"))
 MIGRATE = (ROOT / "backend/deploy/postgresql-study-memory.sql").read_text(encoding="utf-8")
+MIGRATE_TERMS = (ROOT / "backend/deploy/postgresql-material-terms.sql").read_text(encoding="utf-8")
 RAG = "/campusai/courses/2/rag/"
 OWNER = PG["OWNER"]
 
@@ -47,10 +48,11 @@ def verify(work, jar):
             "CREATE ROLE anon; CREATE ROLE authenticated;", admin=True)
         baseline = (RES / "db/postgresql/schema.sql").read_text(encoding="utf-8")
         # Reconstruct the pre-feature schema, never seed or copy a shared database.
-        baseline, removed = re.subn(r"CREATE TABLE IF NOT EXISTS campus_study_memory \(.*?\n\);",
-                                    "", baseline, flags=re.S)
+        baseline, removed = re.subn(
+            r"CREATE TABLE IF NOT EXISTS (?:campus_study_memory|rag_material_terms) \(.*?\n\);",
+            "", baseline, flags=re.S)
         tables = re.findall(r"CREATE TABLE IF NOT EXISTS (\w+) ", baseline)
-        assert removed == 1 and len(tables) == 18
+        assert removed == 2 and len(tables) == 18
         sql(baseline)
         sql("""
             INSERT INTO campus_course VALUES(2,'SE101','软件工程','本地验证','teacher');
@@ -77,13 +79,27 @@ def verify(work, jar):
         sql("CREATE TABLE campus_study_memory (placeholder int); INSERT INTO campus_study_memory VALUES(11);")
         sql(MIGRATE, expected_error="Incompatible campus_study_memory")
         assert sql("SELECT placeholder FROM campus_study_memory") == "11"
-        sql("ALTER TABLE campus_study_memory RENAME TO incompatible_local_fixture")
-        print("PASS incompatible table rejected and preserved")
+        sql(f"CREATE SCHEMA fixtures AUTHORIZATION {OWNER}", admin=True)
+        sql("ALTER TABLE campus_study_memory SET SCHEMA fixtures")
+        # A structurally similar relation without cascading deletion is unsafe.
+        sql("""
+            CREATE TABLE rag_material_terms (
+                first_chunk_id VARCHAR(36) PRIMARY KEY REFERENCES rag_chunk(id),
+                terms_json TEXT NOT NULL
+            );
+            INSERT INTO rag_material_terms SELECT id, '[]' FROM rag_chunk;
+        """)
+        sql(MIGRATE_TERMS, expected_error="Incompatible rag_material_terms")
+        assert sql("SELECT terms_json FROM rag_material_terms") == "[]"
+        # Remove the deliberate NO ACTION reference before testing real cascades.
+        sql("ALTER TABLE rag_material_terms SET SCHEMA fixtures; DELETE FROM fixtures.rag_material_terms;")
+        print("PASS incompatible memory and non-cascading terms tables rejected and preserved")
         password = secrets.token_urlsafe(24)
         app = {**tools, "CAMPUSAI_ADDRESS": "127.0.0.1", "CAMPUSAI_JDBC_USERNAME": OWNER,
                "CAMPUSAI_JDBC_URL": f"jdbc:postgresql://127.0.0.1:{port}/postgres", "CAMPUSAI_JDBC_PASSWORD": "",
                "SPRING_PROFILES_ACTIVE": "postgresql", "SPRING_SQL_INIT_MODE": "never",
-               "CAMPUSAI_DEV_PASSWORD": password, "CAMPUSAI_RAG_STUDY_TOOLS": "false"}
+               "CAMPUSAI_DEV_PASSWORD": password, "CAMPUSAI_RAG_STUDY_TOOLS": "false",
+               "CAMPUSAI_RAG_AUTO_TERMS": "false"}
         def request(url, token, path, body=None):
             reply = PG["http"](url, RAG + path, body, token)
             assert reply["code"] == 200, (path, reply.get("code"), reply.get("msg"))
@@ -95,7 +111,7 @@ def verify(work, jar):
             teacher = PG["token"](url, "teacher", password)
             assert not request(url, student, "capabilities").get("studyTools")
             assert request(url, teacher, "teaching-weekly", {})["topics"][0]["people"] == 3
-        print("PASS old schema without memory, teacher weekly independent of student switch")
+        print("PASS old schema without memory or terms, teacher weekly independent of student switch")
         app["CAMPUSAI_RAG_STUDY_TOOLS"] = "true"
         PG["expect_start"](jar, app, work / "missing.log", ("campus_study_memory is missing",))
         print("PASS enabling before migration rejected")
@@ -103,7 +119,30 @@ def verify(work, jar):
         sql(MIGRATE)
         assert sql("SELECT count(*) FROM campus_study_memory") == "0"
         assert before == snapshot()
-        print("PASS first migration, original 18 tables identical")
+        print("PASS memory migration, original 18 tables identical")
+        app["CAMPUSAI_RAG_AUTO_TERMS"] = "true"
+        PG["expect_start"](jar, app, work / "missing-terms.log", ("rag_material_terms is missing",))
+        # Use a separate DDL owner to verify the runtime grants, not just object ownership.
+        sql(MIGRATE_TERMS, admin=True)
+        assert sql("SELECT count(*) FROM rag_material_terms") == "0"
+        assert sql("SELECT count(*) FROM pg_tables WHERE schemaname='campusai'") == "20"
+        assert before == snapshot()
+        sql("GRANT SELECT (terms_json) ON rag_material_terms TO anon", admin=True)
+        sql(MIGRATE_TERMS, admin=True, expected_error="Unexpected client privileges")
+        sql("REVOKE SELECT (terms_json) ON rag_material_terms FROM anon", admin=True)
+        assert sql("""
+            SELECT has_table_privilege('rag_material_terms', 'SELECT')
+               AND has_table_privilege('rag_material_terms', 'INSERT')
+               AND NOT has_table_privilege('rag_material_terms', 'UPDATE,DELETE')
+        """) == "t"
+        sql("""INSERT INTO rag_material_terms
+               SELECT id, '[{"abbreviation":"RT","chinese":"回归测试","english":"Regression Testing"}]'
+               FROM rag_chunk""")
+        aliases = sql("SELECT first_chunk_id, terms_json FROM rag_material_terms")
+        assert "回归测试" in aliases
+        for table in ("rag_chunk", "rag_material"):
+            assert sql(f"BEGIN; DELETE FROM {table}; SELECT count(*) FROM rag_material_terms; ROLLBACK;") == "0"
+        print("PASS terms migration, runtime grants, client privilege rejection and both cascades")
         with PG["java_backend"](jar, app, work / "enabled.log") as (proc, url):
             assert PG["outcome"](proc, url) == "ready"
             student = PG["token"](url, "student", password)
@@ -117,6 +156,8 @@ def verify(work, jar):
             assert not request(url, other, "study/memory", {"action":"read"})["items"]
         print("PASS student capabilities, notes, quiz, memory, student isolation")
         sql(MIGRATE)
+        sql(MIGRATE_TERMS, admin=True)
+        assert sql("SELECT first_chunk_id, terms_json FROM rag_material_terms") == aliases
         assert before == snapshot()
         with PG["java_backend"](jar, app, work / "restart.log") as (proc, url):
             assert PG["outcome"](proc, url) == "ready"
@@ -125,7 +166,7 @@ def verify(work, jar):
             teacher = PG["token"](url, "teacher", password)
             assert request(url, teacher, "teaching-weekly", {})["topics"][0]["people"] == 3
         assert before == snapshot()
-        print("PASS second migration and restart, original 18 tables identical, saved memory and teacher topics preserved")
+        print("PASS repeated migrations and restart, original 18 tables, terms, memory and teacher topics preserved")
     finally:
         subprocess.run(ctl + ["-m","fast","stop"], env=tools, check=True, stdout=subprocess.DEVNULL)
 
