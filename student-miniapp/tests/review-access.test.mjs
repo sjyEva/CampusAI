@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { beforeEach, test } from 'node:test'
-import { setToken } from '../src/utils/auth.js'
-import { reviewDestination, reviewLoginUrl, reviewTool, expiredLoginUrl } from '../src/utils/review-route.js'
+import { expireToken, setToken } from '../src/utils/auth.js'
+import { reviewDestination, reviewLoginUrl, reviewTool, expiredLoginUrl, syncReviewRoute } from '../src/utils/review-route.js'
 import { studentSession } from '../src/api/session.js'
 import { studyCapabilities, studyCourse, studyChapters } from '../src/api/study.js'
 import { requestReview, reviewNoteDraft, saveReviewNotes } from '../src/api/review.js'
@@ -73,6 +73,51 @@ test('login only restores a supported review tab inside the enrolled course list
   assert.equal(reviewDestination({ reviewCourse: '2', tool: '//other' }, [{ id: 2 }]),
     '/pages/courses/detail?id=2&tab=review&tool=notes')
   assert.equal(expiredLoginUrl([]), '/pages/login/index?expired=1')
+})
+
+test('switching review tools replaces the current H5 route and resumes the visible tool after a 401 or refresh', t => {
+  const replaced = []
+  const history = {
+    location: '/pages/courses/detail?id=2',
+    replace(url) { this.location = url; replaced.push(url) }
+  }
+  const page = { route: 'pages/courses/detail', options: { id: '2' }, $router: { options: { history } } }
+  globalThis.getCurrentPages = () => [page]
+  t.after(() => { delete globalThis.getCurrentPages })
+  syncReviewRoute(2, 'review', 'notes')
+  syncReviewRoute(2, 'review', 'quiz')
+  syncReviewRoute(2, 'review', 'quiz')
+  assert.deepEqual(replaced, ['/pages/courses/detail?id=2&tab=review&tool=notes', '/pages/courses/detail?id=2&tab=review&tool=quiz'])
+  const query = url => Object.fromEntries(new URLSearchParams(url.split('?')[1]))
+  assert.equal(reviewTool(query(history.location)), 'quiz')
+  let redirected
+  uni.removeStorageSync = key => uni.setStorageSync(key, '')
+  uni.reLaunch = ({ url }) => { redirected = url }
+  setToken('old')
+  expireToken('old')
+  assert.equal(redirected, '/pages/login/index?expired=1&reviewCourse=2&tool=quiz')
+  assert.equal(reviewDestination(query(redirected), [{ id: 2 }]), history.location)
+  assert.equal(reviewDestination(query(redirected), [{ id: 3 }]), '/pages/courses/index')
+  syncReviewRoute(2, 'review', 'mistakes')
+  assert.equal(history.location, '/pages/courses/detail?id=2&tab=review&book=quiz')
+  syncReviewRoute(2, 'practice')
+  assert.equal(history.location, '/pages/courses/detail?id=2&tab=practice')
+  assert.equal(expiredLoginUrl([page]), '/pages/login/index?expired=1')
+})
+
+test('a review deep link can change or exit without a web router, scoped to the current page', () => {
+  const options = Object.freeze({ id: '5', tab: 'review', book: 'quiz' })
+  const page = { $page: { route: '/pages/courses/detail', options } }
+  const pages = [page]
+  syncReviewRoute(5, 'review', 'plan', pages)
+  assert.equal(expiredLoginUrl(pages), '/pages/login/index?expired=1&reviewCourse=5&tool=plan')
+  assert.equal(expiredLoginUrl([{ ...page }]), '/pages/login/index?expired=1&reviewCourse=5&tool=mistakes')
+  assert.equal(expiredLoginUrl([page, { route: 'pages/library/reader' }]), '/pages/login/index?expired=1')
+  syncReviewRoute(5, 'materials', undefined, pages)
+  syncReviewRoute(6, 'review', 'quiz', pages)
+  assert.equal(expiredLoginUrl(pages), '/pages/login/index?expired=1')
+  syncReviewRoute(5, 'review', 'quiz&text=private', pages)
+  assert.equal(expiredLoginUrl(pages), '/pages/login/index?expired=1&reviewCourse=5&tool=notes')
 })
 
 test('reconnect can recover immediately after an unavailable course capability', async () => {

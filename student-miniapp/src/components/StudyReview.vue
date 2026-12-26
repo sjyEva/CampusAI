@@ -232,7 +232,7 @@ const props = defineProps({
   materials: { type: Array, required: true }, materialsPending: Boolean, materialsError: String,
   initialQuestion: Object, initialTool: String, active: { type: Boolean, default: true }
 })
-const emit = defineEmits(['chapter', 'retry', 'saved', 'memory', 'practice'])
+const emit = defineEmits(['chapter', 'retry', 'saved', 'memory', 'practice', 'tool'])
 const demo = computed(() => props.session.mode === 'demo')
 const memory = inject(memoryKey, null)
 const tools = [
@@ -674,6 +674,7 @@ function back() {
 
 defineExpose({ back })
 if (!props.initialQuestion && tools.some(item => item.id === props.initialTool)) choose(props.initialTool)
+watch(mode, tool => emit('tool', tool))
 watch(() => props.initialQuestion, item => {
   if (!item) return
   reset()

@@ -96,7 +96,7 @@
         </view>
       </template>
       <StudyReview v-else-if="tab === 'review' && (session.mode === 'demo' || studyTools)" ref="review" :active="pageActive"
-        :initial-tool="initialTool"
+        :initial-tool="initialTool" @tool="selectReviewTool"
         :key="session.owner + ':' + course.id"
         :session="session" :course="course" :chapters="chapterOptions" :chapter-index="chapterIndex"
         :materials="reviewMaterials" :materials-pending="materialsPending" :materials-error="materialsError"
@@ -150,7 +150,7 @@ import { courseFavoriteState, refreshCourseFavorites, saveStudyFavorite, studyFa
 import { studentSession } from '../../api/session.js'
 import { newId } from '../../utils/files.js'
 import { getToken } from '../../utils/auth.js'
-import { reviewTool } from '../../utils/review-route.js'
+import { reviewTool, syncReviewRoute } from '../../utils/review-route.js'
 import { materialUrl, searchCourseMaterials, sourceLocation, studyCapabilities, studyChapters, studyCourse, studyMaterials } from '../../api/study.js'
 import { feedbackKinds, getWorkspace, localDate, readingProgress, sameReadingMaterial, submitFeedback } from '../../api/workspace.js'
 import { courseTabs, markUsageGuideSeen, navigate, needsUsageGuide, newEntry, queueUsageGuideHomeStep, readEntry, tell } from '../../utils/study-ui.js'
@@ -452,7 +452,16 @@ function notesSaved() {
   if (!sessionChanged()) workspace.value = getWorkspace(session.value)
 }
 
+function selectReviewTool(tool) {
+  if (tab.value !== 'review' || !pageActive.value || sessionChanged()) return
+  initialTool.value = tool
+  syncReviewRoute(courseId.value, 'review', tool)
+}
+
 function selectTab(id) {
+  if (course.value && pageActive.value && !sessionChanged() && (id === 'review' || tab.value === 'review')) {
+    syncReviewRoute(courseId.value, id, initialTool.value)
+  }
   if (id !== 'review') {
     initialTool.value = 'notes'
     noteQuestion.value = null

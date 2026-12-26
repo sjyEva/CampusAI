@@ -103,6 +103,17 @@ function mount(t, component, startView = 'chat', initial = {}) {
   }
 }
 
+test('changing a review tool reports only its route name, including a return to notes from chat', async t => {
+  const changes = []
+  const ui = mount(t, null, 'chat', { onTool: (...args) => changes.push(args) })
+  await ui.tap('自测')
+  await ui.tap('错题精练')
+  await ui.tap('计划')
+  ui.state.initialQuestion = { id: 'private-id', question: '私人问题' }
+  await settle()
+  assert.deepEqual(changes, [['quiz'], ['mistakes'], ['plan'], ['notes']])
+})
+
 test('there is one default notes tool and a late outline cannot replace a new tool', async t => {
   const ui = mount(t)
   assert.ok(ui.button('复习笔记'))
