@@ -145,6 +145,17 @@ function demoSources(course) {
   return notes
 }
 
+// Use the same source IDs and versions as the demo reader. File format previews
+// have no course text and must not be used to generate study questions.
+export function demoReviewSources(session, courseId, { chapterId, materialId } = {}) {
+  if (session.mode !== 'demo' || session.owner !== 'demo' || session.token || getToken()) {
+    throw new Error('登录状态已变化，请重新进入课程')
+  }
+  return demoSources(demoCourse(session, courseId)).filter(source => source.chapterId &&
+    (chapterId == null || source.chapterId === chapterId) &&
+    (materialId == null || source.materialId === materialId))
+}
+
 export function exampleQuestions(session, course) {
   if (session.mode !== 'demo') return []
   return [demoCourse(session, course.id).prompt, citationPrompt, demoRecoveryPrompt]
@@ -165,6 +176,7 @@ export async function searchCourseMaterials(session, course, keyword) {
 }
 
 export function answerStatusLabel({ status, reason }) {
+  if (status === 'personal_memory') return '来自本课学习记忆 · 仅自己可见'
   if (status === 'retrieval_only') {
     const reasons = { unconfigured: '模型未配置', timeout: '模型响应超时', provider_error: '模型服务异常', interrupted: '模型响应中断',
       invalid_response: '模型响应未通过校验', invalid_citation: '模型引用未通过校验' }
@@ -173,7 +185,7 @@ export function answerStatusLabel({ status, reason }) {
   return ({ demo: '模拟回答', generated: '已生成回答', no_evidence: '未找到依据', sources_changed: '资料已变更' })[status] || '课程问答'
 }
 
-export async function studyAnswer(session, course, question, requestId) {
+export async function studyAnswer(session, course, question, requestId, parentQuestionId, useMemory = false) {
   if (session.mode === 'demo') {
     const sample = demoCourse(session, course.id)
     const sources = demoSources(sample)
@@ -192,30 +204,41 @@ export async function studyAnswer(session, course, question, requestId) {
     return { status: 'no_evidence', answer: '演示资料未找到相关依据，可尝试示例问题。', sources: [] }
   }
   const path = coursePath(course.id)
-  const timeout = await answerTimeout(session, course.id)
-  const { data } = await studentRequest(session, { url: path + '/ask', method: 'POST', data: { question, requestId }, timeout })
+  const { timeout, studyTools } = await studyCapabilities(session, course.id)
+  if (parentQuestionId && !studyTools) throw new Error('当前服务不支持追问，请取消追问后重新提问')
+  const body = { question, requestId }
+  if (studyTools && useMemory === true) body.useMemory = true
+  if (parentQuestionId) body.parentQuestionId = parentQuestionId
+  const { data } = await studentRequest(session, { url: path + '/ask', method: 'POST', data: body, timeout })
   return normalizeStudyAnswer(data)
 }
 
-async function answerTimeout(session, courseId) {
+export async function studyCapabilities(session, courseId, { fresh = false } = {}) {
+  const defaults = { timeout: 75000, studyTools: false, capabilitiesLoaded: false }
+  if (session.mode !== 'live') return defaults
+  if (!session.token || session.token !== getToken()) throw new Error('登录状态已变化，请重新登录')
   if (capabilityToken !== session.token) {
     capabilityToken = session.token
     capabilities.clear()
   }
   const key = String(courseId)
   const cached = capabilities.get(key)
-  if (cached && cached.expiresAt > Date.now()) return cached.timeout
+  if (!fresh && cached && cached.expiresAt > Date.now()) return cached
   try {
     const { data } = await studentRequest(session, { url: coursePath(courseId) + '/capabilities', timeout: 5000, dedupe: true })
-    if (Number.isFinite(data?.answerTimeoutSeconds) && data.answerTimeoutSeconds > 0) {
-      const timeout = data.answerTimeoutSeconds * 1000
-      if (capabilityToken === session.token) capabilities.set(key, { timeout, expiresAt: Date.now() + capabilitiesLifetime })
-      return timeout
-    }
+    // Older servers and servers with the feature disabled both omit studyTools.
+    // A failed request must not be mistaken for a valid response from either.
+    if (typeof data?.studyTools !== 'boolean' && typeof data?.generationConfigured !== 'boolean' &&
+        !Number.isFinite(data?.answerTimeoutSeconds)) return defaults
+    const timeout = Number.isFinite(data?.answerTimeoutSeconds) && data.answerTimeoutSeconds > 0
+      ? data.answerTimeoutSeconds * 1000 : defaults.timeout
+    const result = { timeout, studyTools: data.studyTools === true, capabilitiesLoaded: true, expiresAt: Date.now() + capabilitiesLifetime }
+    if (capabilityToken === session.token) capabilities.set(key, result)
+    return result
   } catch (error) {
     if (error.code === 401 || error.code === 403) throw error
   }
-  return 75000
+  return defaults
 }
 
 export function normalizeStudyAnswer(data) {

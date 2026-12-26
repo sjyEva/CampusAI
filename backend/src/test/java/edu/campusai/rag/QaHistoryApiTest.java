@@ -4,10 +4,12 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import edu.campusai.auth.Accounts;
+import edu.campusai.auth.SessionTokens;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.test.autoconfigure.web.servlet.MockMvcPrint;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
@@ -38,7 +40,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
         "campusai.dev-password=QaTest-Password",
         "campusai.rag.model.base-url=", "campusai.rag.model.name="
 })
-@AutoConfigureMockMvc
+// The default result printer iterates headers while the SSE writer is still updating them.
+@AutoConfigureMockMvc(print = MockMvcPrint.NONE)
 class QaHistoryApiTest {
     private static final String COURSE = "/campusai/courses/1";
     private static final String HISTORY = COURSE + "/qa/history";
@@ -52,6 +55,8 @@ class QaHistoryApiTest {
     @Autowired FeedbackRaceRepository records;
     @Autowired Accounts accounts;
     @Autowired RagMaterialService materials;
+    @Autowired RagAsk questions;
+    @Autowired SessionTokens sessions;
     private String student;
     private String student2;
     private String teacher;
@@ -132,6 +137,103 @@ class QaHistoryApiTest {
         } finally {
             workers.shutdownNow();
         }
+    }
+
+    @Test
+    void followsOnlyAnExplicitTurnAndReplaysTheSameParentAcrossStreamAndSync() throws Exception {
+        var owner = accounts.find("teacher");
+        String material = materials.upload(owner, 1, "follow.txt", ORIGINAL.getBytes(StandardCharsets.UTF_8)).id();
+        materials.publish(owner, 1, material, true, 1);
+        String parent = ask(student, "残差连接", null, 200).path("questionId").asText();
+        assertEquals("no_evidence", ask(student, "为什么呢", null, 200).path("status").asText());
+
+        String key = UUID.randomUUID().toString();
+        ObjectNode follow = json.createObjectNode().put("question", "为什么呢")
+                .put("requestId", key).put("parentQuestionId", parent);
+        JsonNode answer = stream(student, follow.toString());
+        assertEquals("retrieval_only", answer.path("status").asText());
+        assertEquals(ORIGINAL, answer.at("/evidence/0/source/text").asText());
+        String id = answer.path("questionId").asText();
+        JsonNode detail = call(get(HISTORY + "/" + id), student, 200);
+        assertEquals("为什么呢", detail.path("question").asText());
+        assertFalse(detail.path("result").has("parentQuestionId"));
+        assertEquals(answer, follow(student, 1, follow, 200));
+        ask(student, "为什么呢", json.writeValueAsString(key), 409);
+        follow(student, 1, follow.deepCopy().put("parentQuestionId", id), 409);
+
+        ObjectNode next = json.createObjectNode().put("question", "如何").put("parentQuestionId", id);
+        assertEquals(ORIGINAL, follow(student, 1, next, 200).at("/evidence/0/source/text").asText());
+        materials.publish(owner, 1, material, false, 1);
+        follow(student, 1, next, 409);
+        assertEquals("sources_changed", follow(student, 1, follow, 200).path("status").asText());
+    }
+
+    @Test
+    void parentReplacedAfterStreamPreparationCannotPublishDeltasOrSaveAChild() throws Exception {
+        var owner = accounts.find("teacher");
+        String material = materials.upload(owner, 1, "follow.txt", ORIGINAL.getBytes(StandardCharsets.UTF_8)).id();
+        materials.publish(owner, 1, material, true, 1);
+        String id = ask(student, "残差连接", null, 200).path("questionId").asText();
+        ObjectNode child = json.createObjectNode().put("question", "为什么呢")
+                .put("parentQuestionId", id).put("requestId", UUID.randomUUID().toString());
+        var prepared = questions.prepare(sessions.authenticate(student), student, 1,
+                json.treeToValue(child, QaTypes.Question.class));
+        materials.replace(owner, 1, material, "follow.txt", "残差连接新版。".getBytes(StandardCharsets.UTF_8), 1);
+        materials.publish(owner, 1, material, true, 2);
+        var changed = assertThrows(RagException.class, () -> questions.stream(prepared,
+                ignored -> {}, text -> fail("stale stream produced output"),
+                new ModelGateway.StreamCancellation(), () -> {}));
+        assertEquals(409, changed.code());
+        follow(student, 1, child, 409);
+        assertEquals(1, call(get(HISTORY), student, 200).path("total").asInt());
+    }
+
+    @Test
+    void nestedRetriesKeepTheirBranchAndUseAtMostTwoPriorQuestions() throws Exception {
+        String root = ask(student, "第一轮原题", null, 200).path("questionId").asText();
+        ObjectNode second = json.createObjectNode().put("question", "第二轮")
+                .put("parentQuestionId", root).put("requestId", UUID.randomUUID().toString());
+        JsonNode b = follow(student, 1, second, 200);
+        ObjectNode third = json.createObjectNode().put("question", "第三轮")
+                .put("parentQuestionId", b.path("questionId").asText()).put("requestId", UUID.randomUUID().toString());
+        JsonNode c = stream(student, third.toString());
+        assertEquals(c, follow(student, 1, third, 200));
+        assertEquals(b, stream(student, second.toString()));
+        follow(student, 1, third.deepCopy().put("parentQuestionId", root), 409);
+        ObjectNode fourth = json.createObjectNode().put("question", "第四轮")
+                .put("parentQuestionId", c.path("questionId").asText()).put("requestId", UUID.randomUUID().toString());
+        var prepared = questions.prepare(sessions.authenticate(student), student, 1,
+                json.treeToValue(fourth, QaTypes.Question.class));
+        assertEquals(java.util.List.of("第二轮", "第三轮"), prepared.query().previous());
+        assertFalse(prepared.query().generationQuestion().contains("第一轮原题"));
+        assertEquals(3, call(get(HISTORY), student, 200).path("total").asInt());
+    }
+
+    @Test
+    void rejectsForeignOrInvalidParentsBeforeStartingTheStream() throws Exception {
+        String id = ask(student, "仅本人可见", null, 200).path("questionId").asText();
+        ObjectNode input = json.createObjectNode().put("question", "举个例子").put("parentQuestionId", id);
+        follow(student2, 1, input, 404);
+        follow(teacher, 1, input, 403);
+        call(post(COURSE + "/rag/ask/stream").accept(MediaType.TEXT_EVENT_STREAM)
+                .contentType(MediaType.APPLICATION_JSON).content(input.toString()), student2, 404);
+        int added = jdbc.sql("INSERT INTO campus_course_enrollment(course_id,student_username) "
+                + "SELECT 2,'student' WHERE NOT EXISTS (SELECT 1 FROM campus_course_enrollment "
+                + "WHERE course_id=2 AND student_username='student')").update();
+        try {
+            follow(student, 2, input, 404);
+        } finally {
+            if (added == 1) jdbc.sql("DELETE FROM campus_course_enrollment WHERE course_id=2 AND student_username='student'").update();
+        }
+        follow(student, 1, input.put("parentQuestionId", "bad-id"), 400);
+        follow(student, 1, input.put("parentQuestionId", 123), 400);
+        follow(student, 1, input.putNull("parentQuestionId"), 400);
+        assertEquals(1, call(get(HISTORY), student, 200).path("total").asInt());
+    }
+
+    private JsonNode follow(String token, long course, ObjectNode body, int code) throws Exception {
+        return call(post("/campusai/courses/" + course + "/rag/ask")
+                .contentType(MediaType.APPLICATION_JSON).content(body.toString()), token, code);
     }
 
     @Test
@@ -315,6 +417,10 @@ class QaHistoryApiTest {
 
     private JsonNode stream(String token, String question, String key) throws Exception {
         String body = json.createObjectNode().put("question", question).put("requestId", key).toString();
+        return stream(token, body);
+    }
+
+    private JsonNode stream(String token, String body) throws Exception {
         var started = mvc.perform(post(COURSE + "/rag/ask/stream").header(HttpHeaders.AUTHORIZATION, token)
                         .accept(MediaType.TEXT_EVENT_STREAM).contentType(MediaType.APPLICATION_JSON).content(body))
                 .andExpect(request().asyncStarted()).andReturn();

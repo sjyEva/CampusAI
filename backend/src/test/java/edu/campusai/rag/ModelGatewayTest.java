@@ -437,4 +437,14 @@ class ModelGatewayTest {
         assertTrue(result.citationIds().isEmpty());
         assertTrue(result.claims().isEmpty());
     }
+
+    @Test void answerStyleAffectsOnlyTheSystemPromptAndPreservesQuotes() throws Exception {
+        reply(200, completion(List.of(claim("有助于训练深层网络。", A, "帮助训练深层网络"))));
+        var result = gateway(4).generate("残差连接的作用？", evidence(), "分步骤解释");
+        assertTrue(result.generated());
+        JsonNode messages = json.readTree(capturedBody.get()).path("messages");
+        assertTrue(messages.at("/0/content").asText().contains("分步骤解释"));
+        assertFalse(messages.at("/1/content").asText().contains("分步骤解释"));
+        assertEquals("帮助训练深层网络",result.claims().get(0).quote());
+    }
 }

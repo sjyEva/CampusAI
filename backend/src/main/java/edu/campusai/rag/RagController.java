@@ -95,6 +95,12 @@ public class RagController {
         return ok(materials.replace(account, courseId, id, file.getOriginalFilename(), bytes(file), version));
     }
 
+    @GetMapping("/materials/{id}/terms")
+    public ApiResult terms(Authentication principal, @PathVariable long courseId, @PathVariable String id,
+                           @RequestParam int version) {
+        return ok(materials.terms(account(principal), courseId, id, version));
+    }
+
     @PostMapping("/materials/{id}/reprocess")
     public ApiResult reprocess(Authentication principal, @PathVariable long courseId, @PathVariable String id,
                                @RequestParam(required = false) Integer version) {
@@ -235,8 +241,9 @@ public class RagController {
 
     @GetMapping("/search")
     public ApiResult search(Authentication principal, @PathVariable long courseId, @RequestParam String q,
+                            @RequestHeader(HttpHeaders.AUTHORIZATION) String authorization,
                             @RequestParam(defaultValue = "3") int topK) {
-        return ok(rag.search(account(principal), courseId, q, topK));
+        return ok(questions.search(principal, authorization, courseId, q, topK));
     }
 
     @GetMapping("/sources/{chunkId}")

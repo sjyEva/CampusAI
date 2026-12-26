@@ -21,7 +21,7 @@ export const courseTabs = [
 
 export const practiceRecordTabs = [
   { id: 'practice', name: '作答记录' },
-  { id: 'wrong', name: '错题' }
+  { id: 'wrong', name: '课后错题' }
 ]
 
 export function needsUsageGuide() {

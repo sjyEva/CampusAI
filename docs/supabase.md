@@ -27,6 +27,8 @@ mvn -f backend/pom.xml spring-boot:run
 
 ## 初始化和迁移
 
+在已有库启用学生智能复习前，按[学生 Web 升级说明](student-web-upgrade.md)备份、增量添加学习记忆表，并分步切换后端及 H5。教师 AI 备课沿用原表。
+
 PostgreSQL 配置默认关闭 Spring SQL 初始化。空白测试库首次初始化时，由数据库管理员先创建专用登录角色和私有 schema。
 
 ~~~sql

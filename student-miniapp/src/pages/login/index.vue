@@ -5,6 +5,7 @@
       <view class="muted subtitle">校园 AI 课程知识助手</view>
 
       <template v-if="showLoginForm">
+        <view v-if="reviewRoute" class="study-note">登录后返回已加入课程的智能复习。演示记录与个人记录分开保存。</view>
         <view class="field">
           <text>账号</text>
           <view class="study-field login-input">
@@ -59,12 +60,15 @@ import PasswordField from '../../components/PasswordField.vue'
 import { getCodeImg, login, registerStudent } from '../../api/login.js'
 import { getToken, setToken } from '../../utils/auth.js'
 import { signOut, studentSession } from '../../api/session.js'
+import { studyCourses } from '../../api/study.js'
+import { reviewDestination, reviewTool } from '../../utils/review-route.js'
 
 export default {
   components: { PasswordField },
   data() {
     return {
       showLoginForm: true,
+      reviewRoute: null,
       registering: false,
       username: '',
       password: '',
@@ -82,8 +86,11 @@ export default {
     }
   },
   onLoad(options) {
+    if (/^[1-9]\d*$/.test(options?.reviewCourse || '')) {
+      this.reviewRoute = { reviewCourse: options.reviewCourse, tool: reviewTool(options) }
+    }
     if (getToken()) {
-      uni.reLaunch({ url: '/pages/courses/index' })
+      void this.afterLogin()
       return
     }
     this.showLoginForm = options?.signedOut !== '1'
@@ -92,7 +99,24 @@ export default {
     if (this.showLoginForm) this.loadCaptcha()
   },
   methods: {
+    async afterLogin() {
+      const token = getToken()
+      let courses = []
+      if (this.reviewRoute) {
+        try {
+          courses = await studyCourses(await studentSession())
+        } catch {
+          // The course list already has its own retry and login handling.
+        }
+      }
+      if (token && token === getToken()) uni.reLaunch({ url: reviewDestination(this.reviewRoute, courses) })
+    },
     openDemo() {
+      const pages = getCurrentPages()
+      if (this.reviewRoute && pages[pages.length - 2]?.route === 'pages/courses/detail') {
+        uni.navigateBack({ delta: 1 })
+        return
+      }
       uni.reLaunch({ url: '/pages/courses/index' })
     },
     openLoginForm() {
@@ -176,7 +200,7 @@ export default {
           await signOut()
           throw error
         }
-        uni.reLaunch({ url: '/pages/courses/index' })
+        await this.afterLogin()
       } catch (error) {
         this.error = error.message
         if (this.captchaEnabled) await this.loadCaptcha(true)

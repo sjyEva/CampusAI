@@ -103,6 +103,13 @@ CREATE TABLE IF NOT EXISTS rag_chunk_location (
     FOREIGN KEY (chunk_id) REFERENCES rag_chunk(id) ON DELETE CASCADE
 );
 
+-- One alias set per parsed material. Removing its first chunk invalidates the aliases.
+CREATE TABLE IF NOT EXISTS rag_material_terms (
+    first_chunk_id VARCHAR(36) PRIMARY KEY,
+    terms_json TEXT NOT NULL,
+    FOREIGN KEY (first_chunk_id) REFERENCES rag_chunk(id) ON DELETE CASCADE
+);
+
 -- Additive week-two metadata: old materials keep their UUID, version and sources.
 -- A chapter may only be assigned through the service after checking course ownership.
 -- Chapter deletion removes its materials and questions in the same transaction.
@@ -178,4 +185,14 @@ CREATE TABLE IF NOT EXISTS campus_material_visit (
     visited_at BIGINT NOT NULL,
     PRIMARY KEY (material_id, student_username, action_type, event_id),
     FOREIGN KEY (material_id) REFERENCES rag_material(id) ON DELETE CASCADE
+);
+
+-- Private opt-in state, one bounded document per student/course. CAS revisions survive clearing.
+CREATE TABLE IF NOT EXISTS campus_study_memory (
+    course_id BIGINT NOT NULL REFERENCES campus_course(id) ON DELETE CASCADE,
+    student_user_id BIGINT NOT NULL REFERENCES campus_account(user_id) ON DELETE CASCADE,
+    revision BIGINT NOT NULL,
+    enabled BOOLEAN NOT NULL,
+    items_json TEXT NOT NULL,
+    PRIMARY KEY (course_id, student_user_id)
 );

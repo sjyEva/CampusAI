@@ -156,6 +156,21 @@ class RagStreamingIntegrationTest {
         } finally { PROVIDER.release.countDown(); }
     }
 
+    @Test void scatteredTermsDoNotStartAStreamOrCallTheModel() throws Exception {
+        var teacher = accounts.find("teacher");
+        var id = materials.upload(teacher, 1, "patterns.txt",
+                "设计模式和映射函数".getBytes(StandardCharsets.UTF_8)).id();
+        materials.publish(teacher, 1, id, true, 1);
+        PROVIDER.release.countDown();
+        try (var input = open("关系模式 函数依赖")) {
+            var events = remaining(input);
+            assertEquals(0, PROVIDER.requests.get());
+            assertFalse(events.stream().anyMatch(e -> e.name.equals("delta") || e.name.equals("error")));
+            Event done = events.stream().filter(e -> e.name.equals("done")).findFirst().orElseThrow();
+            assertEquals("no_evidence", done.data.path("status").asText());
+        }
+    }
+
     @Test void noEvidenceFinishesWithoutProviderAndAnonymousAccessIsRejected() throws Exception {
         try (var input = open("火星殖民地人口")) {
             Event done = remaining(input).stream().filter(event -> event.name.equals("done")).findFirst().orElseThrow();
