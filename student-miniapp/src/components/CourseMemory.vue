@@ -6,7 +6,7 @@
       <button v-else-if="!data" class="study-btn" @tap="memory.run('read')">重新读取学习记忆</button>
       <template v-else-if="edit">
         <view class="mem-row">
-          <text class="mem-heading">{{ edit.id ? '修改记忆' : '添加记忆' }}</text>
+          <text class="mem-heading mem-leading">{{ edit.id ? '修改记忆' : '添加记忆' }}</text>
           <button class="mem-link" :disabled="memory.busy" @tap="cancel">取消</button>
         </view>
         <view class="mem-kinds">
@@ -27,7 +27,7 @@
       </template>
       <template v-else>
         <view class="mem-row">
-          <text class="mem-heading">{{ data.enabled ? '本课记忆已开启' : data.items.length ? '本课记忆已暂停' : '本课记忆未开启' }}</text>
+          <text class="mem-heading mem-leading">{{ data.enabled ? '本课记忆已开启' : data.items.length ? '本课记忆已暂停' : '本课记忆未开启' }}</text>
           <button class="mem-pill" :class="{ chosen: !data.enabled }" :disabled="memory.busy" @tap="toggle">
             {{ data.enabled ? '暂停' : data.items.length ? '恢复记忆' : '开启记忆' }}
           </button>
@@ -42,25 +42,25 @@
             <view class="mem-value">{{ display(item) }}</view>
             <view v-if="replaces(item)" class="mem-info">确认后将替换当前的{{ label(item) }}。</view>
             <view class="mem-row">
-              <button class="mem-link" :disabled="memory.busy" @tap="memory.dismiss(item)">忽略</button>
+              <button class="mem-link mem-leading" :disabled="memory.busy" @tap="memory.dismiss(item)">忽略</button>
               <button class="mem-pill chosen" :disabled="memory.busy" @tap="memory.confirm(item)">确认记住</button>
             </view>
           </view>
         </view>
         <view class="mem-row">
-          <text class="mem-heading">已记住 · {{ data.items.length }}</text>
+          <text class="mem-heading mem-leading">已记住 · {{ data.items.length }}</text>
           <button v-if="data.enabled" class="mem-link" :disabled="memory.busy" @tap="start()">＋ 添加记忆</button>
         </view>
         <view v-if="data.enabled && !data.items.length" class="mem-info">添加目标、每日时长或考试日期后，新对话会显示摘要，制定计划时也会自动填入。</view>
         <view v-for="item in data.items" :key="item.id" class="mem-card">
           <view class="mem-row">
-            <text class="mem-label">{{ label(item) }}</text>
+            <text class="mem-label mem-leading">{{ label(item) }}</text>
             <text v-if="item.state === 'review'" class="mem-flag">待复习</text>
             <text v-if="item.state === 'verified'" class="mem-flag done">最近自测答对</text>
           </view>
           <view class="mem-value">{{ display(item) }}</view>
           <view class="mem-row">
-            <text class="mem-info">{{ item.source }} · {{ localDate(item.updatedAt) }}</text>
+            <text class="mem-info mem-leading">{{ item.source }} · {{ localDate(item.updatedAt) }}</text>
             <button v-if="data.enabled" class="mem-link" :disabled="memory.busy" @tap="start(item)">修改</button>
             <button class="mem-link danger" :disabled="memory.busy" @tap="remove(item)">删除</button>
           </view>
@@ -149,7 +149,6 @@ defineExpose({ back })
 .memory-box, .mem-section { display: flex; flex-direction: column; gap: 11px; }
 .memory-box { padding: 9px 3px 20px; overflow-wrap: anywhere; }
 .mem-row, .mem-kinds { display: flex; align-items: center; gap: 8px; }
-.mem-row > :first-child { margin-right: auto; }
 .mem-kinds { flex-wrap: wrap; }
 .mem-heading, .mem-value { color: #24272c; font-size: 15px; line-height: 1.5; }
 .mem-heading { font-weight: 650; }
@@ -165,6 +164,7 @@ defineExpose({ back })
 }
 .mem-link::after, .mem-pill::after { border: 0; }
 .mem-link.danger { color: #a33727; }
+.mem-leading { margin-right: auto; }
 .mem-pill { padding: 6px 11px; background: #ebeff4; border-radius: 9px; }
 .mem-pill.chosen { color: white; background: #282623; }
 .mem-text { box-sizing: border-box; width: 100%; height: 104px; padding: 10px; border-radius: 10px; border: 1px solid #d4d9df; font-size: 15px; line-height: 1.6; }
