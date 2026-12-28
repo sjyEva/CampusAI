@@ -3,7 +3,7 @@
   <StudyHeader back reader title="资料预览" :show-profile="false" :before-back="backWithinReader"
     :fallback="readerFallback" />
   <!-- #endif -->
-  <view class="study-page study-reader" :class="{ 'with-assistant': course, 'chat-visible': chatVisible }">
+  <view ref="readerRoot" class="study-page study-reader" :class="{ 'with-assistant': course, 'chat-visible': chatVisible }">
     <view v-if="guidedPreview" class="guide-reader-return">
       <text class="study-small">可以先阅读这份资料</text>
       <button class="study-text-btn guide-home-button" @tap="returnToGuideHome">返回首页</button>
@@ -280,6 +280,19 @@ async function loadCitation(item, chunkId) {
   }
 }
 
+// #ifdef H5
+const readerRoot = ref(null)
+function readerPage() {
+  return readerRoot.value?.$el?.closest('uni-page') || document.querySelector('uni-page')
+}
+function trackReading(event) {
+  if (readable.value) scrollTop = event.target.scrollTop
+}
+onShow(() => nextTick(() => readerPage()?.addEventListener('scroll', trackReading)))
+onHide(() => readerPage()?.removeEventListener('scroll', trackReading))
+onUnload(() => readerPage()?.removeEventListener('scroll', trackReading))
+// #endif
+
 onPageScroll(event => {
   if (readable.value) scrollTop = event.scrollTop
 })
@@ -450,7 +463,12 @@ function nonNegativeInteger(value) {
 
 function restoreScroll(top) {
   scrollTop = Math.round(Math.max(0, top))
+  // #ifdef H5
+  readerPage()?.scrollTo(0, scrollTop)
+  // #endif
+  // #ifndef H5
   uni.pageScrollTo({ scrollTop, duration: 0 })
+  // #endif
 }
 
 function measurePreview() {
@@ -461,7 +479,12 @@ function measurePreview() {
   query.selectViewport().scrollOffset()
   query.exec(([blocks, viewport]) => {
     if (!alive || !readable.value || batches !== previewBatches.value || !viewport || blocks?.length !== batches.length) return
-    batchPositions = blocks.map((block, index) => ({ offset: batches[index].offset, top: viewport.scrollTop + block.top }))
+    let origin = viewport.scrollTop
+    // #ifdef H5
+    const container = readerPage()
+    if (container) origin = container.scrollTop - container.getBoundingClientRect().top
+    // #endif
+    batchPositions = blocks.map((block, index) => ({ offset: batches[index].offset, top: origin + block.top }))
     if (pendingPosition) {
       const { top } = batchPositions[0]
       restoreScroll(top + nonNegativeInteger(pendingPosition.scroll))

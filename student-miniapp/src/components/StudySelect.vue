@@ -46,8 +46,8 @@ const opened = ref(false)
 const selectedAnchor = ref('')
 const listHeight = ref(260)
 let localOverlay = true
-// #ifdef MP-WEIXIN
-// The uni-app compiler maps Teleport to the native root-portal, outside the drawer's scroll-view.
+// #ifdef MP-WEIXIN || H5
+// Escape the drawer scroll view and cards with backdrop-filter, which contain fixed descendants.
 localOverlay = false
 // #endif
 const index = computed(() => Math.max(0, Math.min(props.value, props.options.length - 1)))
@@ -59,7 +59,11 @@ function display(option) {
 async function open() {
   if (props.disabled || !props.options.length) return
   const info = uni.getWindowInfo?.() ?? uni.getSystemInfoSync()
-  listHeight.value = Math.max(80, Math.min(Math.floor(info.windowHeight * .52), props.options.length * 60))
+  let height = info.windowHeight
+  // #ifdef H5
+  height = document.body.clientHeight || height
+  // #endif
+  listHeight.value = Math.max(80, Math.min(Math.floor(height * .52), props.options.length * 60))
   selectedAnchor.value = ''
   opened.value = true
   await nextTick()

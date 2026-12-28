@@ -445,7 +445,12 @@ function openNotes(question) {
   if (!studyTools.value || !pageActive.value || sessionChanged()) return
   noteQuestion.value = question
   selectTab('review')
+  // #ifdef H5
+  document.querySelector('uni-page')?.scrollTo(0, 0)
+  // #endif
+  // #ifndef H5
   uni.pageScrollTo({ scrollTop: 0, duration: 0 })
+  // #endif
 }
 
 function notesSaved() {
@@ -468,6 +473,10 @@ function selectTab(id) {
   }
   if (id !== 'materials') finishQuickStart()
   if (id === 'practice') practiceMounted.value = true
+  // #ifdef H5
+  // A sticky tab change should show the beginning of the new section.
+  if (tab.value !== id) document.querySelector('.study-detail')?.closest('uni-page')?.scrollTo(0, 0)
+  // #endif
   tab.value = id
   if ((id === 'materials' || id === 'review') && course.value && materialsNeedRefresh && !materialsPending.value) void loadMaterials()
 }
