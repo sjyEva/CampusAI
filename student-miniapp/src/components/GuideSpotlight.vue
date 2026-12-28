@@ -90,6 +90,9 @@ function measure(id, attempt, scrolled = false) {
       viewport.value = { left: 0, top: 0, width: info.windowWidth || 0, height: info.windowHeight || 0 }
     }
     safeTop.value = Math.max(8, metrics.status + metrics.rowHeight + 8 - viewport.value.top)
+    // #ifdef H5
+    safeTop.value = metrics.rowHeight + 8
+    // #endif
     const inset = info.safeAreaInsets?.bottom ?? (info.safeArea ? info.screenHeight - info.safeArea.bottom : 0)
     safeBottom.value = Number.isFinite(inset) ? Math.max(0, inset) : 0
     if (prompt?.height) promptHeight.value = prompt.height
@@ -111,6 +114,9 @@ function measureTarget(id, attempt, scrolled) {
     const targetTop = (target?.top ?? 0) - frame.top
     const targetBottom = (target?.bottom ?? 0) - frame.top
     const container = props.scrollContainer ? regions.shift() : null
+    // #ifdef H5
+    page = document.querySelector('uni-page') || page
+    // #endif
     const scroll = container || (props.scrollPage ? page : null)
     if (!scrolled && target?.height && Number.isFinite(scroll?.scrollTop) &&
         (targetTop < safeTop.value || targetBottom > frame.height - safeBottom.value - 12)) {
@@ -119,7 +125,15 @@ function measureTarget(id, attempt, scrolled) {
       if (container) {
         emit('scroll-target', scrollTop)
         remeasure()
-      } else uni.pageScrollTo({ scrollTop, duration: 0, complete: remeasure })
+      } else {
+        // #ifdef H5
+        page.scrollTop = scrollTop
+        remeasure()
+        // #endif
+        // #ifndef H5
+        uni.pageScrollTo({ scrollTop, duration: 0, complete: remeasure })
+        // #endif
+      }
       return
     }
     const bounds = spotlightBounds(target, frame)

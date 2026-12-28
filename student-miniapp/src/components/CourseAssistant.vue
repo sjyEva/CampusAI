@@ -98,8 +98,14 @@
         </button>
       </view>
       <view class="composer">
+        <!-- #ifdef H5 -->
+        <textarea :key="chat.turns.length" confirm-type="return" v-model="chat.draft" class="study-field question-input" maxlength="500" placeholder="输入课程问题"
+          aria-label="课程问题" :disabled="chat.pending" v-chat-enter />
+        <!-- #endif -->
+        <!-- #ifndef H5 -->
         <input v-model="chat.draft" class="study-field question-input" maxlength="500" placeholder="输入课程问题"
           aria-label="课程问题" confirm-type="send" :disabled="chat.pending" @confirm="send(chat.draft)" />
+        <!-- #endif -->
         <button class="study-btn is-primary send" :disabled="chat.pending || memory.busy || !chat.draft.trim()" @tap="send(chat.draft)">发送</button>
       </view>
     </template>
@@ -249,6 +255,19 @@ function newChat() {
   turnLimit.value = pageSize
   if (canManage.value) void memory.run('read')
 }
+
+// #ifdef H5
+// Capture the native event before uni-app normalizes keyboard modifiers.
+const vChatEnter = {
+  mounted(el) { el.addEventListener('keydown', submitOnEnter, true) },
+  unmounted(el) { el.removeEventListener('keydown', submitOnEnter, true) }
+}
+function submitOnEnter(event) {
+  if (event.key !== 'Enter' || event.shiftKey || event.isComposing || event.keyCode === 229) return
+  event.preventDefault()
+  if (!event.repeat && !chat.value.pending && !memory.busy && chat.value.draft.trim()) send(chat.value.draft)
+}
+// #endif
 
 function closeChat() {
   inspection = null

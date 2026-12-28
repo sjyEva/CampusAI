@@ -105,6 +105,15 @@
 
 <script setup>
 import { computed, reactive, ref } from 'vue'
+// #ifdef H5
+import { onMounted, onUnmounted } from 'vue'
+
+function dismissDrawer(event) {
+  if (event.key === 'Escape' && !document.querySelector('uni-modal, .study-select-overlay')) close()
+}
+onMounted(() => document.addEventListener('keydown', dismissDrawer))
+onUnmounted(() => document.removeEventListener('keydown', dismissDrawer))
+// #endif
 import MaterialList from './MaterialList.vue'
 import PasswordField from './PasswordField.vue'
 import StudyCourseFilter from './StudyCourseFilter.vue'
