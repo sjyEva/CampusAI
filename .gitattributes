@@ -4,3 +4,8 @@ backend/mvnw.cmd text eol=crlf
 *.docx binary
 *.jpg binary
 docs/rag/week2/samples/*.txt text eol=lf
+
+# 仅仓库协作使用，源码归档保留运行和验收所需的文件。
+/.agents export-ignore
+/AGENTS.md export-ignore
+/scripts/install-sdlc-skills.py export-ignore
