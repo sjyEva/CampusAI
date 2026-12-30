@@ -1,4 +1,4 @@
-// Self-authored fixtures for the student practice flow. Replace with B's question API when available.
+// 学生离线体验使用的章节练习。
 const choose = (id, chapters, prompt, options, correct, explanation) =>
   ({ id, chapters, type: 'single', prompt, options, correct, explanation })
 const judge = (id, chapters, prompt, correct, explanation) =>

@@ -1,4 +1,4 @@
-// Encoded original files from docs/rag/samples.
+// 离线阅读器使用的内嵌文件。
 export const demoFiles = {
   "pdf": {
     "mime": "application/pdf",

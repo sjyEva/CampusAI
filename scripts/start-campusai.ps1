@@ -231,7 +231,7 @@ $config = Get-SupabaseSettings (Join-Path $repo '.env') (Join-Path $backend 'dep
 
 foreach ($name in @('java.exe', 'mvn.cmd', 'node.exe', 'npm.cmd')) {
     if (-not (Get-Command $name -CommandType Application -ErrorAction SilentlyContinue)) {
-        throw "找不到 $name。请按 docs/run-guide.md 配置本地开发环境。"
+        throw "找不到 $name。请按 README.md 配置运行环境。"
     }
 }
 $java = (Get-Command java.exe -CommandType Application -TotalCount 1).Source
@@ -270,7 +270,7 @@ try {
     $job = New-DevJob
     Write-Host "正在打包后端。启动日志位于 $logDirectory"
     $processes.maven = Start-DevProcess 'maven' $env:ComSpec `
-        ('/d /s /c ""{0}" -B -ntp -f pom.xml -DskipTests package"' -f $maven) $backend $withoutDatabase
+        ('/d /s /c ""{0}" -B -ntp -f pom.xml package"' -f $maven) $backend $withoutDatabase
     while (-not $processes.maven.HasExited) { Start-Sleep -Milliseconds 500 }
     if ($processes.maven.ExitCode -ne 0) {
         throw "后端打包失败（退出码 $($processes.maven.ExitCode)）。请查看 $logDirectory 中的 maven 日志。"

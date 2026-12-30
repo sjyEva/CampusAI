@@ -72,7 +72,6 @@ public class SecurityConfiguration {
                         .requestMatchers(HttpMethod.POST, "/login", "/register").permitAll()
                         .requestMatchers(HttpMethod.GET, "/captchaImage").permitAll()
                         .requestMatchers(HttpMethod.GET, "/readyz").permitAll()
-                        .requestMatchers(HttpMethod.GET, "/rag-demo.html", "/rag-demo.css", "/rag-demo.js", "/rag-stream.js").permitAll()
                         .requestMatchers("/getRouters").hasAnyRole("admin", "teacher")
                         .requestMatchers("/campusai/admin/**").hasRole("admin")
                         .requestMatchers("/campusai/courses", "/campusai/courses/**")

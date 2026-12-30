@@ -8,14 +8,21 @@ dist/
 unpackage/
 target/
 *.log
-__pycache__/
-*.pyc
 *.mv.db
 *.trace.db
+*.tsbuildinfo
+.vite/
+*.pid
+*.dump
+.pgpass
+*.jks
+*.p12
+/CampusAI*.zip
 
 .idea/
 .vscode/
 .DS_Store
+Thumbs.db
 project.private.config.json
 /student-miniapp/src/project.config.json
 /student-miniapp/project.config.json
