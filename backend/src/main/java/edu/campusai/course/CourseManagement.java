@@ -6,10 +6,14 @@ import edu.campusai.rag.RagException;
 import java.security.SecureRandom;
 import java.util.Locale;
 import java.util.UUID;
+import org.springframework.dao.ConcurrencyFailureException;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.security.core.userdetails.UsernameNotFoundException;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 @Service
@@ -26,14 +30,18 @@ public class CourseManagement {
 
     public record CourseForm(String courseCode, String name, String description, String teacherUsername) {}
     public record ChapterForm(String title, Integer sortOrder) {}
-    public record ManagedCourse(long id, String courseCode, String name, String description, String teacherUsername) {}
+    public record ManagedCourse(long id, String courseCode, String name, String description, String teacherUsername,
+                                String joinCode) {}
     public record Invitation(String joinCode) {}
     public record Enrollment(CourseRepository.CourseSummary course, boolean alreadyJoined) {}
 
     private static final String SELECT_COURSE = """
-            SELECT id, course_code, name, description, teacher_username FROM campus_course WHERE id = ?
+            SELECT c.id, c.course_code, c.name, c.description, c.teacher_username,
+                   (SELECT i.join_code FROM campus_course_invitation i WHERE i.course_id=c.id) AS join_code
+            FROM campus_course c WHERE c.id = ?
             """;
 
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public ManagedCourse create(Account actor, CourseForm form) {
         requireRole(actor, "admin");
         long id = newId();
@@ -48,16 +56,27 @@ public class CourseManagement {
         return managed(actor, id);
     }
 
+    @Transactional(readOnly = true)
     public ManagedCourse managed(Account actor, long id) {
+        return findManagedCourse(actor, id, SELECT_COURSE);
+    }
+
+    @Transactional(propagation = Propagation.MANDATORY)
+    public ManagedCourse managedForUpdate(Account actor, long id) {
+        return findManagedCourse(actor, id, SELECT_COURSE + " FOR UPDATE");
+    }
+
+    private ManagedCourse findManagedCourse(Account actor, long id, String sql) {
         if (!actor.role().equals("teacher") && !actor.role().equals("admin"))
             throw new RagException(403, "需要课程管理权限");
-        return jdbc.sql(SELECT_COURSE + " FOR UPDATE").param(id).query(ManagedCourse.class).optional()
+        return jdbc.sql(sql).param(id).query(ManagedCourse.class).optional()
                 .filter(course -> actor.role().equals("admin") || course.teacherUsername().equals(actor.userName()))
                 .orElseThrow(() -> new RagException(404, "课程不存在或无管理权限"));
     }
 
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public ManagedCourse edit(Account actor, long id, CourseForm form) {
-        var current = managed(actor, id);
+        var current = managedForUpdate(actor, id);
         String owner = current.teacherUsername();
         if (form.teacherUsername() != null && !owner.equals(form.teacherUsername())) {
             requireRole(actor, "admin");
@@ -75,8 +94,27 @@ public class CourseManagement {
         return managed(actor, id);
     }
 
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    public void delete(Account actor, long id) {
+        try {
+            managedForUpdate(actor, id);
+            // Remove restrictive foreign keys before the course. Existing cascades remove
+            // material content dependencies, practice items, invitations, Q&A and visits.
+            jdbc.sql("DELETE FROM rag_material WHERE course_id=?").param(id).update();
+            jdbc.sql("DELETE FROM campus_question WHERE course_id=?").param(id).update();
+            jdbc.sql("DELETE FROM campus_practice WHERE course_id=?").param(id).update();
+            jdbc.sql("DELETE FROM campus_course_chapter WHERE course_id=?").param(id).update();
+            jdbc.sql("DELETE FROM campus_course_enrollment WHERE course_id=?").param(id).update();
+            jdbc.sql("DELETE FROM campus_course WHERE id=?").param(id).update();
+        } catch (DataIntegrityViolationException ex) {
+            throw new RagException(409, "课程关联数据存在冲突，无法删除");
+        } catch (ConcurrencyFailureException ex) {
+            throw new RagException(409, "课程正在被其他操作修改，请稍后重试");
+        }
+    }
+
     public CourseRepository.ChapterSummary chapter(Account actor, long courseId, Long chapterId, ChapterForm form) {
-        managed(actor, courseId);
+        managedForUpdate(actor, courseId);
         if (chapterId == null) {
             long id = newId();
             var result = new CourseRepository.ChapterSummary(id, text(form.title(), 120), order(form.sortOrder()));
@@ -95,8 +133,33 @@ public class CourseManagement {
         return result;
     }
 
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    public void deleteChapter(Account actor, long courseId, long chapterId) {
+        try {
+            managedForUpdate(actor, courseId);
+            jdbc.sql("SELECT id FROM campus_course_chapter WHERE course_id=? AND id=? FOR UPDATE")
+                    .params(courseId, chapterId).query(Long.class).optional()
+                    .orElseThrow(() -> new RagException(404, "本课程没有这个章节"));
+
+            // Scope both deletes to the course. A stray cross-course FK must roll back the operation.
+            jdbc.sql("""
+                    DELETE FROM rag_material WHERE course_id=? AND id IN
+                        (SELECT material_id FROM rag_material_chapter WHERE chapter_id=?)
+                    """).params(courseId, chapterId).update();
+            // Issued practices own their snapshots, including the original chapter title and answers.
+            jdbc.sql("DELETE FROM campus_question WHERE course_id=? AND chapter_id=?")
+                    .params(courseId, chapterId).update();
+            jdbc.sql("DELETE FROM campus_course_chapter WHERE course_id=? AND id=?")
+                    .params(courseId, chapterId).update();
+        } catch (DataIntegrityViolationException ex) {
+            throw new RagException(409, "章节关联数据冲突，删除已撤销，请检查资料和题目的课程归属");
+        } catch (ConcurrencyFailureException ex) {
+            throw new RagException(409, "章节正在被其他操作修改，请刷新后重试");
+        }
+    }
+
     public Invitation rotate(Account actor, long courseId) {
-        managed(actor, courseId);
+        managedForUpdate(actor, courseId);
         String code = UUID.randomUUID().toString().replace("-", "").substring(0, 16).toUpperCase(Locale.ROOT);
         jdbc.sql("DELETE FROM campus_course_invitation WHERE course_id=?").param(courseId).update();
         jdbc.sql("INSERT INTO campus_course_invitation (course_id, join_code) VALUES (?,?)").params(courseId, code).update();
@@ -110,7 +173,8 @@ public class CourseManagement {
                 .param(code).query(Long.class).optional()
                 .orElseThrow(() -> new RagException(404, "加入码无效"));
         var course = jdbc.sql("SELECT id, course_code, name, description FROM campus_course WHERE id=? FOR UPDATE")
-                .param(id).query(CourseRepository.CourseSummary.class).single();
+                .param(id).query(CourseRepository.CourseSummary.class).optional()
+                .orElseThrow(() -> new RagException(404, "加入码无效"));
         if (jdbc.sql("SELECT join_code FROM campus_course_invitation WHERE course_id=? FOR UPDATE")
                 .param(id).query(String.class).optional().filter(code::equals).isEmpty())
             throw new RagException(404, "加入码无效");
@@ -130,7 +194,8 @@ public class CourseManagement {
     private String teacher(String username) {
         String value = text(username, 50);
         try {
-            if (accounts.find(value).role().equals("teacher")) return value;
+            Account candidate = accounts.findForCourseAssignment(value);
+            if (candidate.role().equals("teacher")) return candidate.userName();
         } catch (UsernameNotFoundException ex) {
             throw new RagException(400, "教师账号不存在");
         }

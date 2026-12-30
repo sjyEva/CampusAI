@@ -5,26 +5,33 @@
       <view class="muted subtitle">校园 AI 课程知识助手</view>
 
       <template v-if="showLoginForm">
+        <view v-if="reviewRoute" class="study-note">登录后返回已加入课程的智能复习。演示记录与个人记录分开保存。</view>
         <view class="field">
           <text>账号</text>
-          <input v-model="username" placeholder="请输入账号" />
+          <view class="study-field login-input">
+            <input v-model="username" class="login-input-text" placeholder="请输入账号" />
+          </view>
         </view>
         <view class="field">
           <text>密码</text>
-          <input v-model="password" password placeholder="请输入密码" />
+          <PasswordField :key="registering ? 'register' : 'login'" v-model="password" class="login-password" placeholder="请输入密码" />
         </view>
         <view v-if="registering" class="field">
           <text>昵称</text>
-          <input v-model="nickname" maxlength="20" placeholder="请输入 1 至 20 字的昵称" />
+          <view class="study-field login-input">
+            <input v-model="nickname" class="login-input-text" maxlength="20" placeholder="请输入 1 至 20 字的昵称" />
+          </view>
         </view>
         <view v-if="registering" class="field">
           <text>确认密码</text>
-          <input v-model="confirmPassword" password placeholder="再次输入密码" @confirm="signUp" />
+          <PasswordField v-model="confirmPassword" class="login-password" label="确认密码" placeholder="再次输入密码" @confirm="signUp" />
         </view>
         <view v-if="!registering && captchaEnabled" class="field">
           <text>验证码</text>
           <view class="captcha-row">
-            <input v-model="code" placeholder="请输入验证码" @confirm="signIn" />
+            <view class="study-field login-input">
+              <input v-model="code" class="login-input-text" placeholder="请输入验证码" @confirm="signIn" />
+            </view>
             <image v-if="captchaImage" :src="captchaImage" mode="aspectFit" @tap="loadCaptcha" />
           </view>
         </view>
@@ -49,14 +56,19 @@
 </template>
 
 <script>
+import PasswordField from '../../components/PasswordField.vue'
 import { getCodeImg, login, registerStudent } from '../../api/login.js'
 import { getToken, setToken } from '../../utils/auth.js'
 import { signOut, studentSession } from '../../api/session.js'
+import { studyCourses } from '../../api/study.js'
+import { reviewDestination, reviewTool } from '../../utils/review-route.js'
 
 export default {
+  components: { PasswordField },
   data() {
     return {
       showLoginForm: true,
+      reviewRoute: null,
       registering: false,
       username: '',
       password: '',
@@ -74,15 +86,37 @@ export default {
     }
   },
   onLoad(options) {
+    if (/^[1-9]\d*$/.test(options?.reviewCourse || '')) {
+      this.reviewRoute = { reviewCourse: options.reviewCourse, tool: reviewTool(options) }
+    }
     if (getToken()) {
-      uni.reLaunch({ url: '/pages/courses/index' })
+      void this.afterLogin()
       return
     }
     this.showLoginForm = options?.signedOut !== '1'
+    if (options?.expired === '1') this.notice = '登录状态已过期，请重新登录。'
+    if (options?.passwordChanged === '1') this.notice = '密码已修改，请用新密码登录。'
     if (this.showLoginForm) this.loadCaptcha()
   },
   methods: {
+    async afterLogin() {
+      const token = getToken()
+      let courses = []
+      if (this.reviewRoute) {
+        try {
+          courses = await studyCourses(await studentSession())
+        } catch {
+          // The course list already has its own retry and login handling.
+        }
+      }
+      if (token && token === getToken()) uni.reLaunch({ url: reviewDestination(this.reviewRoute, courses) })
+    },
     openDemo() {
+      const pages = getCurrentPages()
+      if (this.reviewRoute && pages[pages.length - 2]?.route === 'pages/courses/detail') {
+        uni.navigateBack({ delta: 1 })
+        return
+      }
       uni.reLaunch({ url: '/pages/courses/index' })
     },
     openLoginForm() {
@@ -156,6 +190,7 @@ export default {
       }
 
       this.error = ''
+      this.notice = ''
       this.submitting = true
       try {
         const result = await login(credentials)
@@ -165,7 +200,7 @@ export default {
           await signOut()
           throw error
         }
-        uni.reLaunch({ url: '/pages/courses/index' })
+        await this.afterLogin()
       } catch (error) {
         this.error = error.message
         if (this.captchaEnabled) await this.loadCaptcha(true)
@@ -190,18 +225,32 @@ export default {
   margin: 12rpx 0 40rpx;
 }
 
-.demo-link { display: flex; margin: 12rpx auto 0; }
+.demo-link { display: flex; margin: 12rpx auto 0; font-size: 13px; }
 
 .field {
   margin: 28rpx 0;
 }
 
-.field input {
-  border: 1px solid var(--campus-line-strong);
-  border-radius: 10rpx;
+.login-password { margin-top: 10rpx; }
+
+.field .login-input.study-field {
+  display: flex;
+  align-items: center;
   height: 84rpx;
   margin-top: 10rpx;
-  padding: 0 20rpx;
+  padding: 0 12px !important;
+}
+
+.login-input .login-input-text {
+  flex: 1;
+  width: 0;
+  min-width: 0;
+  height: 22px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font: inherit;
 }
 
 .captcha-row {
@@ -210,8 +259,10 @@ export default {
   gap: 14rpx;
 }
 
-.captcha-row input {
+.captcha-row .login-input {
   flex: 1;
+  width: 0;
+  min-width: 0;
 }
 
 .captcha-row image {

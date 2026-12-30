@@ -26,6 +26,7 @@ const router = createRouter({
         { path: 'quiz', name: 'quiz', component: QuizView },
         { path: 'qa', name: 'qa', component: QaView },
         { path: 'stats', name: 'stats', component: StatsView },
+        { path: 'weekly', name: 'weekly', component: () => import('./views/WeeklyView.vue') },
         { path: 'users', name: 'users', component: UsersView, meta: { admin: true } },
       ],
     },

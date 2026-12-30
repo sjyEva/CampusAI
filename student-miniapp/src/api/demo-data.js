@@ -1,4 +1,4 @@
-// CampusAI self-authored course and file fixtures. See docs/rag/samples/README.md.
+// CampusAI 离线体验使用的课程和资料。
 export const demoCourses = [
   {
     "id": 2,

@@ -27,7 +27,7 @@ export function updateProfile(nickName) {
 }
 
 export function logout() {
-  return request({ url: '/logout', method: 'POST' })
+  return request({ url: '/logout', method: 'POST', redirectOnUnauthorized: false })
 }
 
 export function getCodeImg() {

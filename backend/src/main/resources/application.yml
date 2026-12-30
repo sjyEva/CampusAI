@@ -1,6 +1,6 @@
 server:
   address: ${CAMPUSAI_ADDRESS:127.0.0.1}
-  port: ${CAMPUSAI_PORT:8080}
+  port: ${CAMPUSAI_PORT:${PORT:8080}}
 
 spring:
   application:
@@ -17,12 +17,17 @@ spring:
     init:
       mode: always
       encoding: UTF-8
+      schema-locations: classpath:schema.sql
 
 campusai:
   registration:
     window: ${CAMPUSAI_REGISTRATION_WINDOW:10m}
     attempts-per-username: ${CAMPUSAI_REGISTRATION_ATTEMPTS_PER_USERNAME:5}
     attempts-per-ip: ${CAMPUSAI_REGISTRATION_ATTEMPTS_PER_IP:600}
+  login:
+    window: ${CAMPUSAI_LOGIN_WINDOW:5m}
+    attempts-per-username: ${CAMPUSAI_LOGIN_ATTEMPTS_PER_USERNAME:20}
+    attempts-per-ip: ${CAMPUSAI_LOGIN_ATTEMPTS_PER_IP:600}
   dev-password: ${CAMPUSAI_DEV_PASSWORD:CampusAI-Dev-2026}
   public-demo: ${CAMPUSAI_PUBLIC_DEMO:false}
   demo-passwords:
@@ -30,7 +35,15 @@ campusai:
     teacher: ${CAMPUSAI_TEACHER_PASSWORD:}
     student: ${CAMPUSAI_STUDENT_PASSWORD:}
     student2: ${CAMPUSAI_STUDENT2_PASSWORD:}
+    teacher2: ${CAMPUSAI_TEACHER2_PASSWORD:}
+  office-preview:
+    executable: ${CAMPUSAI_OFFICE_PREVIEW_EXECUTABLE:soffice}
+    timeout-seconds: ${CAMPUSAI_OFFICE_PREVIEW_TIMEOUT_SECONDS:30}
+    parallelism: ${CAMPUSAI_OFFICE_PREVIEW_PARALLELISM:1}
   rag:
+    study-tools: ${CAMPUSAI_RAG_STUDY_TOOLS:false}
+    auto-terms: ${CAMPUSAI_RAG_AUTO_TERMS:false}
+    smart-retrieval: ${CAMPUSAI_RAG_SMART_RETRIEVAL:false}
     minimum-coverage: ${CAMPUSAI_RAG_MINIMUM_COVERAGE:0.5}
     model:
       base-url: ${CAMPUSAI_MODEL_BASE_URL:}

@@ -1,13 +1,14 @@
 package edu.campusai.rag;
 
-import edu.campusai.auth.Accounts;
-import edu.campusai.auth.DemoAccounts.Account;
+import edu.campusai.web.ApiResult;
 import jakarta.annotation.PreDestroy;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
 import java.io.IOException;
@@ -29,8 +30,8 @@ import java.util.concurrent.atomic.AtomicReference;
 @RestController
 @RequestMapping("/campusai/courses/{courseId}/rag")
 public class RagStreamingController {
-    private final Accounts accounts;
     private final RagService rag;
+    private final RagAsk questions;
     private final ThreadPoolExecutor workers = new ThreadPoolExecutor(4, 4, 0, TimeUnit.MILLISECONDS,
             new SynchronousQueue<>(), task -> { Thread thread = new Thread(task, "rag-stream"); thread.setDaemon(true); return thread; });
     private final Set<ModelGateway.StreamCancellation> active = ConcurrentHashMap.newKeySet();
@@ -38,21 +39,23 @@ public class RagStreamingController {
         Thread thread = new Thread(task, "rag-stream-heartbeat"); thread.setDaemon(true); return thread;
     });
 
-    public RagStreamingController(Accounts accounts, RagService rag) { this.accounts = accounts; this.rag = rag; }
+    public RagStreamingController(RagService rag, RagAsk questions) {
+        this.rag = rag;
+        this.questions = questions;
+    }
 
     @PostMapping(value = "/ask/stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
     public ResponseEntity<SseEmitter> ask(Authentication principal, @PathVariable long courseId,
-                                          @RequestBody RagController.Question request) {
-        if (request == null || request.question() == null || !request.question().isTextual()) {
-            throw new RagException(400, "question 必须是非空字符串");
-        }
-        Account account = accounts.find(principal.getName());
-        String question = request.question().textValue();
-        rag.validateStream(account, courseId, question);
-        long timeout = rag.capabilities(account, courseId).answerTimeoutSeconds() * 1000L;
+                                          @RequestHeader(HttpHeaders.AUTHORIZATION) String authorization,
+                                          @RequestBody QaTypes.Question request) {
+        RagAsk.Prepared question = questions.prepare(principal, authorization, courseId, request);
+        long timeout = rag.capabilities(question.account(), courseId).answerTimeoutSeconds() * 1000L;
         SseEmitter emitter = new SseEmitter(timeout);
         ModelGateway.StreamCancellation cancellation = new ModelGateway.StreamCancellation();
         AtomicBoolean complete = new AtomicBoolean();
+        Runnable checkClient = () -> {
+            if (complete.get() || cancellation.isClientCancelled()) throw new StreamClosed();
+        };
         AtomicReference<Future<?>> worker = new AtomicReference<>();
         AtomicReference<ScheduledFuture<?>> heartbeat = new AtomicReference<>();
         Runnable cancel = () -> {
@@ -80,10 +83,11 @@ public class RagStreamingController {
         try {
             Future<?> submitted = workers.submit(() -> {
                 try {
-                    var answer = rag.askStream(account, courseId, question,
-                            stage -> send(emitter, complete, cancellation, "status", Map.of("stage", stage)),
-                            text -> send(emitter, complete, cancellation, "delta", Map.of("text", text)), cancellation);
-                    send(emitter, complete, cancellation, "done", answer);
+                    var answer = questions.stream(question,
+                            stage -> sendUpdate(question, emitter, complete, cancellation, "status", Map.of("stage", stage)),
+                            text -> sendUpdate(question, emitter, complete, cancellation, "delta", Map.of("text", text)),
+                            cancellation, checkClient);
+                    sendUpdate(question, emitter, complete, cancellation, "done", answer);
                 } catch (StreamClosed ignored) {
                     // Client departure is not an application error; stop the provider read immediately.
                 } catch (RagException exception) {
@@ -108,6 +112,23 @@ public class RagStreamingController {
         return ResponseEntity.ok().contentType(MediaType.TEXT_EVENT_STREAM)
                 .header(HttpHeaders.CACHE_CONTROL, "no-store, no-transform")
                 .header("X-Accel-Buffering", "no").body(emitter);
+    }
+
+    @ExceptionHandler(RagException.class)
+    ResponseEntity<ApiResult> rejectedBeforeStream(RagException exception) {
+        return ResponseEntity.ok().contentType(MediaType.APPLICATION_JSON)
+                .body(ApiResult.error(exception.code(), exception.getMessage()));
+    }
+
+    @ExceptionHandler({HttpMessageNotReadableException.class, MethodArgumentTypeMismatchException.class})
+    ResponseEntity<ApiResult> malformedBeforeStream(Exception exception) {
+        return rejectedBeforeStream(new RagException(400, "请求参数或 JSON 格式有误"));
+    }
+
+    private static void sendUpdate(RagAsk.Prepared question, SseEmitter emitter, AtomicBoolean complete,
+                                   ModelGateway.StreamCancellation cancellation, String event, Object data) {
+        question.check().run();
+        send(emitter, complete, cancellation, event, data);
     }
 
     private static void send(SseEmitter emitter, AtomicBoolean complete, ModelGateway.StreamCancellation cancellation,

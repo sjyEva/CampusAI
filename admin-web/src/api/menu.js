@@ -6,5 +6,6 @@ export const getRouters = (token) => {
     url: '/getRouters',
     method: 'get',
     token,
+    timeoutMs: 60000,
   })
 }

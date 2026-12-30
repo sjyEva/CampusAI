@@ -1,2 +1,0 @@
-Software testing executes programs to discover defects.
-Test cases specify inputs and expected results.

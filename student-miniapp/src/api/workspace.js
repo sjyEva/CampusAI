@@ -3,6 +3,7 @@ import { demoJoinCourses } from './demo-data.js'
 
 export const categories = ['课件', '讲义', '习题', '课堂笔记', '复习笔记', '其他']
 export const feedbackKinds = ['课程内容', '资料问题', '教学建议', '其他']
+export const todoArchiveDelay = 3000
 
 export function entryKey(entry) {
   if (entry.origin === 'personal') return 'personal:' + entry.id
@@ -54,6 +55,29 @@ export function getWorkspace(session) {
   return workspace
 }
 
+export function readingProgress(workspace, courseId) {
+  return workspace?.readingProgress?.[courseId] || null
+}
+
+export function sameReadingMaterial(progress, entry) {
+  return progress != null && progress.id === entry.id && progress.version === entry.version &&
+    progress.origin === entry.origin && String(progress.courseId) === String(entry.courseId)
+}
+
+export function saveReadingProgress(session, entry, position) {
+  const { id, courseId, origin, version, name } = entry
+  return changeWorkspace(session, data => {
+    data.readingProgress ??= {}
+    data.readingProgress[courseId] = { id, courseId, origin, version, name, ...position }
+  })
+}
+
+export function forgetReadingProgress(session, entry) {
+  const previous = readingProgress(getWorkspace(session), entry.courseId)
+  if (!sameReadingMaterial(previous, entry)) return
+  changeWorkspace(session, data => { delete data.readingProgress[entry.courseId] })
+}
+
 function changeWorkspace(session, change) {
   const snapshot = getWorkspace(session)
   change(snapshot)
@@ -70,6 +94,10 @@ export function setSection(session, section, collapsed) {
   return changeWorkspace(session, data => { data.collapsed[section] = Boolean(collapsed) })
 }
 
+export function isArchivedTodo(item, now) {
+  return item.done && (!item.completedAt || now - item.completedAt >= todoArchiveDelay)
+}
+
 export function saveTodo(session, patch) {
   return changeWorkspace(session, data => {
     const item = data.todos.find(todo => todo.id === patch.id)
@@ -80,7 +108,11 @@ export function saveTodo(session, patch) {
       if (!item) data.todos.push({ id: newId(), text, done: false })
       else item.text = text
     }
-    if (item && typeof patch.done === 'boolean') item.done = patch.done
+    if (item && typeof patch.done === 'boolean' && item.done !== patch.done) {
+      item.done = patch.done
+      if (item.done) item.completedAt = Date.now()
+      else delete item.completedAt
+    }
   })
 }
 
@@ -90,9 +122,13 @@ export function removeTodo(session, id) {
 
 export function moveTodo(session, id, direction) {
   return changeWorkspace(session, data => {
+    if (direction !== -1 && direction !== 1) return
+    const now = Date.now()
     const from = data.todos.findIndex(item => item.id === id)
-    const to = from + direction
-    if (from < 0 || to < 0 || to >= data.todos.length || Math.abs(direction) !== 1) return
+    if (from < 0 || isArchivedTodo(data.todos[from], now)) return
+    let to = from + direction
+    while (data.todos[to] && isArchivedTodo(data.todos[to], now)) to += direction
+    if (!data.todos[to]) return
     const [item] = data.todos.splice(from, 1)
     data.todos.splice(to, 0, item)
   })

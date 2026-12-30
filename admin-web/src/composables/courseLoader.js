@@ -6,10 +6,10 @@ import { useCourseScope } from './courseScope.js'
 export function useCourseLoader(router) {
   const scope = useCourseScope()
 
-  async function load() {
+  async function load(options) {
     const token = getToken()
     try {
-      await scope.load()
+      await scope.load(options)
     } catch (error) {
       if (!await redirectIfUnauthorized(error, router, token)) throw error
     }

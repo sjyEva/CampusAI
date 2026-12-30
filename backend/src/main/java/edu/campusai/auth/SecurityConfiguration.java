@@ -3,6 +3,7 @@ package edu.campusai.auth;
 import java.io.IOException;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import edu.campusai.web.ApiExceptionHandler;
 import edu.campusai.web.ApiResult;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.DispatcherType;
@@ -30,8 +31,23 @@ import org.springframework.security.web.authentication.UsernamePasswordAuthentic
 import org.springframework.web.filter.OncePerRequestFilter;
 
 @Configuration
-@EnableConfigurationProperties(RegistrationRateLimiter.Limits.class)
+@EnableConfigurationProperties(AuthRateLimiter.Settings.class)
 public class SecurityConfiguration {
+    @Bean
+    AuthRateLimiter registrationRateLimiter(AuthRateLimiter.Settings settings) {
+        return new AuthRateLimiter(settings.registration());
+    }
+
+    @Bean
+    AuthRateLimiter loginRateLimiter(AuthRateLimiter.Settings settings) {
+        return new AuthRateLimiter(settings.login());
+    }
+
+    @Bean
+    AuthRateLimiter passwordChangeRateLimiter(AuthRateLimiter.Settings settings) {
+        return new AuthRateLimiter(settings.login());
+    }
+
     @Bean
     PasswordEncoder passwordEncoder() {
         return new BCryptPasswordEncoder();
@@ -55,23 +71,29 @@ public class SecurityConfiguration {
                         .dispatcherTypeMatchers(DispatcherType.ASYNC).permitAll()
                         .requestMatchers(HttpMethod.POST, "/login", "/register").permitAll()
                         .requestMatchers(HttpMethod.GET, "/captchaImage").permitAll()
-                        .requestMatchers(HttpMethod.GET, "/rag-demo.html", "/rag-demo.css", "/rag-demo.js", "/rag-stream.js").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/readyz").permitAll()
                         .requestMatchers("/getRouters").hasAnyRole("admin", "teacher")
+                        .requestMatchers("/campusai/admin/**").hasRole("admin")
                         .requestMatchers("/campusai/courses", "/campusai/courses/**")
                             .hasAnyRole("admin", "teacher", "student")
                         .requestMatchers("/error").permitAll()
                         .anyRequest().authenticated())
                 .exceptionHandling(errors -> errors
                         .authenticationEntryPoint((request, response, error) ->
-                                writeError(response, json, 401, "请先登录"))
+                                writeError(request, response, json, 401, "请先登录"))
                         .accessDeniedHandler((request, response, error) ->
-                                writeError(response, json, 403, "没有访问权限")))
+                                writeError(request, response, json, 403, "没有访问权限")))
                 .addFilterBefore(new BearerTokenFilter(tokens), UsernamePasswordAuthenticationFilter.class)
                 .build();
     }
 
-    private static void writeError(HttpServletResponse response, ObjectMapper json, int code, String message)
+    private static void writeError(HttpServletRequest request, HttpServletResponse response, ObjectMapper json, int code, String message)
             throws IOException {
+        if (ApiExceptionHandler.isMaterialMetadataRequest(request)) {
+            response.setHeader(HttpHeaders.CACHE_CONTROL, "no-store");
+            response.setStatus(code);
+            return;
+        }
         // The RuoYi clients read application errors from the JSON code field.
         response.setContentType(MediaType.APPLICATION_JSON_VALUE);
         json.writeValue(response.getOutputStream(), ApiResult.error(code, message));

@@ -1,5 +1,6 @@
 package edu.campusai.rag;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import java.util.List;
 
 public final class RagTypes {
@@ -35,6 +36,11 @@ public final class RagTypes {
             this(status, answer, citations, evidence, reason, List.of());
         }
     }
-    public record Capabilities(boolean generationConfigured, int answerTimeoutSeconds) {}
+    public record Capabilities(boolean generationConfigured, int answerTimeoutSeconds,
+                               @JsonInclude(JsonInclude.Include.NON_DEFAULT) boolean studyTools) {
+        public Capabilities(boolean generationConfigured, int answerTimeoutSeconds) {
+            this(generationConfigured, answerTimeoutSeconds, false);
+        }
+    }
     public record FileData(String filename, byte[] bytes, int version) {}
 }

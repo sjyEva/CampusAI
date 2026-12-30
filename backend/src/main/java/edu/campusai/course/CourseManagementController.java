@@ -37,6 +37,12 @@ public class CourseManagementController {
         return data(courses.edit(actor(principal), id, form));
     }
 
+    @DeleteMapping("/courses/{id}")
+    public ApiResult delete(Authentication principal, @PathVariable long id) {
+        courses.delete(actor(principal), id);
+        return ApiResult.success();
+    }
+
     @PostMapping("/courses/{id}/join-code")
     public ApiResult rotate(Authentication principal, @PathVariable long id) {
         return data(courses.rotate(actor(principal), id));
@@ -58,6 +64,12 @@ public class CourseManagementController {
         return data(courses.chapter(actor(principal), id, chapterId, form));
     }
 
+    @DeleteMapping("/courses/{id}/chapters/{chapterId}")
+    public ApiResult deleteChapter(Authentication principal, @PathVariable long id, @PathVariable long chapterId) {
+        courses.deleteChapter(actor(principal), id, chapterId);
+        return ApiResult.success();
+    }
+
     @GetMapping("/favorites")
     public ApiResult favorites(Authentication principal) {
         return data(favorites.list(actor(principal)));
@@ -75,6 +87,6 @@ public class CourseManagementController {
         return ApiResult.success();
     }
 
-    private Account actor(Authentication principal) { return accounts.find(principal.getName()); }
+    private Account actor(Authentication principal) { return accounts.authenticated(principal); }
     private static ApiResult data(Object value) { return ApiResult.success().with("data", value); }
 }

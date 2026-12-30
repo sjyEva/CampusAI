@@ -1,0 +1,148 @@
+/* The body is the containing block for fixed controls, including uni-app portals.
+   Only the active page scrolls, so the header and modal layers stay in the frame. */
+html:root {
+  --study-height: 100vh;
+  height: var(--study-height) !important;
+  overflow: hidden;
+  background: radial-gradient(ellipse at 32% 12%, #fafbfd, transparent 65%),
+    linear-gradient(145deg, #e8edf4, #c7d0dc) !important;
+}
+@supports (height: 100dvh) {
+  html:root { --study-height: 100dvh; }
+}
+html:root body, html:root:has(.login-card) body {
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  contain: layout paint;
+  overflow: clip;
+  height: var(--study-height) !important;
+  min-height: 0 !important;
+  background-attachment: scroll !important;
+}
+@media (min-width: 540px) and (min-height: 500px) {
+  html:root {
+    --study-height: min(880px, 100vh - 40px);
+    height: 100% !important;
+  }
+  @supports (height: 100dvh) {
+    html:root { --study-height: min(880px, 100dvh - 40px); }
+  }
+  html:root body {
+    width: 420px;
+    border-radius: 28px;
+    box-shadow: 0 0 0 1px #ffffffda, 0 25px 70px #26374f29, 0 5px 16px #26374f12;
+  }
+}
+html body #app, html body #app uni-app, html body uni-page,
+html body uni-page-wrapper, html body uni-page-body {
+  min-height: 0 !important;
+  height: 100% !important;
+  background: transparent !important;
+}
+html body uni-page-wrapper, html body uni-page-body {
+  height: auto !important;
+}
+html body uni-page {
+  overflow: hidden auto;
+  scroll-padding: 92px 0 76px;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+}
+uni-page::-webkit-scrollbar { display: none; }
+uni-page:has(.study-drawer, .assistant-backdrop, .course-join, .todo-editor),
+body:has(uni-modal, .study-select-overlay) uni-page { overflow-y: hidden; }
+uni-page-body .study-page { min-height: 0 !important; max-width: none; }
+uni-page-body .study-page.study-home,
+uni-page-body .study-page.study-reader.with-assistant,
+uni-page-body .study-page.study-reader { min-height: 0 !important; }
+uni-page-body .page:has(.login-card) {
+  display: grid;
+  align-content: center;
+  min-height: calc(var(--study-height) - 44px) !important;
+  padding: 22px;
+  background: transparent !important;
+}
+uni-page-body .page .login-card { margin: 0; padding: 22px; min-width: 0; }
+uni-page-body .study-drawer .drawer {
+  top: 0 !important;
+  bottom: 0 !important;
+  height: 100% !important;
+  max-height: 100% !important;
+  width: 80% !important;
+  max-width: 350px !important;
+  animation: study-drawer-in .22s ease-out;
+}
+uni-page-body .study-detail .study-tabs {
+  position: sticky;
+  top: 47px;
+  z-index: 3;
+  background: #f9fafcee !important;
+}
+uni-page-body .study-page.with-assistant { padding-bottom: 92px !important; }
+uni-page-body .study-assistant.course-chat {
+  height: 80% !important;
+  max-height: calc(100% - 36px) !important;
+  padding: 12px;
+  overflow-y: auto;
+  animation: study-rise .22s ease-out;
+}
+.course-chat .composer .question-input {
+  height: 44px !important;
+  min-height: 44px;
+  box-sizing: border-box;
+  padding: 4px 10px !important;
+  line-height: 18px;
+}
+.course-chat .question { white-space: pre-wrap; overflow-wrap: anywhere; }
+.study-select-panel { max-height: 85%; overflow: auto; }
+.study-home .catalog-controls uni-button, .study-home .fold-toggle {
+  min-width: 38px !important;
+  min-height: 40px !important;
+}
+uni-button { transition: background-color .18s, opacity .18s, box-shadow .18s; }
+uni-button:focus-visible, .study-field:focus-within {
+  outline: 2px solid #706656;
+  outline-offset: -2px;
+}
+@media (hover: hover) {
+  uni-button:not([disabled]):hover { box-shadow: inset 0 0 0 50px #736b6012 !important; }
+}
+uni-button:not([disabled]):active { opacity: .68; }
+@keyframes study-drawer-in { from { translate: -100% 0; } }
+@keyframes study-rise { from { translate: 0 22px; opacity: 0; } }
+@media (prefers-reduced-motion: reduce) {
+  uni-page * { animation-duration: 0s !important; transition-duration: 0s !important; }
+}
+
+.course-chat .question-input .uni-textarea-wrapper,
+.course-chat .question-input .uni-textarea-textarea {
+  border: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  line-height: 18px;
+  font-size: 14px;
+}
+.course-chat .question-input .uni-textarea-placeholder { color: #777; }
+.study-home :is(.course-entry, .todo-row, .add-todo, .catalog-tools),
+.study-detail .detail-module { animation: study-appear .18s ease-out; }
+@keyframes study-appear { from { opacity: 0; } }
+.study-home .fold-chevron { transition: transform .2s ease; }
+uni-page-body .study-detail .material-row .material-title {
+  font-size: 14px !important;
+  line-height: 1.45 !important;
+  overflow-wrap: anywhere;
+}
+uni-page-body .study-detail .material-row .study-small {
+  font-size: 12px !important;
+  color: #726e68 !important;
+}
+uni-page-body .study-detail .material-star { min-width: 40px !important; min-height: 44px !important; }
+uni-page-body .study-detail .material-row .material-main { min-height: 56px !important; }
+uni-page-body .study-detail .study-tabs .study-tab { min-height: 42px !important; }
+uni-page-body .study-btn.study-launcher { min-height: 42px !important; border-radius: 16px !important; }
+.uni-modal { max-width: 90% !important; }
+@media (max-height: 540px) {
+  uni-page-body .study-assistant.course-chat { height: calc(100% - 36px) !important; }
+  .course-chat .examples { display: none; }
+}

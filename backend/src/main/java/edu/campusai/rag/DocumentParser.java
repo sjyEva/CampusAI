@@ -351,8 +351,8 @@ public class DocumentParser {
         if (paragraphs.length > MAX_PARAGRAPHS) {
             throw new ParsingException("资料段落数量过多，请按章节拆分后上传");
         }
-        for (int index = 0; index < paragraphs.length; index++) {
-            chunks.add(paragraphs[index], null, index + 1, null);
+        if (!text.isBlank()) {
+            chunks.addTxt(paragraphs);
         }
     }
 
@@ -583,6 +583,45 @@ public class DocumentParser {
             }
         }
 
+        // Physical line gaps between chunks are encoded by their line numbers.
+        // Within a chunk keep the original whitespace, including the final newline.
+        private void addTxt(String[] lines) {
+            int last = lines.length - 1;
+            while (lines[last].isEmpty()) last--; // parseTxt already rejected all-blank input
+            for (int i = 0; i <= last; i++) {
+                String line = lines[i];
+                if (line.isEmpty()) continue;
+                int number = i + 1;
+                int gap = current.isEmpty() ? 0 : number - endParagraph;
+                if (current.length() + gap + line.length() > MAX_CHUNK_CHARS) flush();
+                if (!current.isEmpty()) current.append("\n".repeat(gap));
+
+                int offset = 0;
+                while (line.length() - offset > MAX_CHUNK_CHARS) {
+                    int end = splitEnd(line, offset);
+                    result.add(new ParsedChunk(line.substring(offset, end), null, number, number, null));
+                    offset = end;
+                }
+                if (current.isEmpty()) startParagraph = number;
+                current.append(line, offset, line.length());
+                endParagraph = number;
+                // Keep the tail of a split line out of the next line's citation.
+                if (offset > 0 && i < last) flush();
+            }
+            // Final line breaks have no following source from which to infer the gap.
+            int remaining = lines.length - 1 - last;
+            while (remaining > 0) {
+                if (current.length() == MAX_CHUNK_CHARS) {
+                    flush();
+                    startParagraph = endParagraph;
+                }
+                int count = Math.min(remaining, MAX_CHUNK_CHARS - current.length());
+                current.append("\n".repeat(count));
+                remaining -= count;
+                endParagraph += count;
+            }
+        }
+
         private int splitEnd(String text, int start) {
             int hardEnd = Math.min(start + MAX_CHUNK_CHARS, text.length());
             if (hardEnd == text.length()) {
@@ -592,18 +631,37 @@ public class DocumentParser {
             if (Character.isHighSurrogate(text.charAt(hardEnd - 1))) {
                 hardEnd--;
             }
-            for (int index = hardEnd - 1; index >= start + MAX_CHUNK_CHARS / 2; index--) {
+            int minEnd = start + MAX_CHUNK_CHARS / 2;
+            for (int index = hardEnd - 1; index >= minEnd; index--) {
                 char character = text.charAt(index);
+                // Decimal points, versions and qualified names are not sentence breaks.
+                if (character == '.' && isTokenChar(text.charAt(index - 1)) && isTokenChar(text.charAt(index + 1))) {
+                    continue;
+                }
                 if ("。！？.!?;；\n".indexOf(character) >= 0) {
                     return index + 1;
                 }
             }
-            for (int index = hardEnd - 1; index >= start + MAX_CHUNK_CHARS / 2; index--) {
+            for (int index = hardEnd - 1; index >= minEnd; index--) {
                 if (Character.isWhitespace(text.charAt(index))) {
                     return index + 1;
                 }
             }
+            // Chinese text often has no spaces around identifiers. If one straddles the
+            // limit, move it to the next chunk, but keep a hard bound for oversized tokens.
+            if (isTokenChar(text.charAt(hardEnd))) {
+                for (int index = hardEnd - 1; index >= minEnd - 1; index--) {
+                    if (!isTokenChar(text.charAt(index))) {
+                        return index + 1;
+                    }
+                }
+            }
             return hardEnd;
+        }
+
+        private static boolean isTokenChar(char c) {
+            return c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9'
+                    || "._+#-/%％".indexOf(c) >= 0;
         }
 
         private void flush() {

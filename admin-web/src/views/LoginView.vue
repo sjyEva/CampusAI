@@ -87,7 +87,7 @@ onMounted(loadCaptcha)
         </el-button>
       </div>
       <p v-if="errorMessage" class="error" role="alert">{{ errorMessage }}</p>
-      <p class="note">登录后按返回角色进入。教师看不到用户管理；直接打开管理员地址也会被拦下。<br>演示账号 admin、teacher，密码 CampusAI-Dev-2026。</p>
+      <p class="note">登录后按返回角色进入。教师看不到用户管理；直接打开管理员地址也会被拦下。</p>
     </form>
   </div>
 </template>

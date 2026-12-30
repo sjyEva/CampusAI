@@ -4,6 +4,7 @@ let defaultBaseUrl = 'http://127.0.0.1:8080'
 defaultBaseUrl = '/api'
 // #endif
 
+const configuredBaseUrl = typeof __CAMPUSAI_API_BASE_URL__ === 'string' ? __CAMPUSAI_API_BASE_URL__.trim() : ''
 export default {
-  baseUrl: (import.meta.env?.VITE_CAMPUSAI_API_BASE_URL?.trim() || defaultBaseUrl).replace(/\/+$/, '')
+  baseUrl: (configuredBaseUrl || defaultBaseUrl).replace(/\/+$/, '')
 }

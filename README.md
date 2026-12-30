@@ -1,150 +1,119 @@
-# 校园 AI 课程知识助手 | Campus AI Course Assistant
+<h1 align="center">CampusAI</h1>
 
-[中文](#中文说明) | [English](#english)
+<p align="center"><strong>向课程讲义提问，带着原文和错题复习。</strong></p>
 
-## 中文说明
+<p align="center">学生网页 · 微信小程序 · 教师与管理员后台</p>
 
-### 项目简介
+[项目介绍](#项目介绍) · [主要功能](#主要功能) · [快速开始](#快速开始) · [数据库配置](#数据库配置) · [部署](#部署) · [模型与复习功能](#模型与复习功能)
 
-校园 AI 课程知识助手是一个面向本校大学生的课程学习辅助系统，也是软件工程课程期末项目。项目计划整合课程资料管理、智能检索与 AI 问答，帮助学生更方便地查找课程知识、理解学习内容，并为管理员提供课程与资料维护能力。
+## 项目介绍
 
-### 项目状态
+CampusAI 是面向高校课程的开源 AI 教学平台。学生可以在一门课里查讲义、问问题、做练习，教师可以从学生的提问和答题结果中找到下一节课值得重点讲解的内容。
 
-项目处于第一周基础工程阶段，已建立后端、管理后台和学生小程序工程。管理后台使用 Vue 3、Vite、Vue Router 和 Element Plus，按定稿原型提供登录、角色菜单和七个页面框架：工作台、课程与章节、资料管理、题库维护、问答与反馈、学习统计、用户与角色。登录、身份和课程范围走真实接口；资料、题库、问答和统计仍是示例数据，上传与发布留到第 2 周。学生端平台构建与真实浏览器联调见运行说明。
+以软件工程课为例，学生问“系统要在两秒内返回结果，为什么属于非功能需求？”时，CampusAI 会在这门课已发布的讲义中检索相关内容。学生可以打开回答中的引用，回到讲义里对照“系统提供什么功能”和“功能需要达到什么性能”这两种表述。还有疑问时，可以把这条问答反馈给任课教师。
 
-E 的解析、BM25 检索和引用问答模块现已提供真实后端接口、独立演示页及固定开发评估。支持文本型 PDF、DOCX、TXT、PPT/PPTX、XLS/XLSX，保留页、段落、幻灯片或工作表/单元格位置，按课程和资料版本隔离来源；增加技术标识符核对、逐条引文位置和旧版本操作保护，未配置模型时返回检索原文。已完成真实 DeepSeek 问答及公网 HTTPS 联调，密钥由运行后端的负责人私有配置，仓库不包含个人凭据。[模块运行与交接说明](docs/rag/README.md)、[接口约定](docs/rag/api.md)、[评估与改进对照](docs/rag/evaluation/README.md)、[私有配置与公网联调](docs/rag/deployment.md)。正式两端接入、问答历史和独立模型质量评估仍需按团队计划完成。
+## 主要功能
 
-### 计划功能
+### 1. 可以回到原文的课程问答
 
-| 模块 | 计划内容 |
-| --- | --- |
-| 用户与权限 | 用户登录、个人信息管理、用户与管理员权限区分 |
-| 课程与资料 | 按课程组织学习资料，支持资料浏览与管理 |
-| 智能检索 | 根据关键词或自然语言问题查找相关课程内容 |
-| AI 问答 | 结合课程资料生成回答，并展示可追溯的参考来源 |
-| 管理员端 | 管理用户、课程、资料及知识库内容 |
+教师按章节批量上传课件，预览后发布。学生用加入码选课，在网页或微信小程序中按章节浏览、收藏和搜索资料。平台支持 PDF、Word、PowerPoint、Excel 和文本文件。
 
-AI 回答用于辅助学习，使用时应结合原始课程资料核对。
+提问时，系统只检索当前学生有权阅读的课程资料。回答中的引用保留资料名和原文位置，方便学生核对上下文。再次打开历史问答时，系统会重新检查资料是否仍然可见。教师下架课件后，旧引用也会停止提供原文。
 
-### 技术方案
+### 2. 按复习时间安排学习任务
 
-基础工程采用 Spring Boot 3、Vue 3、Element Plus 和 uni-app，按模块复用 RuoYi-Vue Spring Boot 3、RuoYi-Vue3 和 RuoYi-App 的认证及接口封装。各模块保留上游来源与 MIT 许可。开发演示默认使用 H2 内存样例数据库和临时会话。持久化存储与 AI 模型、检索方案见六周计划。
+学生可以选择章节整理复习笔记，打开笔记中的引用复查讲义，再生成自测题检查掌握情况。答错的自测题保存在本机，可集中重练，也可以只练反复答错的题目。自测不计入课程练习成绩。
 
-### 仓库目录
+准备考试时，可以填写复习天数和每天可用的时间。例如，距离考试还有七天、每天能复习三十分钟，学生可以据此生成每日计划。开启学习记忆后，还可以让助手记住本课程的学习目标和难点，并在设置中查看和修改。
 
-- `backend/` — 后端接口、角色校验和课程数据。
-- `admin-web/` — 教师及管理员 Web 后台。
-- `student-miniapp/` — 学生微信小程序与 H5 联调入口。
-- `scripts/` — 联调验证脚本。
-- `docs/` — 运行说明及项目文档。
+### 3. 可复核的章节练习
 
-### 本地运行
+教师按章编写单选题和判断题，设置答案与解析。学生交卷后可以查看得分、自己的选择和解题依据，之后从练习记录中重新打开答卷。
 
-参阅[运行与验证说明](docs/run-guide.md)，其中包含三端启动、演示账号、联调步骤及第一周待办。[六周开发计划](docs/six-week-development-plan.md)提供完整分工。[F 第一周数据库与验收交付](docs/week1-f/README.md)包含 ER 图、初始化数据、实测结果和复现步骤。
+系统在学生取题时保存题目快照。即使教师随后调整了选项顺序，学生仍按取题时的版本获得成绩。网络中断后重复提交同一份答卷，也只计入一次统计。
 
-[F 第二周共享测试环境与迁移验收](docs/week2-f/README.md)提供学生端联调版本、双教师课程归属及复验入口。
+### 4. 从课堂反馈到下一次备课
 
-真实 API Key、数据库密码等敏感配置应保存在本地环境变量或被 Git 忽略的配置文件中，不得提交到仓库。
+教师可以查看课程访问、资料使用情况和各题正确率，回复学生针对具体问答提交的反馈。在「AI 备课」中，教师可以查看课程中的共性问题，对照讲义编排讲解内容，编辑后直接演示或导出教案。
 
-### 协作约定
+管理员通过同一网页后台维护用户、角色和账号状态，并可跨课程查看教学数据。
 
-- `main` 保存经过检查、能够运行的代码；初始化阶段先完善项目骨架。
-- 每项任务建立独立分支，例如 `feat/login`、`feat/course-search`、`fix/upload-error`。
-- 通过 Pull Request（或平台对应的合并请求）提交变更，由其他组员检查后合并。
-- 任务应明确负责人、范围、截止时间和验收条件。
-- 修改接口或数据库结构时，同步更新对应文档，并通知相关模块负责人。
-- 提交前检查相关功能，不提交依赖目录、缓存、真实密钥及无关大文件。
+## 快速开始
 
-提交说明示例：
+本地运行需要 JDK 17 或 21、Maven 3.9、Node.js 22.12 及以上版本和 npm。设置 `JAVA_HOME` 后，在源码根目录安装前端依赖。Office 文件转 PDF 预览还需要 LibreOffice，后端必须能调用 `soffice`。
 
-```text
-feat: 实现课程列表接口
-fix: 修复资料上传失败
-docs: 补充本地运行说明
+```sh
+npm ci --prefix admin-web
+npm ci --prefix student-miniapp
 ```
 
-### 首阶段目标
+已有 Supabase 数据库时，安装依赖后直接前往[数据库配置](#数据库配置)。本地体验可直接使用内置 H2 内存库，后端重启后数据清空。以下 PowerShell 7 命令为本机账号设置密码并开启复习功能。
 
-- [ ] 明确核心需求与模块分工。
-- [ ] 确定技术栈与统一开发环境。
-- [ ] 建立前后端基础工程并验证接口连通。
-- [ ] 完善安装、配置和启动说明。
-- [ ] 完成一次全员分支提交与合并演练。
-
-### 课程交付物
-
-除源代码外，项目计划整理需求分析、系统设计、接口文档、测试记录、部署说明及项目演示材料。具体内容以课程要求为准。
-
----
-
-## English
-
-### Overview
-
-Campus AI Course Assistant is a course learning support system for students at our university, developed as a software engineering course final project. It aims to combine course material management, intelligent retrieval, and AI-assisted question answering, with a student interface and an administration interface.
-
-### Project Status
-
-The week-one scaffold contains a backend, an administration web app, and a student mini-program with an H5 development entry. The admin app signs in against the real auth API, shows teacher and administrator menus, and frames the seven management pages. Material, quiz, Q&A, and statistics screens still use sample data. See the setup guide for accounts and which calls are mocked.
-
-The parsing/BM25/citation-RAG module now exposes real protected APIs and a standalone demo at `/rag-demo.html`. It supports text PDF, DOCX, UTF-8 TXT, PPT/PPTX and XLS/XLSX with page, paragraph, slide or sheet/cell references, authoritative course/publication/version filtering, and explicit retrieval fallback when no model is configured. Real DeepSeek generation and public HTTPS access have been verified with private backend credentials; no personal credentials are included in the repository. See [module documentation](docs/rag/README.md), [developer-authored evaluation](docs/rag/evaluation/README.md), and [private deployment setup](docs/rag/deployment.md). Full client integration, history and independent model-quality evaluation remain team follow-up work.
-
-### Planned Features
-
-| Module | Planned capabilities |
-| --- | --- |
-| Users and permissions | Sign-in, profile management, and separate user and administrator permissions |
-| Courses and materials | Organize, browse, and manage learning materials by course |
-| Intelligent retrieval | Find relevant course content using keywords or natural language queries |
-| AI question answering | Generate answers using course materials and show traceable references |
-| Administration | Manage users, courses, materials, and knowledge base content |
-
-AI-generated answers support learning and should be checked against the original course materials.
-
-### Technology
-
-The scaffold uses Spring Boot 3, Vue 3, and uni-app. Selected authentication modules and response contracts are adapted from RuoYi-Vue Spring Boot 3, RuoYi-Vue3, and RuoYi-App, with source attribution and MIT notices in each module. An in-memory H2 sample database and temporary sessions support local integration.
-
-### Repository Structure
-
-- `backend/` — API, role checks, and course data.
-- `admin-web/` — Teacher and administrator web app.
-- `student-miniapp/` — Student WeChat mini-program.
-- `scripts/` — Integration checks.
-- `docs/` — Setup and project documentation.
-
-### Local Setup
-
-See the [setup and verification guide](docs/run-guide.md) for startup commands, demo accounts, verification steps, and the remaining week-one tasks.
-
-Keep real API keys, database passwords, and other secrets in local environment variables or Git-ignored configuration files. Never commit them.
-
-### Collaboration
-
-- Keep reviewed, runnable code on `main`; establish the project skeleton during initialization.
-- Create a separate branch for each task, such as `feat/login`, `feat/course-search`, or `fix/upload-error`.
-- Submit changes through a pull request or the hosting platform's equivalent merge request, and obtain review from another team member before merging.
-- Define an owner, scope, deadline, and acceptance criteria for each task.
-- Update documentation and notify the relevant module owners when changing APIs or database schemas.
-- Check affected functionality before submitting. Exclude dependency directories, caches, real secrets, and unrelated large files.
-
-Example commit messages:
-
-```text
-feat: add course list API
-fix: resolve material upload failure
-docs: add local setup instructions
+```powershell
+$env:CAMPUSAI_DEV_PASSWORD = Read-Host "本机账号密码" -MaskInput
+$env:CAMPUSAI_RAG_STUDY_TOOLS = "true"
+mvn -f backend/pom.xml package
+java -jar backend/target/campusai-backend-0.1.0-SNAPSHOT.jar
 ```
 
-### Initial Milestones
+后端[就绪检查](http://127.0.0.1:8080/readyz)返回 HTTP 200 后，为需要的客户端各打开一个终端。
 
-- [ ] Agree on core requirements and module ownership.
-- [ ] Confirm the technology stack and shared development environment.
-- [ ] Create the frontend and backend skeletons and verify API connectivity.
-- [ ] Document installation, configuration, and startup steps.
-- [ ] Have every team member complete a branch and merge exercise.
+| 客户端 | 启动命令 | 访问方式 |
+| --- | --- | --- |
+| 教师与管理员 | `npm --prefix admin-web run dev` | [管理后台](http://127.0.0.1:5173/) |
+| 学生 H5 | `npm --prefix student-miniapp run dev:h5` | [学生登录](http://127.0.0.1:5174/#/pages/login/index?connect=1) |
+| 微信小程序 | `npm --prefix student-miniapp run dev:mp-weixin` | 微信开发者工具导入 `student-miniapp/dist/dev/mp-weixin`，选择有权限的 AppID |
 
-### Course Deliverables
+### 第一次使用
 
-In addition to source code, planned deliverables include requirements analysis, system design, API documentation, test records, deployment instructions, and presentation materials. Final deliverables will follow the course requirements.
+1. 用 `teacher` 登录管理后台，打开「软件工程」，生成加入码。在「资料管理」中上传一份带有可复制文字的讲义，等待解析成功后发布。
+2. 用 `student` 登录学生网页，输入加入码，打开课程，在「课程问答」中询问讲义里的一个概念。未配置模型时，可直接查看检索到的原文。
+3. 回到教师后台，在「题库维护」中添加一道章节练习。学生提交后，可在「练习记录」查看解析，教师可在「学习统计」查看答题结果。
 
+本机管理员账号为 `admin`。三个账号都使用启动时输入的密码。
+
+## 数据库配置
+
+### 使用已有 Supabase 数据库
+
+Windows 下使用 PowerShell 7.4 或更高版本。将 [.env.example](.env.example) 复制为根目录的 `.env`，填写 Session Pooler 的 JDBC 地址和应用角色用户名。使用 `sslmode=verify-full`，确认证书与目标项目匹配。数据库密码在启动时输入。
+
+```powershell
+pwsh -File ./scripts/start-campusai.ps1
+```
+
+该命令打包并启动后端、管理后台和微信小程序编译服务。另开终端运行 `npm --prefix student-miniapp run dev:h5` 启动学生网页。
+
+已有数据库保持 `SPRING_SQL_INIT_MODE=never`。旧版本缺表时，备份后按需执行 [PDF 首页](backend/deploy/postgresql-pdf-first-page.sql)、[学习记忆](backend/deploy/postgresql-study-memory.sql) 和 [专业术语](backend/deploy/postgresql-material-terms.sql) 迁移。
+
+### 新建 PostgreSQL 数据库
+
+1. 创建应用角色 `campusai_backend`，由该角色拥有 `campusai` schema。
+2. 在 Java 进程环境中配置 `SPRING_PROFILES_ACTIVE=postgresql`、`CAMPUSAI_JDBC_URL`、`CAMPUSAI_JDBC_USERNAME` 和 `CAMPUSAI_JDBC_PASSWORD`。
+3. 仅在空库首次启动时设置 `SPRING_SQL_INIT_MODE=always`，加载[表结构](backend/src/main/resources/db/postgresql/schema.sql)和[初始数据](backend/src/main/resources/data.sql)。完成后改为 `never` 并重启。
+
+## 部署
+
+| 客户端 | 构建命令 | 输出目录 |
+| --- | --- | --- |
+| 管理后台 | `npm --prefix admin-web run build` | `admin-web/dist` |
+| 学生 H5 | `npm --prefix student-miniapp run build:h5` | `student-miniapp/dist/build/h5` |
+| 微信小程序 | `npm --prefix student-miniapp run build:mp-weixin` | `student-miniapp/dist/build/mp-weixin` |
+
+Web 站点将 `/api` 请求转发至服务端，转发时移除该前缀。微信真机使用已配置请求域名的 HTTPS 服务，编译前通过 [学生端配置](student-miniapp/.env.example) 设置 `VITE_CAMPUSAI_API_BASE_URL`。后端支持使用 [Dockerfile](backend/Dockerfile) 构建镜像。
+
+## 模型与复习功能
+
+后端通过 `CAMPUSAI_MODEL_BASE_URL`、`CAMPUSAI_MODEL_NAME` 和 `CAMPUSAI_MODEL_API_KEY` 接入兼容 OpenAI Chat Completions 的模型服务。未配置模型时仍可检索讲义原文。密钥仅配置在后端。
+
+- `CAMPUSAI_RAG_STUDY_TOOLS=true` 开启智能复习。
+- `CAMPUSAI_RAG_SMART_RETRIEVAL=true` 开启查询改写和结果重排。
+- `CAMPUSAI_RAG_AUTO_TERMS=true` 开启术语识别。解析后的部分课件文本会发送至模型服务，包括未发布的资料，启用前请确认授权。
+
+## 开源项目与许可
+
+CampusAI 使用 Spring Boot、Spring Security 和 JDBC 提供后端服务，通过 Apache PDFBox 和 Apache POI 解析课件，使用 Lucene SmartCN 与 BM25 检索中文讲义。管理后台使用 Vue 3 和 Element Plus，学生网页和微信小程序由 uni-app 共同构建。
+
+项目参考了 RuoYi-Vue 的接口设计，并复用了 RuoYi-Vue3 与 RuoYi-App 的部分模块。各模块的来源与授权范围见下方声明。
+
+[Apache License 2.0](LICENSE) · [后端第三方声明](backend/THIRD-PARTY-NOTICES.md) · [管理端第三方声明](admin-web/THIRD-PARTY-NOTICES.md) · [学生端第三方声明](student-miniapp/THIRD-PARTY-NOTICES.md)

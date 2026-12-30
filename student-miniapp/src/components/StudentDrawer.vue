@@ -3,9 +3,16 @@
     <view class="shade" @tap="close" />
     <scroll-view scroll-y class="drawer" :style="{ paddingTop: status + 'px' }">
       <view class="drawer-content">
-        <view class="drawer-title">
-          <button v-if="current !== 'home'" class="study-text-btn drawer-back" aria-label="返回个人中心" :disabled="joining" @tap="back">‹ 返回</button>
-          <text class="study-heading">{{ labels[current] }}</text>
+        <view class="drawer-title" :class="{ 'is-home': current === 'home' }">
+          <button v-if="current !== 'home'" class="study-text-btn study-back drawer-back" :disabled="savingPassword"
+            :aria-label="current === 'password' ? '返回编辑个人信息' : '返回个人中心'" @tap="back">
+            <view class="study-back-icon" />
+          </button>
+          <view v-if="current === 'home'" class="study-heading">
+            <text>{{ labels[current] }}</text>
+            <text class="drawer-title-caption">Personal Center</text>
+          </view>
+          <text v-else class="study-heading">{{ labels[current] }}</text>
         </view>
         <template v-if="current === 'home'">
           <view class="identity">
@@ -15,14 +22,11 @@
             </view>
             <view class="identity-copy">
               <view class="study-subtitle">{{ workspace.profile.nickname }}</view>
-              <view class="study-caption">{{ session.mode === 'live' ? '学生账号' : '演示账号' }}</view>
             </view>
+            <button class="study-text-btn account-exit" :disabled="leaving" @tap="exitAccount">{{ leaving ? '正在退出' : '退出账号' }}</button>
           </view>
           <button v-for="id in menu" :key="id" class="menu-row" @tap="openView(id)">
             <text>{{ labels[id] }}</text><view class="study-arrow" />
-          </button>
-          <button v-if="session.mode === 'demo'" class="menu-row" @tap="connect">
-            <text>连接后端</text><view class="study-arrow" />
           </button>
         </template>
         <template v-else-if="current === 'profile'">
@@ -38,51 +42,45 @@
               @tap="saveIdentity">保存修改</button>
           </view>
           <view class="profile-account">
-            <button class="menu-row" @tap="openView('password')">
+            <button class="menu-row" :disabled="savingProfile" @tap="openView('password')">
               <text>修改密码</text><view class="study-arrow" />
             </button>
-            <button class="menu-row account-exit" :disabled="leaving" @tap="exitAccount">退出账号</button>
           </view>
         </template>
         <template v-else-if="current === 'password'">
-          <view v-if="session.mode === 'demo'" class="study-stack">
-            <view class="study-note">模拟接口。初始演示密码为 {{ initialDemoPassword }}，退出演示或重启后恢复。</view>
-            <input v-model="passwords.oldPassword" class="study-field" password maxlength="64" aria-label="当前密码"
-              placeholder="当前密码" @blur="passwords.oldPassword = $event.detail.value" />
-            <input v-model="passwords.newPassword" class="study-field" password maxlength="64" aria-label="新密码"
-              placeholder="新密码（8 至 64 字符）" @blur="passwords.newPassword = $event.detail.value" />
-            <input v-model="passwords.confirmPassword" class="study-field" password maxlength="64" aria-label="确认新密码"
-              placeholder="再次输入新密码" @blur="passwords.confirmPassword = $event.detail.value" @confirm="savePassword($event.detail.value)" />
-            <view v-if="passwordError" class="study-error" role="alert">{{ passwordError }}</view>
-            <button class="study-btn is-primary" @tap="savePassword()">保存密码</button>
-          </view>
-          <view v-else class="study-note">真实改密接口待接入。演示模式可体验改密流程。</view>
-        </template>
-        <template v-else-if="current === 'join'">
           <view class="study-stack">
-            <view v-if="session.mode === 'demo'" class="study-note">模拟接口。可试用 AI2026（人工智能导论）或 PM2026（软件项目管理）。</view>
-            <input v-model="joinCode" class="study-field" :maxlength="session.mode === 'demo' ? 16 : 32" aria-label="课程加入码"
-              :disabled="joining"
-              placeholder="请输入课程加入码" confirm-type="done" @blur="joinCode = $event.detail.value" @confirm="addCourse($event.detail.value)" />
-            <view v-if="joinError" class="study-error" role="alert">{{ joinError }}</view>
-            <button class="study-btn is-primary" :disabled="joining" @tap="addCourse()">{{ joining ? '正在加入…' : '加入课程' }}</button>
+            <view v-if="session.mode === 'demo'" class="study-note">模拟接口。初始演示密码为 {{ initialDemoPassword }}，退出演示或重启后恢复。</view>
+            <view v-else class="study-note">新密码至少 8 个字符，UTF-8 编码后最多 72 字节。修改后所有设备都需要重新登录。</view>
+            <PasswordField v-model="passwords.oldPassword" :disabled="savingPassword" :maxlength="passwordLimit" label="当前密码" placeholder="当前密码" />
+            <PasswordField v-model="passwords.newPassword" :disabled="savingPassword" :maxlength="passwordLimit" label="新密码"
+              :placeholder="session.mode === 'demo' ? '新密码（8 至 64 字符）' : '新密码'" />
+            <PasswordField v-model="passwords.confirmPassword" :disabled="savingPassword" :maxlength="passwordLimit" label="确认新密码"
+              placeholder="再次输入新密码" @confirm="savePassword" />
+            <view v-if="passwordError" class="study-error" role="alert">{{ passwordError }}</view>
+            <button class="study-btn is-primary" :disabled="savingPassword" :loading="savingPassword" @tap="savePassword()">保存密码</button>
           </view>
         </template>
         <template v-else-if="current === 'favorites' || current === 'library'">
+          <StudyCourseFilter v-model="courseFilters[current]" :options="filterOptions" />
           <input v-model="queries[current]" class="study-field search" confirm-type="search"
             :aria-label="current === 'library' ? '搜索个人资料' : '搜索收藏'"
             :placeholder="current === 'library' ? '搜索个人资料' : '搜索收藏'" />
           <button v-if="current === 'library'" class="study-btn import" @tap="newEntry('file')">导入资料</button>
-          <view v-if="current === 'favorites' && remoteFavorites.loading" class="study-note">正在读取课程收藏…</view>
+          <view v-if="current === 'favorites' && remoteFavorites.loading && !matching.length" class="study-note">正在读取课程收藏…</view>
           <view v-else-if="current === 'favorites' && remoteFavorites.error">
             <view class="study-error" role="alert">{{ remoteFavorites.error }}</view>
             <button class="study-text-btn" @tap="refreshCourseFavorites(session)">重试读取收藏</button>
           </view>
           <view v-else-if="!matching.length" class="study-note">
-            {{ queries[current].trim() ? '没有匹配结果' : current === 'favorites' ? '暂无收藏' : '暂无资料或笔记' }}
+            {{ queries[current].trim() || courseFilters[current] !== null ? '没有匹配结果' : current === 'favorites' ? '暂无收藏' : '暂无资料或笔记' }}
           </view>
           <MaterialList v-if="matching.length" compact :items="matching" :favorites="favorites"
-            :favorite-busy="remoteFavorites.loading || remoteFavorites.saving" @favorite="favorite" />
+            :favorite-busy="remoteFavorites.loading || remoteFavorites.saving" @favorite="favorite" @preview="readEntry" />
+        </template>
+        <template v-else-if="current === 'guide'">
+          <button v-for="item in rehearsalModules" :key="item.id" class="menu-row" @tap="rehearsal = item">
+            <text>{{ item.name }}</text><view class="study-arrow" />
+          </button>
         </template>
         <template v-else-if="current === 'feedback'">
           <view v-if="!workspace.feedback.length" class="study-note">暂无反馈记录</view>
@@ -102,68 +100,95 @@
       </view>
     </scroll-view>
   </view>
+  <UsageGuide v-if="rehearsal" :key="rehearsal.id" :module="rehearsal" @close="rehearsal = null" />
 </template>
 
 <script setup>
 import { computed, reactive, ref } from 'vue'
+// #ifdef H5
+import { onMounted, onUnmounted } from 'vue'
+
+function dismissDrawer(event) {
+  if (event.key === 'Escape' && !document.querySelector('uni-modal, .study-select-overlay')) close()
+}
+onMounted(() => document.addEventListener('keydown', dismissDrawer))
+onUnmounted(() => document.removeEventListener('keydown', dismissDrawer))
+// #endif
 import MaterialList from './MaterialList.vue'
-import { joinCourse } from '../api/courses.js'
+import PasswordField from './PasswordField.vue'
+import StudyCourseFilter from './StudyCourseFilter.vue'
+import UsageGuide from './UsageGuide.vue'
 import { courseFavoriteState, refreshCourseFavorites, saveStudyFavorite, studyFavorites } from '../api/favorites.js'
-import { changeDemoPassword, initialDemoPassword, signOut, syncStudentNickname } from '../api/session.js'
-import { getWorkspace, joinDemoCourse, localDate, saveProfile, searchEntries } from '../api/workspace.js'
+import { changeStudentPassword, initialDemoPassword, signOut, syncStudentNickname } from '../api/session.js'
+import { demoCourseList, studyCourses } from '../api/study.js'
+import { getWorkspace, localDate, saveProfile, searchEntries } from '../api/workspace.js'
 import { chooseAvatar } from '../utils/files.js'
-import { navigate, navigationMetrics, newEntry, tell } from '../utils/study-ui.js'
+import { courseFilterOptions, navigate, navigationMetrics, newEntry, readEntry, rehearsalModules, tell } from '../utils/study-ui.js'
 
 const props = defineProps({
   session: { type: Object, required: true },
   workspace: { type: Object, required: true },
   courses: { type: Array, default: () => [] }
 })
-const emit = defineEmits(['close', 'change', 'joined'])
+const emit = defineEmits(['close', 'change'])
 const labels = {
   home: '个人中心', profile: '编辑个人信息', favorites: '我的收藏', library: '个人资料库',
-  feedback: '过往反馈', 'feedback-detail': '反馈详情', password: '修改密码', join: '添加课程'
+  feedback: '过往反馈', 'feedback-detail': '反馈详情',
+  password: '修改密码', connect: '连接后端', guide: '使用引导'
 }
-const menu = ['profile', 'join', 'favorites', 'library', 'feedback']
+const menu = computed(() => [
+  'favorites', 'library', 'feedback', 'profile',
+  ...(props.session.mode === 'demo' ? ['connect'] : []), 'guide'
+])
 const current = ref('home')
+const rehearsal = ref(null)
 const nickname = ref('')
 const avatar = ref('')
 const loadingProfile = ref(false)
 const savingProfile = ref(false)
 const leaving = ref(false)
 const passwords = reactive({ oldPassword: '', newPassword: '', confirmPassword: '' })
+const savingPassword = ref(false)
+const passwordLimit = computed(() => props.session.mode === 'demo' ? 64 : 140)
 const passwordError = ref('')
-const joinCode = ref('')
-const joinError = ref('')
-const joining = ref(false)
 const selectedFeedback = ref(null)
 const queries = reactive({ favorites: '', library: '' })
+const courseFilters = reactive({ favorites: null, library: null })
+const fetchedCourses = ref(null)
+let fetchingSession = null
 const initial = computed(() => Array.from(props.workspace.profile.nickname || '同学')[0])
 const remoteFavorites = computed(() => courseFavoriteState(props.session))
-const courseNames = computed(() => new Map(props.courses.map(course => [String(course.id), course.name])))
+const availableCourses = computed(() => {
+  if (props.session.mode === 'demo') return demoCourseList(props.workspace)
+  return fetchedCourses.value?.owner === props.session.owner && fetchedCourses.value.token === props.session.token
+    ? fetchedCourses.value.courses : props.courses
+})
+const courseNames = computed(() => new Map(availableCourses.value.map(course => [String(course.id), course.name])))
 const favorites = computed(() => studyFavorites(props.session, props.workspace).map(entry => {
   if (entry.origin !== 'live') return entry
   return { ...entry, courseName: courseNames.value.get(entry.courseId) || entry.courseName || '课程 ' + entry.courseId }
 }))
+const entries = computed(() => current.value === 'favorites' ? favorites.value : props.workspace.library)
+const filterOptions = computed(() => courseFilterOptions(availableCourses.value, entries.value, courseFilters[current.value]))
 const matching = computed(() => {
-  const entries = current.value === 'favorites'
-    ? favorites.value.filter(entry => !remoteFavorites.value.loading || entry.origin !== 'live')
-    : props.workspace.library
-  return searchEntries(entries, queries[current.value] || '')
+  const filter = courseFilters[current.value]
+  const filtered = entries.value.filter(entry => filter == null || String(entry.courseId ?? '') === filter)
+  return searchEntries(filtered, queries[current.value] || '')
 })
 const { status } = navigationMetrics()
 
 async function openView(view) {
+  if (view === 'connect') {
+    connect()
+    return
+  }
   if (view === 'profile') {
     nickname.value = props.workspace.profile.nickname
     avatar.value = props.workspace.profile.avatar
   }
-  if (view === 'join') {
-    joinCode.value = ''
-    joinError.value = ''
-  }
   current.value = view
   if (view === 'favorites') void refreshCourseFavorites(props.session)
+  if (view === 'favorites' || view === 'library') void loadFilterCourses()
   const session = props.session
   if (view === 'profile' && session.mode === 'live' && !loadingProfile.value && !savingProfile.value) {
     loadingProfile.value = true
@@ -175,40 +200,56 @@ async function openView(view) {
   }
 }
 
+async function loadFilterCourses() {
+  const active = props.session
+  if (active.mode !== 'live' || fetchingSession === active || fetchedCourses.value?.token === active.token) return
+  fetchingSession = active
+  try {
+    const courses = await studyCourses(active)
+    if (props.session.token === active.token) fetchedCourses.value = { owner: active.owner, token: active.token, courses }
+  }
+  catch { /* Entries and the current course continue to provide filter options. */ }
+  finally { if (fetchingSession === active) fetchingSession = null }
+}
+
 function close() {
-  if (!joining.value) emit('close')
+  if (leaving.value || savingPassword.value) return
+  clearPasswords()
+  emit('close')
+}
+
+function clearPasswords() {
+  Object.assign(passwords, { oldPassword: '', newPassword: '', confirmPassword: '' })
+  passwordError.value = ''
 }
 
 function back() {
-  if (joining.value) return
+  if (savingPassword.value) return
   if (current.value === 'password') {
-    Object.assign(passwords, { oldPassword: '', newPassword: '', confirmPassword: '' })
-    passwordError.value = ''
+    clearPasswords()
     current.value = 'profile'
   } else current.value = current.value === 'feedback-detail' ? 'feedback' : 'home'
 }
 
-function savePassword(confirmPassword = passwords.confirmPassword) {
+async function savePassword(confirmPassword = passwords.confirmPassword) {
+  if (savingPassword.value || current.value !== 'password') return
+  savingPassword.value = true
+  passwordError.value = ''
+  const session = props.session
   try {
-    changeDemoPassword(props.session, { ...passwords, confirmPassword })
-    back()
-    tell('演示密码已修改')
-  } catch (error) { passwordError.value = error.message }
-}
-
-async function addCourse(code = joinCode.value) {
-  if (joining.value) return
-  joining.value = true
-  joinError.value = ''
-  try {
-    const result = props.session.mode === 'demo' ? joinDemoCourse(props.session, code) : await joinCourse(code)
-    const { course, alreadyJoined, workspace } = result
-    if (workspace) emit('change', workspace)
-    emit('joined')
-    emit('close')
-    tell(alreadyJoined ? '你已加入「' + course.name + '」' : '已加入「' + course.name + '」')
-  } catch (error) { joinError.value = error.message }
-  finally { joining.value = false }
+    await changeStudentPassword(session, { ...passwords, confirmPassword })
+    clearPasswords()
+    if (session.mode === 'demo') {
+      current.value = 'profile'
+      tell('演示密码已修改')
+    } else {
+      emit('close')
+      uni.reLaunch({ url: '/pages/login/index?passwordChanged=1', fail: () => tell('密码已修改，请重新打开登录页') })
+    }
+  } catch (error) {
+    if (error.code === 401) clearPasswords()
+    passwordError.value = error.message
+  } finally { savingPassword.value = false }
 }
 
 function viewFeedback(item) {
@@ -250,7 +291,9 @@ async function exitAccount() {
   if (leaving.value) return
   leaving.value = true
   try {
-    const { confirm } = await uni.showModal({ title: '退出账号', content: '退出后将返回登录入口。', confirmText: '退出' })
+    const { confirm } = await uni.showModal({
+      title: '退出账号', content: '退出后将返回登录入口。', confirmText: '退出', confirmColor: '#161513'
+    })
     if (!confirm) return
     await signOut()
     emit('close')
