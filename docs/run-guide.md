@@ -82,11 +82,6 @@ pwsh -File ./scripts/start-campusai.ps1
 | `scripts/watch-rag-public.ps1` | 由 `start-rag-public.ps1` 内部启动，演示后端退出时收尾对应的公网进程。 | 与 `start-rag-public.ps1` 配套保留。 |
 | `scripts/set-rag-model.ps1` | 保存本机 RAG 模型配置，由演示启动脚本读取。 | 仍需用本机配置调用模型时保留。 |
 | `backend/Dockerfile` | 构建并启动 Java 容器，供 Render 等 Docker 部署使用。运行环境通过 profile 选择数据库。 | 部署入口，保留。 |
-| `node prototypes/student-miniapp/serve.mjs` | 在默认端口 5180 提供学生端 HTML 原型，可转发到已运行的后端。 | 课程仍需展示或复核该原型时保留。 |
-
-历史三端脚本 `scripts/start-local-demo.ps1` 见维护者本机 Git 提交 `4f75aa2`。它一次启动 H2 内存库后端、管理端和学生 H5，占用 8080、5173、5174，支持 `-CheckOnly`、`-SkipBuild` 和 `-Stop`。这份脚本用于本地展示，可保留在本地 Git 历史中。
-
-`backend/target/` 中的 JAR 是构建产物，`main-http-verification.ps1`、`office-preview-evidence/verify-container.ps1` 等属于本机验收。旧副本与日志可在确认相关进程已结束、验收结果已归档后清理。保留运行中的 JAR、RAG 的 PID 与状态文件，以及 `backend/data/` 中需要保留的 H2 数据。仓库中的 `verify-*.ps1`、`verify-postgres-runtime.py` 和 `rehearse-f-release.py` 分别用于接口验证、独立 PostgreSQL 验证和恢复演练，按对应复验用途保留。
 
 ## 3 启动后端
 
